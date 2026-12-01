@@ -23,7 +23,6 @@
 
       <nav class="nav" id="nav">
         <a class="nav__link" href="#features">Возможности</a>
-        <a class="nav__link" href="#wfl">WFL-калькулятор</a>
         <a class="nav__link nav__link--vip" href="#trader">TRADER (VIP)</a>
         <a class="nav__link" href="#faq">FAQ</a>
         <a class="btn btn--discord btn--sm nav__cta" href="https://discord.com/invite/CzxHVRduwF" target="_blank" rel="noopener">
@@ -119,8 +118,48 @@
               <span class="vxl__stat">Онлайн: <b>148</b></span>
               <div class="vxl__head-btns">
                 <button class="vxl__hbtn" type="button" data-demo-toast="Discord Voxly: discord.com/invite/CzxHVRduwF — там анонсы и поддержка.">Discord</button>
-                <button class="vxl__hbtn vxl__hbtn--vip" type="button" data-demo-toast="TRADER (VIP): золотой ник, авто-сканер трейдов и охота за петом. Магазин скоро.">VIP</button>
-                <button class="vxl__hbtn vxl__hbtn--icon" type="button" aria-label="Настройки оверлея" data-demo-toast="Настройки: тема, прозрачность, рамка ника и горячие клавиши.">⚙️</button>
+                <button class="vxl__hbtn vxl__hbtn--vip" type="button" id="vxl-vip-btn" aria-expanded="false" aria-controls="vxl-panel-vip">VIP</button>
+                <button class="vxl__hbtn vxl__hbtn--icon" type="button" id="vxl-settings-btn" aria-label="Настройки оверлея" aria-expanded="false" aria-controls="vxl-panel-settings">⚙️</button>
+              </div>
+            </div>
+
+            <!-- Панель настроек: выбор рамки ника -->
+            <div class="vxl__panel" id="vxl-panel-settings" data-panel="settings" hidden>
+              <div class="vxl__panel-head">
+                <span>Рамка ника</span>
+                <button class="vxl__panel-x" type="button" aria-label="Закрыть настройки">✕</button>
+              </div>
+              <div class="vxl__panel-sub">Бесплатные цвета</div>
+              <div class="vxl__frames" id="vxl-frames-free"></div>
+              <div class="vxl__panel-sub">VIP-градиенты <span class="vxl__panel-tag">TRADER</span></div>
+              <div class="vxl__frames" id="vxl-frames-vip"></div>
+              <div class="vxl__panel-preview">
+                <span class="vxl__panel-preview-label">Превью:</span>
+                <span class="vxl__nick vxl__nick--me" id="vxl-preview-nick">Ты</span>
+              </div>
+            </div>
+
+            <!-- Панель TRADER (VIP) -->
+            <div class="vxl__panel vxl__panel--vip" id="vxl-panel-vip" data-panel="vip" hidden>
+              <div class="vxl__panel-head">
+                <span>TRADER (VIP)</span>
+                <button class="vxl__panel-x" type="button" aria-label="Закрыть VIP-панель">✕</button>
+              </div>
+              <div class="vxl__vip-mode">
+                <span class="vxl__vip-mode-label">Демо-режим:</span>
+                <div class="vxl__switch" role="group" aria-label="Демо-режим статуса">
+                  <button class="vxl__switch-btn is-active" type="button" data-vip-mode="free">Free</button>
+                  <button class="vxl__switch-btn" type="button" data-vip-mode="vip">VIP</button>
+                </div>
+              </div>
+              <div class="vxl__vip-ref">
+                <span class="vxl__vip-ref-label">Реферальный код:</span>
+                <code class="vxl__vip-ref-code" id="vxl-ref-code">VOX-A7K9M2</code>
+                <button class="vxl__vip-copy" type="button" id="vxl-ref-copy">Копировать</button>
+              </div>
+              <div class="vxl__vip-hunt">
+                <div class="vxl__panel-sub">🔍 Охоты за петом</div>
+                <ul class="vxl__hunt-list" id="vxl-hunt-list"></ul>
               </div>
             </div>
 
@@ -362,12 +401,13 @@
       </div>
       <nav class="footer__nav">
         <a href="#features">Возможности</a>
-        <a href="#wfl">WFL-калькулятор</a>
         <a href="#trader">TRADER (VIP)</a>
         <a href="#faq">FAQ</a>
-        <a href="https://github.com/voxly-overlay/voxly-overlay.github.io/releases" target="_blank" rel="noopener">Все версии</a>
+        <a href="terms.html">Пользовательское соглашение</a>
+        <a href="rules.html">Правила использования</a>
         <a href="https://discord.com/invite/CzxHVRduwF" target="_blank" rel="noopener">Discord</a>
       </nav>
+      <p class="footer__legal-note">Используя сайт и ПО Voxly, вы безоговорочно принимаете <a href="terms.html">Пользовательское соглашение</a> и <a href="rules.html">Правила использования</a>.</p>
       <p class="footer__copy">© Voxly. Не аффилировано с Roblox Corporation и Uplift Games. Adopt Me! — торговая марка Uplift Games.</p>
     </div>
   </footer>
