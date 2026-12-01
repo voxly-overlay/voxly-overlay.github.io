@@ -385,17 +385,6 @@ img { max-width: 100%; display: block; }
 
 .trust-badge__text { white-space: nowrap; }
 
-.trust-badge__hash {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: .2px;
-  color: #4ade80;
-  opacity: .85;
-  padding-left: 8px;
-  border-left: 1px solid rgba(34, 197, 94, .35);
-}
-
 .trust-badge__arrow {
   font-size: 13px;
   line-height: 1;
