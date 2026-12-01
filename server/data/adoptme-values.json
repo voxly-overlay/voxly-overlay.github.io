@@ -1,7 +1,7 @@
 {
   "version": 1,
   "source": "amvgg.com",
-  "updatedAt": "2026-12-01T17:00:21.978Z",
+  "updatedAt": "2026-12-01T23:02:30.129Z",
   "scale": "fraction; Frost Dragon regular FR = 1.0",
   "categories": {
     "pet": 805,
@@ -7660,7 +7660,7 @@
       "ruNames": [
         "пеахен"
       ],
-      "demand": "Low",
+      "demand": "Medium",
       "values": {
         "regular": {
           "noPot": 0.0052,

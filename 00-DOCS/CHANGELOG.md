@@ -1,3 +1,23 @@
+## 2026-12-02 — v0.8.7: целостность обновлений, сборка в asar, защита DevTools и VIP по HWID
+
+### 1. Что изменено
+
+1. **SHA-256 при авто-обновлении.** В `latest.json` добавлено поле `sha256`; `server/updateService.js` отдаёт его в `GET /api/version` (только 64 hex, иначе поле считается отсутствующим). Клиент (`client/updater.js`) считает хеш потоково по 1 МиБ-блокам (`computeFileSha256`), не читая 80 МБ в память, и сверяет его **до** переименования `.part` → `Voxly-Overlay.exe`. Несовпадение — `HASH_MISMATCH`: файл и `.part` удаляются, `.bat`-подмена не запускается, оверлей продолжает работать на старой версии. В `main.js` есть и вторая проверка `verifyDownloadedFile` уже после переименования.
+2. **Очистка временных файлов.** `cleanupStaleUpdates()` при старте убирает брошенные `voxly-update-*` папки, `*.tmp`/`*.old`/`*.part` и `.bat`/`.vbs` скрипты старше 10 минут — временная папка Windows больше не копит гигабайты.
+3. **Упаковка `asar: true` и минификация.** Сборка идёт из `client/build-staging/` (`build-staging.js`): там копия whitelisted файлов, где наш JS минифицирован esbuild (`minifyWhitespace`/`minifySyntax`/`minifyIdentifiers` + `keepNames`) — 280 → 138 КБ (−51%). Читаемые исходники в `client/` не изменяются. `asarUnpack` — только `**/*.node` и `node_modules/sharp/**`. Побочный эффект: DevTools-инспектор показывает минифицированный код.
+4. **Блокировка DevTools в продакшене.** В packaged-сборке `webPreferences.devTools: false`, плюс `applyBrowserHardening()`: `before-input-event` гасит F12 / Ctrl+Shift+I|J|C / Ctrl+U (учитывается RU-раскладка и Cmd), `devtools-opened` мгновенно закрывает инспектор, `setWindowOpenHandler` запрещает окна, `will-navigate` блокирует внешние переходы, системное контекстное меню отключено. Флаг `ROBLOX_CHAT_DEVTOOLS=1` оставляет инструменты для локальной отладки.
+5. **Серверная валидация VIP по HWID.** Новый модуль `server/vipAccess.js` — единственный источник VIP-прав: статус берётся из активного ключа, привязанного к HWID сокета, клиентский флаг `isVip` из payload **не читается вообще**. Новое событие `vip_join` возвращает `roblox://`-ссылку только VIP, Free получает `VIP_REQUIRED`. Сообщения Free больше не содержат `jobId` (`jobId: ''` и `join.jobId: ''`), VIP-рамка у Free сбрасывается на `default`. Падение базы ключей — fail-closed.
+6. **Бейдж сайта.** Ссылка на одноразовый отчёт Kaspersky заменена на вечную `releases/latest` с подписью про проверку целостности по SHA-256 из описания релиза.
+
+### 2. Тесты
+
+- `cd client && npm test` — зелёные, включая новый `test-security.js` (**76 проверок**: гейт DevTools, все горячие клавиши и RU-раскладка, установка защиты на фейковом WebContents, SHA-256 файла, очистка temp, конфиг asar/staging + реальный прогон минификации с `node --check`).
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные, включая новый `test-vip-hwid.js` (**16 проверок**: fail-closed, `vip_join` Free → `VIP_REQUIRED`, отсутствие `jobId` у Free, gold-рамка и ссылка у VIP) и SHA-256 кейсы в `test-updater.js` (верный хеш принят, неверный — отказ и удаление файла).
+
+### 3. Сборка
+
+См. раздел «Сборка» ниже: `dist/Voxly-Overlay.exe`, копия в `server/updates/`, `latest.json` с `sha256`, релиз `v0.8.7`.
+
 ## 2026-12-01 — v0.8.6: компактная «Охота за петом» и Value Mode в WFL
 
 ### 1. Что изменено

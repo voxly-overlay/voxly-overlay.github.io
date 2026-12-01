@@ -366,6 +366,9 @@ RobloxChat/
 - Сервер валидирует и обрезает все входящие строки, лимит сообщения 200, антиспам 2.5 с, мут при 3 жалобах.
 - Все сетевые операции обёрнуты в `try/catch`; таймауты amvgg 25 с, лимит HTML 15 МБ.
 - `server-config.json` не входит в сборку: пользователь кладёт его сам рядом с exe.
+- **DevTools (0.8.7).** В packaged-сборке `webPreferences.devTools: false`; `applyBrowserHardening()` (`client/main.js`) блокирует F12, Ctrl+Shift+I/J/C, Ctrl+U (`before-input-event`, с учётом `code` для RU-раскладки и `meta` для macOS), закрывает инспектор на `devtools-opened`, запрещает `window.open` и внешнюю навигацию, отключает системное контекстное меню. Флаг `ROBLOX_CHAT_DEVTOOLS=1` — только для локальной отладки.
+- **VIP по HWID (0.8.7).** `server/vipAccess.js` — единственный источник прав: `resolveVip({ hwid, isTrader })` спрашивает активный ключ в `traderService` по HWID сокета; `checkJoinAccess()` отдаёт `VIP_REQUIRED` для Free; `sanitizeVipFlags()` документирует, что клиентский `isVip` игнорируется. Падение базы — fail-closed (VIP не выдаётся).
+- **VIP не публикует jobId (0.8.7).** `server.js` при сборке `chat_message` пишет `jobId: isVip ? joinJobId : ''` и `join.jobId: ''` для Free — прямой переход на чужой сервер не обходится через историю чата. Ссылку `roblox://` VIP получает только через событие `vip_join` с повторной серверной валидацией `placeId`/`jobId`.
 
 ## 10. Подписки TRADER (`server/traderService.js`)
 
@@ -384,6 +387,19 @@ RobloxChat/
 4. Отозванный ключ → `KEY_REVOKED`, истёкший → `KEY_EXPIRED`; неизвестный → `KEY_NOT_FOUND`, битый формат → `BAD_KEY`.
 5. При подключении Socket.IO сервер сам отдаёт статус по HWID (`joined.trader`), поэтому после перезапуска ПК или переустановки приложение автоматически остаётся TRADER.
 6. Лимит активаций: 12 попыток за 10 минут на HWID.
+
+### 10.2.A. VIP-гейт по HWID (`server/vipAccess.js`, 0.8.7)
+
+Единственное место, где решается «этот сокет — VIP?»:
+
+| Функция | Назначение |
+|---|---|
+| `resolveVip({ hwid, isTrader, traderService })` | `{ ok, isVip, hwid }`; при `isTrader === undefined` спрашивает базу; исключение базы → `isVip: false` |
+| `checkJoinAccess({ hwid, isTrader })` | `VIP_REQUIRED` для Free, `NO_HWID` без HWID, `{ ok: true }` для VIP |
+| `sanitizeVipFlags(payload, { isVip })` | возвращает проверенный флаг + `clientClaimedVip` (для логов); клиентский `isVip` не применяется |
+| `VIP_REQUIRED` / `NO_HWID` | замороженные ответы с человекочитаемым `reason` |
+
+Использование: `socket.on('vip_join')` — возврат `roblox://` только VIP; `chat_message` — `isVip` для рамки и `jobId: isVip ? … : ''`.
 
 ### 10.3. Веб-админка `/admin`
 
@@ -469,8 +485,18 @@ CDP_PORT=9223 node <skill>/scripts/cdp-eval.js "document.title"
 
 ```bash
 cd client
-npm run build
+npm run build            # = node build-staging.js && electron-builder --win nsis portable
 ```
+
+### 12.1. Staging-минификация (0.8.7)
+
+`client/build-staging.js` копирует whitelisted файлы в `client/build-staging/` и минифицирует через esbuild **наш** JS: модули главного процесса (`main.js`, `preload.js`, `updater.js`, `config.js`, `autostart.js`, `logWatcher.js`, `robloxWatcher.js`, `windowTracker.js`, `winRules.js`, `tradeScanner.js`, `iconIndexClient.js`) и `renderer/*.js` в порядке загрузки из `index.html`. Флаги: `minifyWhitespace`, `minifySyntax`, `minifyIdentifiers`, `keepNames: true` (имена функций сохраняются в стектрейсах), `legalComments: 'none'`, `charset: 'utf8'`. Результат: **280 → 138 КБ (−51%)**. Исходники в `client/` не изменяются; `build-staging/` в `.gitignore`.
+
+### 12.2. asar (0.8.7)
+
+`package.json → build.asar: true`, `files: [{ from: 'build-staging', to: '.', filter: ['**/*'] }]` (объект `from/to` обязателен — иначе файлы попадают в корень архива с лишним префиксом и `electron-builder` падает с `Application entry file "main.js" ... does not exist`). `asarUnpack: ['**/*.node', '**/node_modules/sharp/**']` — только нативные бинарники.
+
+**Проверка содержимого asar — только в `%TEMP%`:** `asar extract*` пишет в текущий каталог и молча перезаписывает файлы (см. `04-LEARNINGS/anti-patterns.md`, 2026-12-02).
 
 Артефакты (0.8.0):
 
@@ -503,6 +529,8 @@ npm run build
 - Если `remote.version` строго новее `app.getVersion()` — в renderer уходит `update_available { version, size, notes }`, main запоминает `downloadUrl`/`fileName`.
 - **С 0.7.8** обновление всегда сохраняется как `Voxly-Overlay.exe` (`updater.normalizeUpdateFileName()`), даже если сервер отдал версионированное имя, и подменяет установленный exe **на месте** — имя файла не меняется, ярлыки на рабочем столе и в автозагрузке остаются валидными.
 - Кнопка «Обновить» → IPC `update:install`: файл качается в `os.tmpdir()/voxly-update-*/` потоком, в renderer идут `update_progress { version, percent }`, проверяется размер и первые два байта `MZ`; при ошибке файл удаляется и уходит `update_error`.
+- **SHA-256 (0.8.7).** `checkForUpdate()` читает `sha256` из `/api/version` (нормализация: 64 hex, допускается префикс `sha256:`). `downloadUpdate({ expectedSha256 })` считает хеш потоково (`computeFileSha256`, 1 МиБ-блоки, `crypto.createHash`) по закрытому `.part` **до** `renameSync` — при несовпадении бросает `HASH_MISMATCH`, вызывающая сторона вызывает `removeFileQuietly()` (файл + `.part`) и удаляет временную папку. `verifyDownloadedFile()` — вторая линия после переименования. Если сервер не прислал хеш — проверка помечается `skipped: true` (обратная совместимость), но размер и `MZ` уже проверены.
+- **Очистка temp (0.8.7).** `cleanupStaleUpdates(dir = os.tmpdir(), keepMs = 600000)` в `app.whenReady()` удаляет брошенные `voxly-update-*` папки, `*.tmp`/`*.old`/`*.part` с `voxly` в имени и `voxly-update-*.{bat,vbs,log}`; записи новее 10 минут не трогает (рядом может идти живое обновление). Никогда не бросает — занятые файлы пропускаются.
 - Portable (`app.isPackaged` + `PORTABLE_EXECUTABLE_FILE`): создаётся `voxly-update-<pid>-<ts>.bat` в `os.tmpdir()`, который ждёт завершения PID (до 60 с, `tasklist` + `ping`), копирует новый exe поверх текущего (`copy /Y`), запускает его (`start ""`) и удаляет временные файлы; приложение вызывает `app.quit()` через 800 мс.
 - Dev-режим и `win-unpacked` (нет `PORTABLE_EXECUTABLE_FILE`): файл только скачивается, папка открывается через `shell.showItemInFolder` — среда разработки не ломается.
 - Сетевые запросы одноразовые (`agent: false`), таймаут 30 с (проверка версии — 15 с).
