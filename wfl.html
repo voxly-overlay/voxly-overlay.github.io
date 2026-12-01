@@ -50,111 +50,151 @@
     <section class="wfl-main">
       <div class="container">
 
-        <div class="wfl-toolbar card">
-          <div class="wfl-toolbar__row">
-            <div class="wfl-search">
-              <svg class="wfl-search__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z"/></svg>
-              <input type="search" id="wfl-search" class="wfl-search__input" placeholder="Поиск: turtle, черепаха, bat dragon…" autocomplete="off" spellcheck="false" aria-label="Поиск предметов">
-              <span class="wfl-search__count" id="wfl-search-count" aria-live="polite"></span>
+        <!-- ===== ВЕРХНЯЯ ПАНЕЛЬ: ВЕРДИКТ ===== -->
+        <div class="wfl-top card">
+          <div class="wfl-top__units" role="group" aria-label="Единицы расчёта">
+            <span class="wfl-top__units-label">Единицы</span>
+            <button type="button" class="wfl-unit is-active" data-mode="frost">Frost</button>
+            <button type="button" class="wfl-unit" data-mode="ridepot">Ride Pot</button>
+            <button type="button" class="wfl-unit" data-mode="baseless">Baseless</button>
+          </div>
+
+          <div class="wfl-top__grid">
+            <div class="wfl-top__side wfl-top__side--you">
+              <span class="wfl-top__side-label">Ты отдаёшь (YOU)</span>
+              <strong class="wfl-top__side-value" id="top-you">0</strong>
+              <span class="wfl-top__side-unit" id="top-you-unit">Frost</span>
             </div>
-            <div class="wfl-side-pick" role="group" aria-label="Куда добавлять предмет">
-              <button type="button" class="wfl-side-pick__btn is-active" data-target="offer" id="pick-offer">Добавлять: Ты отдаёшь</button>
-              <button type="button" class="wfl-side-pick__btn" data-target="receive" id="pick-receive">Добавлять: Ты получаешь</button>
+
+            <div class="wfl-top__center">
+              <div class="wfl-verdict-badge" id="verdict-badge" data-verdict="FAIR">
+                <strong id="verdict-label">FAIR</strong>
+                <span class="wfl-verdict-badge__pct" id="verdict-pct">0%</span>
+              </div>
+              <div class="wfl-scale" aria-hidden="true">
+                <div class="wfl-scale__track">
+                  <span class="wfl-scale__marker" id="scale-marker"></span>
+                </div>
+                <div class="wfl-scale__legend"><span>LOSE</span><span>FAIR</span><span>WIN</span></div>
+              </div>
+              <p class="wfl-top__hint" id="verdict-hint">Добавь предметы с обеих сторон.</p>
+            </div>
+
+            <div class="wfl-top__side wfl-top__side--them">
+              <span class="wfl-top__side-label">Ты получаешь (THEM)</span>
+              <strong class="wfl-top__side-value" id="top-them">0</strong>
+              <span class="wfl-top__side-unit" id="top-them-unit">Frost</span>
             </div>
           </div>
 
-          <div class="wfl-filters" id="wfl-filters" role="group" aria-label="Фильтр по категории"></div>
-        </div>
-
-        <div class="wfl-browser">
-          <div class="wfl-results" id="wfl-results" role="listbox" aria-label="Результаты поиска"></div>
-          <p class="wfl-empty" id="wfl-empty" hidden>Ничего не нашлось. Попробуй английское название: <b>turtle</b>, <b>frost</b>, <b>shadow</b>.</p>
-          <button type="button" class="wfl-more" id="wfl-more" hidden>Показать ещё</button>
-        </div>
-
-        <div class="wfl-modes" role="group" aria-label="Единицы расчёта">
-          <span class="wfl-modes__label">Единицы:</span>
-          <button type="button" class="wfl-modes__btn is-active" data-mode="frost">Frost</button>
-          <button type="button" class="wfl-modes__btn" data-mode="ridepot">Ride Pot</button>
-          <button type="button" class="wfl-modes__btn" data-mode="baseless">Baseless</button>
-        </div>
-
-        <div class="wfl-verdict" id="wfl-verdict" data-verdict="FAIR">
-          <div class="wfl-verdict__head">
-            <span class="wfl-verdict__label">Вердикт сделки</span>
-            <strong class="wfl-verdict__badge" id="wfl-verdict-label">FAIR</strong>
-          </div>
-          <p class="wfl-verdict__hint" id="wfl-verdict-hint">Добавь предметы с обеих сторон, чтобы увидеть оценку.</p>
-          <div class="wfl-scale" aria-hidden="true">
-            <div class="wfl-scale__track">
-              <span class="wfl-scale__center"></span>
-              <span class="wfl-scale__marker" id="wfl-scale-marker"></span>
-            </div>
-            <div class="wfl-scale__legend"><span>BIG LOSE</span><span>FAIR</span><span>BIG WIN</span></div>
-          </div>
-          <div class="wfl-verdict__numbers">
-            <div class="wfl-num">
-              <span class="wfl-num__label">Ты отдаёшь</span>
-              <strong class="wfl-num__value" id="wfl-sum-offer">0</strong>
-            </div>
-            <div class="wfl-num wfl-num--diff">
-              <span class="wfl-num__label">Разница</span>
-              <strong class="wfl-num__value" id="wfl-diff">0</strong>
-              <span class="wfl-num__unit" id="wfl-diff-percent">0%</span>
-            </div>
-            <div class="wfl-num">
-              <span class="wfl-num__label">Ты получаешь</span>
-              <strong class="wfl-num__value" id="wfl-sum-receive">0</strong>
-            </div>
+          <div class="wfl-diff" id="diff-row">
+            <span class="wfl-diff__label">Разница:</span>
+            <strong class="wfl-diff__value" id="top-diff">0</strong>
+            <span class="wfl-diff__pct" id="top-diff-pct">0%</span>
           </div>
         </div>
 
+        <!-- ===== ДВЕ ТРЕЙД-СЕТКИ ===== -->
         <div class="wfl-trade">
-          <div class="wfl-side" id="wfl-side-offer" data-side="offer">
+          <div class="wfl-side" id="side-offer" data-wfl-side="offer">
             <div class="wfl-side__head">
-              <h2 class="wfl-side__title">Ты отдаёшь</h2>
-              <span class="wfl-side__slots" data-slots>0/18</span>
+              <h2 class="wfl-side__title"><span class="wfl-side__dot wfl-side__dot--you"></span>Ты отдаёшь</h2>
+              <span class="wfl-side__slots" data-slots-for="offer">0 / 9</span>
               <div class="wfl-side__actions">
-                <button type="button" class="wfl-side__btn" data-clear="offer" title="Очистить сторону">Очистить</button>
+                <button type="button" class="wfl-side__btn" data-add="offer">+ Добавить</button>
+                <button type="button" class="wfl-side__btn wfl-side__btn--ghost" data-clear="offer">Очистить</button>
               </div>
             </div>
-            <div class="wfl-slots" data-slots-for="offer"></div>
-            <p class="wfl-side__sum"><span>Сумма:</span> <b data-sum-for="offer">0</b> <i data-unit-for="offer"></i></p>
+            <div class="wfl-slots" data-slots="offer"></div>
+            <p class="wfl-side__sum"><span>Сумма:</span> <b data-sum="offer">0</b> <i data-unit-sum="offer">Frost</i></p>
           </div>
 
-          <button type="button" class="wfl-swap" id="wfl-swap" title="Поменять стороны местами">⇄</button>
+          <button type="button" class="wfl-swap" id="swap-btn" title="Поменять стороны местами" aria-label="Поменять стороны местами">⇄</button>
 
-          <div class="wfl-side" id="wfl-side-receive" data-side="receive">
+          <div class="wfl-side" id="side-receive" data-wfl-side="receive">
             <div class="wfl-side__head">
-              <h2 class="wfl-side__title">Ты получаешь</h2>
-              <span class="wfl-side__slots" data-slots>0/18</span>
+              <h2 class="wfl-side__title"><span class="wfl-side__dot wfl-side__dot--them"></span>Ты получаешь</h2>
+              <span class="wfl-side__slots" data-slots-for="receive">0 / 9</span>
               <div class="wfl-side__actions">
-                <button type="button" class="wfl-side__btn" data-clear="receive" title="Очистить сторону">Очистить</button>
+                <button type="button" class="wfl-side__btn" data-add="receive">+ Добавить</button>
+                <button type="button" class="wfl-side__btn wfl-side__btn--ghost" data-clear="receive">Очистить</button>
               </div>
             </div>
-            <div class="wfl-slots" data-slots-for="receive"></div>
-            <p class="wfl-side__sum"><span>Сумма:</span> <b data-sum-for="receive">0</b> <i data-unit-for="receive"></i></p>
+            <div class="wfl-slots" data-slots="receive"></div>
+            <p class="wfl-side__sum"><span>Сумма:</span> <b data-sum="receive">0</b> <i data-unit-sum="receive">Frost</i></p>
           </div>
         </div>
 
-        <div class="wfl-copy">
-          <button type="button" class="btn btn--primary" id="wfl-copy">Скопировать трейд для чата</button>
-          <button type="button" class="btn btn--ghost" id="wfl-copy-en">Copy English version</button>
-          <button type="button" class="btn btn--ghost" id="wfl-reset">Сбросить всё</button>
-          <span class="wfl-copy__status" id="wfl-copy-status" role="status"></span>
+        <!-- ===== КНОПКИ УТИЛИТ ===== -->
+        <div class="wfl-utils">
+          <button type="button" class="btn btn--primary" id="copy-ru">Скопировать трейд для чата</button>
+          <button type="button" class="btn btn--ghost" id="copy-en">Copy English</button>
+          <button type="button" class="btn btn--ghost" id="reset-all">Сбросить всё</button>
+          <span class="wfl-utils__status" id="copy-status" role="status" aria-live="polite"></span>
         </div>
 
+        <!-- ===== ПРОМО ===== -->
         <div class="wfl-promo card">
           <img class="wfl-promo__icon" src="assets/icon.png" alt="Voxly">
           <div class="wfl-promo__body">
             <p class="wfl-promo__text">Этот же WFL-калькулятор работает прямо поверх окна Adopt&nbsp;Me! в бесплатном оверлее Voxly — без сворачивания игры.</p>
-            <p class="wfl-promo__meta">Русский чат по серверам и общий трейд-чат в том же окне.</p>
+            <p class="wfl-promo__meta">Русский чат по сервер и общий трейд-чат в том же окне.</p>
           </div>
           <a class="btn btn--primary" href="https://github.com/voxly-overlay/voxly-overlay.github.io/releases/latest/download/Voxly-Overlay.exe">Скачать оверлей (бесплатно)</a>
         </div>
       </div>
     </section>
   </main>
+
+  <!-- ===== МОДАЛЬНЫЙ ПИКЕР ===== -->
+  <div class="wfl-modal" id="picker" hidden role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <div class="wfl-modal__backdrop" data-close-picker></div>
+    <div class="wfl-modal__dialog">
+      <div class="wfl-modal__head">
+        <div class="wfl-modal__target" id="picker-title">Добавить · Ты отдаёшь</div>
+        <button type="button" class="wfl-modal__close" data-close-picker aria-label="Закрыть">×</button>
+      </div>
+
+      <div class="wfl-modal__controls">
+        <div class="wfl-search">
+          <svg class="wfl-search__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z"/></svg>
+          <input type="search" id="picker-search" class="wfl-search__input" placeholder="Поиск: черепаха, turtle, bat dragon…" autocomplete="off" spellcheck="false" aria-label="Поиск предметов">
+          <span class="wfl-search__count" id="picker-count" aria-live="polite"></span>
+        </div>
+
+        <div class="wfl-picker-toolbar">
+          <div class="wfl-filters" id="picker-filters" role="group" aria-label="Категории"></div>
+          <select class="wfl-sort" id="picker-sort" aria-label="Сортировка">
+            <option value="value-desc">По цене ↓</option>
+            <option value="value-asc">По цене ↑</option>
+            <option value="name-asc">По алфавиту</option>
+          </select>
+        </div>
+
+        <div class="wfl-mods" id="picker-mods" role="group" aria-label="Модификаторы">
+          <div class="wfl-mods__group">
+            <span class="wfl-mods__label">Тип</span>
+            <button type="button" class="wfl-mod is-active" data-variant="regular">Normal</button>
+            <button type="button" class="wfl-mod" data-variant="neon">N</button>
+            <button type="button" class="wfl-mod" data-variant="mega">M</button>
+          </div>
+          <div class="wfl-mods__group">
+            <span class="wfl-mods__label">Зелья</span>
+            <button type="button" class="wfl-mod" data-potion="noPot">—</button>
+            <button type="button" class="wfl-mod" data-potion="r">R</button>
+            <button type="button" class="wfl-mod" data-potion="f">F</button>
+            <button type="button" class="wfl-mod is-active" data-potion="fr">F+R</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="wfl-picker-grid" id="picker-grid" role="listbox" aria-label="Предметы"></div>
+      <p class="wfl-picker-empty" id="picker-empty" hidden>Ничего не нашлось. Попробуй «turtle», «черепаха» или «frost».</p>
+      <div class="wfl-picker-foot">
+        <button type="button" class="btn btn--ghost btn--sm" id="picker-more" hidden>Показать ещё</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ===== ПОДВАЛ ===== -->
   <footer class="footer">
