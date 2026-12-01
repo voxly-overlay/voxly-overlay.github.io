@@ -909,11 +909,17 @@ img { max-width: 100%; display: block; }
   gap: 2px;
   padding: 6px 6px 0;
   background: rgba(15, 23, 42, .6);
+  align-items: stretch;
 }
 
 .vxl__tab {
-  flex: 1;
-  padding: 6px 4px;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 4px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -921,6 +927,11 @@ img { max-width: 100%; display: block; }
   font-family: inherit;
   font-size: 11px;
   font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: color .15s ease, border-color .15s ease, background .15s ease;
   border-radius: 6px 6px 0 0;
@@ -1019,6 +1030,19 @@ img { max-width: 100%; display: block; }
   border-left: 2px solid var(--blue);
 }
 .vxl__msg--sys .vxl__text { color: #7dd3fc; }
+
+/* Системное предупреждение модератора */
+.vxl__msg--mod {
+  background: rgba(239, 68, 68, .12);
+  border: 1px solid rgba(245, 158, 11, .38);
+  border-left: 3px solid rgba(239, 68, 68, .85);
+}
+.vxl__msg--mod .vxl__text { color: #fcd34d; font-weight: 600; }
+.vxl__msg--mod .vxl__nick {
+  color: #fbbf24;
+  text-shadow: none;
+}
+.vxl__msg--mod .vxl__nick::before { content: "\1F6E1 \FE0F "; }
 
 .vxl__go-row {
   display: flex;
@@ -1298,4 +1322,26 @@ img { max-width: 100%; display: block; }
   .vxl__trade { grid-template-columns: 1fr; }
   .vxl__head { font-size: 10.5px; }
   .vxl__hbtn { padding: 3px 6px; font-size: 9.5px; }
+  .vxl__tab { font-size: 10px; padding: 0 2px; }
+
+  /* Длинные подписи кнопок не должны распирать страницу по горизонтали. */
+  .hero__copy { width: 100%; max-width: 100%; }
+  .hero__actions { max-width: 100%; }
+  .hero__actions .btn {
+    max-width: 100%;
+    width: 100%;
+    padding: 14px 16px;
+    font-size: 15px;
+    white-space: normal;
+    text-align: center;
+  }
+  .btn--lg .btn__icon { flex: 0 0 auto; }
+
+  .cta-final__title,
+  .cta-final__text { padding-inline: 4px; }
+  .cta-final .btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
 }
