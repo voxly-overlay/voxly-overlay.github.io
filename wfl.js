@@ -6,15 +6,17 @@
  *   v[regular|neon|mega][noPot|r|f|fr] -> points (Frost Dragon FR = 1.0);
  *   единицы frost = points / frostPoints, ridepot = points / ridePotPoints,
  *   baseless = points × 100 (целые очки AMVGG).
- * База: window.VOXLY_ITEMS_DB (site/items-data.js).
+ * База: window.VOXLY_ITEMS_DB (site/items-data.js) с полем img (URL картинки).
  * ========================================================================== */
 
 (function () {
   var SLOT_LIMIT = 18;
+  var VISIBLE_SLOTS = 9;
   var FAIR_THRESHOLD = 2;
   var BIG_THRESHOLD = 15;
   var BASELESS_MULTIPLIER = 100;
   var MAX_MESSAGE_LENGTH = 200;
+  var PICKER_PAGE = 60;
 
   var VARIANTS = ['regular', 'neon', 'mega'];
   var POTIONS = ['noPot', 'r', 'f', 'fr'];
@@ -25,7 +27,6 @@
   var UNIT_FROST = DB.frost > 0 ? DB.frost : 1;
   var UNIT_RIDE = DB.ride > 0 ? DB.ride : 0.007;
   var UNIT_FLY = DB.fly > 0 ? DB.fly : 0.0263;
-  // Fly добавляет к цене зелья разницу Fly Potion − Ride Potion (данные базы).
   var FLY_DELTA = Math.round((UNIT_FLY - UNIT_RIDE) * 1000000) / 1000000;
 
   var CATEGORY_LABELS = {
@@ -133,14 +134,22 @@
 
   var state = {
     mode: 'frost',
-    query: '',
-    category: 'all',
     target: 'offer',
-    resultLimit: 48,
-    sides: { offer: [], receive: [] }
+    sides: { offer: [], receive: [] },
+    picker: {
+      open: false,
+      side: 'offer',
+      query: '',
+      category: 'all',
+      sort: 'value-desc',
+      limit: PICKER_PAGE,
+      variant: 'regular',
+      potion: 'fr'
+    }
   };
 
   var els = {};
+
   var searchIndex = ITEMS.map(function (item) {
     return {
       item: item,
@@ -173,12 +182,7 @@
       out.push({ item: item, score: score });
     }
 
-    out.sort(function (a, b) {
-      if (a.score !== b.score) return a.score - b.score;
-      return itemValue(b.item, 'regular', 'fr') - itemValue(a.item, 'regular', 'fr');
-    });
-
-    return out.map(function (row) { return row.item; });
+    return out;
   }
 
   /* ---------- расчёт ----------------------------------------------------- */
@@ -221,13 +225,39 @@
     };
   }
 
-  /* ---------- отрисовка -------------------------------------------------- */
+  /* ---------- картинки --------------------------------------------------- */
 
-  function hasPotionData(item) {
-    return item && item.v && item.v.regular;
+  function itemImage(item) {
+    return (item && item.img) ? String(item.img) : '';
   }
 
-  function renderFilters() {
+  function imageHtml(item, cls) {
+    var url = itemImage(item);
+    var name = escapeHtml(item.name);
+    if (!url) {
+      return '<span class="' + cls + ' ' + cls + '--empty" aria-hidden="true">' + name.slice(0, 2).toUpperCase() + '</span>';
+    }
+    return '<img class="' + cls + '" src="' + escapeHtml(url) + '" alt="" loading="lazy" ' +
+      'onerror="this.style.display=\'none\';this.insertAdjacentHTML(\'afterend\',\'<span class=' + cls + '--fallback>' + name.slice(0, 2).toUpperCase() + '</span>\')">';
+  }
+
+  /* ---------- отрисовка пикера -------------------------------------------- */
+
+  function pickerResults() {
+    var found = searchItems(state.picker.query, state.picker.category);
+    var sort = state.picker.sort;
+
+    found.sort(function (a, b) {
+      if (sort === 'value-asc') return itemValue(a.item, 'regular', 'fr') - itemValue(b.item, 'regular', 'fr');
+      if (sort === 'name-asc') return a.item.name.localeCompare(b.item.name, 'ru');
+      if (a.score !== b.score) return a.score - b.score;
+      return itemValue(b.item, 'regular', 'fr') - itemValue(a.item, 'regular', 'fr');
+    });
+
+    return found;
+  }
+
+  function renderPickerFilters() {
     var counts = {};
     ITEMS.forEach(function (item) {
       counts[item.category] = (counts[item.category] || 0) + 1;
@@ -238,57 +268,89 @@
       html += '<button type="button" class="wfl-chip" data-cat="' + escapeHtml(cat) + '">' +
         escapeHtml(CATEGORY_LABELS[cat] || cat) + ' · ' + counts[cat] + '</button>';
     });
-    els.filters.innerHTML = html;
+    els.pickerFilters.innerHTML = html;
   }
 
-  function renderResults() {
-    var found = searchItems(state.query, state.category);
-    var shown = found.slice(0, state.resultLimit);
+  function renderPicker() {
+    var found = pickerResults();
+    var shown = found.slice(0, state.picker.limit);
 
-    if (els.count) {
-      els.count.textContent = state.query || state.category !== 'all'
+    if (els.pickerCount) {
+      els.pickerCount.textContent = state.picker.query || state.picker.category !== 'all'
         ? 'найдено: ' + found.length
         : ITEMS.length + ' предметов';
     }
 
-    els.results.innerHTML = shown.map(function (item) {
-      var value = formatModeValue(modeValue(itemValue(item, 'regular', 'fr'), state.mode), state.mode);
-      var demand = DEMAND_LABELS[item.d] ? '<span class="wfl-row__demand wfl-row__demand--' + String(item.d).toLowerCase() + '">' + escapeHtml(DEMAND_LABELS[item.d]) + '</span>' : '';
-      return '<button type="button" class="wfl-row" role="option" data-id="' + escapeHtml(item.id) + '" title="' + escapeHtml(item.name) + '">' +
-        '<span class="wfl-row__name">' + escapeHtml(item.name) + '</span>' +
-        '<span class="wfl-row__alias">' + escapeHtml((item.ru && item.ru[0]) || '') + '</span>' +
+    els.pickerGrid.innerHTML = shown.map(function (row) {
+      var item = row.item;
+      var value = formatModeValue(modeValue(itemValue(item, state.picker.variant, state.picker.potion), state.mode), state.mode);
+      var demand = DEMAND_LABELS[item.d] ? '<span class="wfl-card__demand wfl-card__demand--' + String(item.d).toLowerCase() + '">' + escapeHtml(DEMAND_LABELS[item.d]) + '</span>' : '';
+      return '<button type="button" class="wfl-card" role="option" data-id="' + escapeHtml(item.id) + '">' +
+        imageHtml(item, 'wfl-card__img') +
+        '<span class="wfl-card__name">' + escapeHtml(item.name) + '</span>' +
         demand +
-        '<span class="wfl-row__value">' + escapeHtml(value) + '</span>' +
+        '<span class="wfl-card__value">' + escapeHtml(value) + '</span>' +
         '</button>';
     }).join('');
 
-    if (els.more) {
+    if (els.pickerMore) {
       var rest = found.length - shown.length;
-      els.more.hidden = rest <= 0;
-      if (rest > 0) els.more.textContent = 'Показать ещё ' + Math.min(rest, 200) + ' из ' + rest;
+      els.pickerMore.hidden = rest <= 0;
+      if (rest > 0) els.pickerMore.textContent = 'Показать ещё ' + Math.min(rest, 200);
     }
 
-    els.empty.hidden = found.length > 0;
+    if (els.pickerEmpty) els.pickerEmpty.hidden = found.length > 0;
   }
+
+  function openPicker(side) {
+    state.picker.side = side === 'receive' ? 'receive' : 'offer';
+    state.picker.open = true;
+    state.picker.query = '';
+    state.picker.limit = PICKER_PAGE;
+
+    if (els.pickerSearch) els.pickerSearch.value = '';
+    if (els.pickerTitle) {
+      els.pickerTitle.textContent = 'Добавить · ' + (state.picker.side === 'offer' ? 'Ты отдаёшь' : 'Ты получаешь');
+    }
+    els.modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    renderPicker();
+    if (els.pickerSearch) els.pickerSearch.focus();
+  }
+
+  function closePicker() {
+    state.picker.open = false;
+    if (els.modal) els.modal.hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  /* ---------- отрисовка слотов ------------------------------------------- */
 
   function renderSlot(entry, side, index) {
     var item = entry.item;
     var isPet = item.category === 'pet';
     var value = formatModeValue(modeValue(entryPoints(entry), state.mode), state.mode);
+    var badges = tagFor(entry.variant, entry.potion);
+
     var html = '<div class="wfl-slot" data-slotside="' + side + '" data-index="' + index + '">' +
-      '<div class="wfl-slot__top">' +
-        '<span class="wfl-slot__name" title="' + escapeHtml(item.name) + '">' + escapeHtml(displayName(item, entry.variant, entry.potion)) + '</span>' +
-        '<button type="button" class="wfl-slot__remove" data-remove="' + index + '" aria-label="Убрать ' + escapeHtml(item.name) + '">×</button>' +
-      '</div>';
+      '<div class="wfl-slot__media">' + imageHtml(item, 'wfl-slot__img') + '</div>' +
+      '<div class="wfl-slot__info">' +
+        '<span class="wfl-slot__name" title="' + escapeHtml(displayName(item, entry.variant, entry.potion)) + '">' +
+          escapeHtml(displayName(item, entry.variant, entry.potion)) +
+        '</span>' +
+        '<span class="wfl-slot__badges">' +
+          (badges ? '<b class="wfl-slot__badge">' + escapeHtml(badges) + '</b>' : '') +
+          '<span class="wfl-slot__value">' + escapeHtml(value) + '</span>' +
+        '</span>' +
+      '</div>' +
+      '<button type="button" class="wfl-slot__remove" data-remove="' + index + '" aria-label="Убрать ' + escapeHtml(item.name) + '">×</button>';
 
     if (isPet) {
-      html += '<div class="wfl-slot__row" role="group" aria-label="Тип пета">' +
+      html += '<div class="wfl-slot__mods" role="group" aria-label="Модификаторы">' +
         ['regular', 'neon', 'mega'].map(function (v) {
-          var short = v === 'regular' ? 'Normal' : v === 'neon' ? 'N' : 'M';
+          var short = v === 'regular' ? 'D' : v === 'neon' ? 'N' : 'M';
           return '<button type="button" class="wfl-mini' + (entry.variant === v ? ' is-active' : '') + '" data-variant="' + v + '">' + short + '</button>';
         }).join('') +
-      '</div>' +
-      '<div class="wfl-slot__row" role="group" aria-label="Зелья">' +
         ['noPot', 'r', 'f', 'fr'].map(function (p) {
           var short = p === 'noPot' ? '—' : p === 'r' ? 'R' : p === 'f' ? 'F' : 'FR';
           var title = p === 'noPot' ? 'Без зелий' : p === 'r' ? 'Ride' : p === 'f' ? 'Fly' : 'Fly + Ride';
@@ -297,7 +359,7 @@
       '</div>';
     }
 
-    html += '<span class="wfl-slot__value">' + escapeHtml(value) + '</span></div>';
+    html += '</div>';
     return html;
   }
 
@@ -306,17 +368,18 @@
     var container = els.slots[side];
     var html = '';
 
-    for (var i = 0; i < SLOT_LIMIT; i += 1) {
+    for (var i = 0; i < Math.max(VISIBLE_SLOTS, entries.length); i += 1) {
       if (i < entries.length) {
         html += renderSlot(entries[i], side, i);
       } else {
-        html += '<div class="wfl-slot wfl-slot--empty"><span>+</span></div>';
+        html += '<button type="button" class="wfl-slot wfl-slot--empty" data-add-slot="' + side + '" aria-label="Добавить предмет">' +
+          '<span>+</span></button>';
       }
     }
     container.innerHTML = html;
 
-    var counter = document.querySelector('[data-side="' + side + '"] [data-slots]');
-    if (counter) counter.textContent = entries.length + '/' + SLOT_LIMIT;
+    var counter = document.querySelector('[data-wfl-side="' + side + '"] [data-slots-for]');
+    if (counter) counter.textContent = entries.length + ' / ' + Math.max(VISIBLE_SLOTS, entries.length);
 
     var sum = els.sum[side];
     if (sum) sum.textContent = formatModeValue(modeValue(sidePoints(side), state.mode), state.mode);
@@ -329,72 +392,68 @@
     var badge = els.verdictLabel;
     var hint = els.verdictHint;
 
-    var texts = {
-      'BIG WIN': 'Ты получаешь заметно больше — отличная сделка.',
-      WIN: 'Ты в плюсе, но не космически: сделка выгодная.',
-      FAIR: 'Стороны почти равны — классический fair trade.',
-      LOSE: 'Ты немного отдаёшь больше. Можно торговаться.',
-      'BIG LOSE': 'Сильный перевес в минус — так лучше не менять.'
-    };
-
-    if (result.empty) {
-      badge.textContent = 'FAIR';
-      hint.textContent = 'Добавь предметы с обеих сторон, чтобы увидеть оценку.';
-    } else if (result.single) {
-      badge.textContent = 'FAIR';
-      hint.textContent = 'Предметы есть только на одной стороне — добавь вторую сторону.';
-    } else {
-      badge.textContent = result.verdict;
-      hint.textContent = texts[result.verdict];
+    if (badge) {
+      badge.textContent = result.empty ? '—' : result.verdict;
+      if (els.verdictBadge) els.verdictBadge.setAttribute('data-verdict', result.empty ? 'NONE' : result.verdict);
     }
 
-    els.verdict.setAttribute('data-verdict', badge.textContent);
+    if (hint) {
+      if (result.empty) hint.textContent = 'Добавь предметы с обеих сторон.';
+      else if (result.single) hint.textContent = 'Одна из сторон пуста — добавь предмет, чтобы сравнить.';
+      else {
+        var giveV = formatModeValue(modeValue(result.give, state.mode), state.mode);
+        var recV = formatModeValue(modeValue(result.receive, state.mode), state.mode);
+        var u = unitLabel(state.mode);
+        hint.textContent = 'Ты отдаёшь ' + giveV + ' ' + u + ' → получаешь ' + recV + ' ' + u + ' (' +
+          (result.percent > 0 ? '+' : result.percent < 0 ? '−' : '') + Math.abs(result.percent).toFixed(1) + '%)';
+      }
+    }
 
-    var unit = unitLabel(state.mode);
-    els.sumOffer.textContent = formatModeValue(modeValue(result.give, state.mode), state.mode) + ' ' + unit;
-    els.sumReceive.textContent = formatModeValue(modeValue(result.receive, state.mode), state.mode) + ' ' + unit;
+    var marker = els.scaleMarker;
+    if (marker) {
+      var pct = result.empty ? 50 : Math.max(0, Math.min(100, (result.percent + 40) / 80 * 100));
+      marker.style.left = pct + '%';
+    }
 
-    var diff = modeValue(result.receive, state.mode) - modeValue(result.give, state.mode);
-    var diffText = formatModeValue(Math.abs(diff), state.mode);
-    els.diff.textContent = (diff > 0 ? '+' : diff < 0 ? '−' : '') + diffText + ' ' + unit;
-    els.diffPercent.textContent = (result.percent > 0 ? '+' : result.percent < 0 ? '−' : '') +
-      Math.abs(result.percent).toFixed(1) + '%';
+    if (els.topYou) els.topYou.textContent = formatModeValue(modeValue(result.give, state.mode), state.mode);
+    if (els.topThem) els.topThem.textContent = formatModeValue(modeValue(result.receive, state.mode), state.mode);
+    if (els.topYouUnit) els.topYouUnit.textContent = unitLabel(state.mode);
+    if (els.topThemUnit) els.topThemUnit.textContent = unitLabel(state.mode);
 
-    var clamped = Math.max(-100, Math.min(100, result.empty || result.single ? 0 : result.percent));
-    els.scaleMarker.style.left = (50 + clamped / 2) + '%';
+    var diffText = (result.percent > 0 ? '+' : result.percent < 0 ? '−' : '') + formatModeValue(Math.abs(result.give - result.receive), state.mode) + ' ' + unitLabel(state.mode);
+    if (els.topDiff) els.topDiff.textContent = diffText;
+    if (els.topDiffPct) {
+      els.topDiffPct.textContent = (result.percent > 0 ? '+' : result.percent < 0 ? '−' : '') + Math.abs(result.percent).toFixed(1) + '%';
+    }
+    var diffRow = document.getElementById('diff-row');
+    if (diffRow) {
+      diffRow.setAttribute('data-sign', result.percent > 0 ? 'plus' : result.percent < 0 ? 'minus' : 'zero');
+    }
 
     renderSide('offer');
     renderSide('receive');
-    renderResults();
   }
 
-  /* ---------- действия --------------------------------------------------- */
+  /* ---------- действия ---------------------------------------------------- */
 
   function findItem(id) {
-    for (var i = 0; i < ITEMS.length; i += 1) {
-      if (String(ITEMS[i].id) === String(id)) return ITEMS[i];
-    }
-    return null;
+    return ITEMS.filter(function (row) { return row.id === id; })[0] || null;
   }
 
   function addItem(item, side, variant, potion) {
-    var list = state.sides[side];
-    if (list.length >= SLOT_LIMIT) {
-      announce(side === 'offer' ? 'В «Ты отдаёшь» уже 18 слотов — как в трейд-окне.' : 'В «Ты получаешь» уже 18 слотов — как в трейд-окне.');
-      return false;
-    }
-    var isPet = item.category === 'pet';
-    list.push({
+    var entries = state.sides[side];
+    if (!entries || entries.length >= SLOT_LIMIT) return false;
+    entries.push({
       item: item,
-      variant: isPet && VARIANTS.indexOf(variant) >= 0 ? variant : 'regular',
-      potion: isPet && POTIONS.indexOf(potion) >= 0 ? potion : (isPet ? 'noPot' : 'fr')
+      variant: item.category === 'pet' ? (variant || 'regular') : 'regular',
+      potion: item.category === 'pet' ? (potion || 'noPot') : 'fr'
     });
     return true;
   }
 
   function removeItemAt(side, index) {
-    if (!state.sides[side][index]) return;
-    state.sides[side].splice(index, 1);
+    var entries = state.sides[side];
+    if (index >= 0 && index < entries.length) entries.splice(index, 1);
     renderVerdict();
   }
 
@@ -408,30 +467,32 @@
     state.sides.offer = state.sides.receive;
     state.sides.receive = tmp;
     renderVerdict();
-    announce('Стороны поменяны местами.');
   }
 
   function resetAll() {
-    state.sides.offer = [];
-    state.sides.receive = [];
-    state.query = '';
-    state.category = 'all';
-    state.target = 'offer';
+    state.sides = { offer: [], receive: [] };
     state.mode = 'frost';
-    els.search.value = '';
+    state.picker.query = '';
+    state.picker.category = 'all';
+    state.picker.sort = 'value-desc';
+    state.picker.limit = PICKER_PAGE;
+    if (els.pickerSearch) els.pickerSearch.value = '';
+    if (els.pickerSort) els.pickerSort.value = 'value-desc';
     Array.prototype.forEach.call(document.querySelectorAll('.wfl-chip'), function (chip) {
       chip.classList.toggle('is-active', chip.getAttribute('data-cat') === 'all');
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.wfl-side-pick__btn'), function (node) {
-      node.classList.toggle('is-active', node.getAttribute('data-target') === 'offer');
+    Array.prototype.forEach.call(document.querySelectorAll('.wfl-unit'), function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-mode') === 'frost');
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.wfl-modes__btn'), function (node) {
-      node.classList.toggle('is-active', node.getAttribute('data-mode') === 'frost');
-    });
-    document.querySelectorAll('.wfl-side').forEach(function (side) {
-      side.classList.toggle('is-target', side.getAttribute('data-side') === 'offer');
+    Array.prototype.forEach.call(document.querySelectorAll('.wfl-mod'), function (btn) {
+      if (btn.hasAttribute('data-variant')) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-variant') === 'regular');
+      } else if (btn.hasAttribute('data-potion')) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-potion') === 'fr');
+      }
     });
     renderVerdict();
+    renderPicker();
     announce('Калькулятор сброшен.');
   }
 
@@ -513,63 +574,81 @@
   /* ---------- события ---------------------------------------------------- */
 
   function bind() {
-    els.search.addEventListener('input', function () {
-      state.query = els.search.value;
-      state.resultLimit = 48;
-      renderResults();
+    // Пикер: поиск, категории, сортировка, модификаторы.
+    els.pickerSearch.addEventListener('input', function () {
+      state.picker.query = els.pickerSearch.value;
+      state.picker.limit = PICKER_PAGE;
+      renderPicker();
     });
 
-    els.filters.addEventListener('click', function (event) {
+    els.pickerFilters.addEventListener('click', function (event) {
       var chip = event.target.closest('.wfl-chip');
       if (!chip) return;
-      state.category = chip.getAttribute('data-cat');
-      state.resultLimit = 48;
-      Array.prototype.forEach.call(els.filters.querySelectorAll('.wfl-chip'), function (node) {
+      state.picker.category = chip.getAttribute('data-cat');
+      state.picker.limit = PICKER_PAGE;
+      Array.prototype.forEach.call(els.pickerFilters.querySelectorAll('.wfl-chip'), function (node) {
         node.classList.toggle('is-active', node === chip);
       });
-      renderResults();
+      renderPicker();
     });
 
-    els.results.addEventListener('click', function (event) {
-      var row = event.target.closest('.wfl-row');
-      if (!row) return;
-      var item = findItem(row.getAttribute('data-id'));
+    els.pickerSort.addEventListener('change', function () {
+      state.picker.sort = els.pickerSort.value;
+      state.picker.limit = PICKER_PAGE;
+      renderPicker();
+    });
+
+    els.pickerMods.addEventListener('click', function (event) {
+      var mod = event.target.closest('.wfl-mod');
+      if (!mod) return;
+      if (mod.hasAttribute('data-variant')) {
+        state.picker.variant = mod.getAttribute('data-variant');
+        Array.prototype.forEach.call(els.pickerMods.querySelectorAll('[data-variant]'), function (node) {
+          node.classList.toggle('is-active', node === mod);
+        });
+      } else if (mod.hasAttribute('data-potion')) {
+        state.picker.potion = mod.getAttribute('data-potion');
+        Array.prototype.forEach.call(els.pickerMods.querySelectorAll('[data-potion]'), function (node) {
+          node.classList.toggle('is-active', node === mod);
+        });
+      }
+      renderPicker();
+    });
+
+    els.pickerGrid.addEventListener('click', function (event) {
+      var card = event.target.closest('.wfl-card');
+      if (!card) return;
+      var item = findItem(card.getAttribute('data-id'));
       if (!item) return;
-      if (addItem(item, state.target, 'regular', item.category === 'pet' ? 'noPot' : 'fr')) {
+      if (addItem(item, state.picker.side, state.picker.variant, state.picker.potion)) {
         renderVerdict();
-        announce(item.name + ' → ' + (state.target === 'offer' ? 'Ты отдаёшь' : 'Ты получаешь'));
-        row.classList.add('is-added');
-        setTimeout(function () { row.classList.remove('is-added'); }, 420);
+        card.classList.add('is-added');
+        setTimeout(function () { card.classList.remove('is-added'); }, 420);
       }
     });
 
-    els.more.addEventListener('click', function () {
-      state.resultLimit += 200;
-      renderResults();
+    els.pickerMore.addEventListener('click', function () {
+      state.picker.limit += 120;
+      renderPicker();
     });
 
-    Array.prototype.forEach.call(document.querySelectorAll('.wfl-side-pick__btn'), function (btn) {
-      btn.addEventListener('click', function () {
-        state.target = btn.getAttribute('data-target');
-        Array.prototype.forEach.call(document.querySelectorAll('.wfl-side-pick__btn'), function (node) {
-          node.classList.toggle('is-active', node === btn);
-        });
-        document.querySelectorAll('.wfl-side').forEach(function (side) {
-          side.classList.toggle('is-target', side.getAttribute('data-side') === state.target);
-        });
-      });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-close-picker]'), function (node) {
+      node.addEventListener('click', closePicker);
     });
 
-    Array.prototype.forEach.call(document.querySelectorAll('.wfl-modes__btn'), function (btn) {
+    // Верхняя панель: единицы.
+    Array.prototype.forEach.call(document.querySelectorAll('.wfl-unit'), function (btn) {
       btn.addEventListener('click', function () {
         state.mode = btn.getAttribute('data-mode');
-        Array.prototype.forEach.call(document.querySelectorAll('.wfl-modes__btn'), function (node) {
+        Array.prototype.forEach.call(document.querySelectorAll('.wfl-unit'), function (node) {
           node.classList.toggle('is-active', node === btn);
         });
         renderVerdict();
+        renderPicker();
       });
     });
 
+    // Слоты: удаление, модификаторы, клик по пустому слоту.
     ['offer', 'receive'].forEach(function (side) {
       els.slots[side].addEventListener('click', function (event) {
         var slot = event.target.closest('.wfl-slot');
@@ -593,81 +672,87 @@
           return;
         }
         if (slot.classList.contains('wfl-slot--empty')) {
-          state.target = side;
-          Array.prototype.forEach.call(document.querySelectorAll('.wfl-side-pick__btn'), function (node) {
-            node.classList.toggle('is-active', node.getAttribute('data-target') === side);
-          });
-          els.search.focus();
-          els.search.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          openPicker(side);
         }
       });
 
       document.querySelector('[data-clear="' + side + '"]').addEventListener('click', function () {
         clearSide(side);
       });
+      document.querySelector('[data-add="' + side + '"]').addEventListener('click', function () {
+        openPicker(side);
+      });
     });
 
     els.swap.addEventListener('click', swapSides);
-    document.getElementById('wfl-copy').addEventListener('click', function () {
+
+    document.getElementById('copy-ru').addEventListener('click', function () {
       copyText(buildMessage('ru'), 'Строка сделки скопирована — вставляй в трейд-чат.');
     });
-    document.getElementById('wfl-copy-en').addEventListener('click', function () {
+    document.getElementById('copy-en').addEventListener('click', function () {
       copyText(buildMessage('en'), 'English trade line copied.');
     });
-    document.getElementById('wfl-reset').addEventListener('click', resetAll);
+    document.getElementById('reset-all').addEventListener('click', resetAll);
 
-    // Закрытие поиска по Esc и быстрый фокус по «/».
+    // Esc закрывает пикер, «/» открывает его сразу.
     document.addEventListener('keydown', function (event) {
-      if (event.key === '/' && document.activeElement !== els.search) {
+      if (event.key === 'Escape' && state.picker.open) {
+        closePicker();
+        return;
+      }
+      if (event.key === '/' && !state.picker.open) {
         event.preventDefault();
-        els.search.focus();
+        openPicker(state.target);
       }
     });
   }
 
   function init() {
     els = {
-      search: document.getElementById('wfl-search'),
-      count: document.getElementById('wfl-search-count'),
-      filters: document.getElementById('wfl-filters'),
-      results: document.getElementById('wfl-results'),
-      more: document.getElementById('wfl-more'),
-      empty: document.getElementById('wfl-empty'),
-      verdict: document.getElementById('wfl-verdict'),
-      verdictLabel: document.getElementById('wfl-verdict-label'),
-      verdictHint: document.getElementById('wfl-verdict-hint'),
-      scaleMarker: document.getElementById('wfl-scale-marker'),
-      diff: document.getElementById('wfl-diff'),
-      diffPercent: document.getElementById('wfl-diff-percent'),
-      sumOffer: document.getElementById('wfl-sum-offer'),
-      sumReceive: document.getElementById('wfl-sum-receive'),
-      swap: document.getElementById('wfl-swap'),
-      copyStatus: document.getElementById('wfl-copy-status'),
+      modal: document.getElementById('picker'),
+      pickerSearch: document.getElementById('picker-search'),
+      pickerCount: document.getElementById('picker-count'),
+      pickerFilters: document.getElementById('picker-filters'),
+      pickerSort: document.getElementById('picker-sort'),
+      pickerMods: document.getElementById('picker-mods'),
+      pickerGrid: document.getElementById('picker-grid'),
+      pickerEmpty: document.getElementById('picker-empty'),
+      pickerMore: document.getElementById('picker-more'),
+      pickerTitle: document.getElementById('picker-title'),
+      verdictBadge: document.getElementById('verdict-badge'),
+      verdictLabel: document.getElementById('verdict-label'),
+      verdictHint: document.getElementById('verdict-hint'),
+      scaleMarker: document.getElementById('scale-marker'),
+      topYou: document.getElementById('top-you'),
+      topThem: document.getElementById('top-them'),
+      topYouUnit: document.getElementById('top-you-unit'),
+      topThemUnit: document.getElementById('top-them-unit'),
+      topDiff: document.getElementById('top-diff'),
+      topDiffPct: document.getElementById('top-diff-pct'),
+      swap: document.getElementById('swap-btn'),
+      copyStatus: document.getElementById('copy-status'),
       slots: {
-        offer: document.querySelector('[data-slots-for="offer"]'),
-        receive: document.querySelector('[data-slots-for="receive"]')
+        offer: document.querySelector('[data-slots="offer"]'),
+        receive: document.querySelector('[data-slots="receive"]')
       },
       sum: {
-        offer: document.querySelector('[data-sum-for="offer"]'),
-        receive: document.querySelector('[data-sum-for="receive"]')
+        offer: document.querySelector('[data-sum="offer"]'),
+        receive: document.querySelector('[data-sum="receive"]')
       },
       unit: {
-        offer: document.querySelector('[data-unit-for="offer"]'),
-        receive: document.querySelector('[data-unit-for="receive"]')
+        offer: document.querySelector('[data-unit-sum="offer"]'),
+        receive: document.querySelector('[data-unit-sum="receive"]')
       }
     };
 
     if (!ITEMS.length) {
-      els.results.innerHTML = '<p class="wfl-empty">База предметов не загрузилась. Обнови страницу (Ctrl+F5).</p>';
+      els.pickerGrid.innerHTML = '<p class="wfl-picker-empty">База предметов не загрузилась. Обнови страницу (Ctrl+F5).</p>';
       return;
     }
 
-    renderFilters();
+    renderPickerFilters();
     bind();
     renderVerdict();
-    document.querySelectorAll('.wfl-side').forEach(function (side) {
-      side.classList.toggle('is-target', side.getAttribute('data-side') === state.target);
-    });
   }
 
   if (document.readyState === 'loading') {
@@ -693,7 +778,7 @@
     setMode: function (mode) {
       if (['frost', 'ridepot', 'baseless'].indexOf(mode) >= 0) {
         state.mode = mode;
-        Array.prototype.forEach.call(document.querySelectorAll('.wfl-modes__btn'), function (node) {
+        Array.prototype.forEach.call(document.querySelectorAll('.wfl-unit'), function (node) {
           node.classList.toggle('is-active', node.getAttribute('data-mode') === mode);
         });
         renderVerdict();
