@@ -49,6 +49,7 @@
       </div>
 
       <div class="container hero__inner">
+        <div class="hero__copy">
         <div class="hero__badge">
           <span class="hero__badge-dot"></span>
           Официальный RU-оверлей для Adopt&nbsp;Me!
@@ -100,6 +101,80 @@
             Авто-обновление
           </li>
         </ul>
+        </div>
+
+        <!-- ===== ЖИВОЕ ДЕМО ОВЕРЛЕЯ ===== -->
+        <div class="vxl-demo" id="wfl" data-tab="server">
+          <div class="vxl-demo__label">
+            <span class="vxl-demo__label-dot"></span>
+            Живое демо Voxly — можно кликать
+          </div>
+
+          <div class="vxl" role="region" aria-label="Демо оверлея Voxly">
+            <div class="vxl__head">
+              <span class="vxl__title">Voxly</span>
+              <span class="vxl__sep">•</span>
+              <span class="vxl__stat">Сервер: <b>12</b></span>
+              <span class="vxl__sep">|</span>
+              <span class="vxl__stat">Онлайн: <b>148</b></span>
+              <div class="vxl__head-btns">
+                <button class="vxl__hbtn" type="button" data-demo-toast="Discord Voxly: discord.com/invite/CzxHVRduwF — там анонсы и поддержка.">Discord</button>
+                <button class="vxl__hbtn vxl__hbtn--vip" type="button" data-demo-toast="TRADER (VIP): золотой ник, авто-сканер трейдов и охота за петом. Магазин скоро.">VIP</button>
+                <button class="vxl__hbtn vxl__hbtn--icon" type="button" aria-label="Настройки оверлея" data-demo-toast="Настройки: тема, прозрачность, рамка ника и горячие клавиши.">⚙️</button>
+              </div>
+            </div>
+
+            <div class="vxl__tabs" role="tablist">
+              <button class="vxl__tab is-active" type="button" role="tab" data-tab-btn="server" aria-selected="true">Текущий сервер</button>
+              <button class="vxl__tab" type="button" role="tab" data-tab-btn="trade" aria-selected="false">Общий Трейд-чат RU</button>
+              <button class="vxl__tab" type="button" role="tab" data-tab-btn="wfl" aria-selected="false">⇄ WFL</button>
+            </div>
+
+            <!-- Текущий сервер -->
+            <div class="vxl__pane is-active" data-pane="server">
+              <div class="vxl__chat" id="vxl-chat-server" aria-live="polite"></div>
+              <form class="vxl__composer" id="vxl-form-server" autocomplete="off">
+                <input class="vxl__input" id="vxl-input-server" type="text" maxlength="120"
+                       placeholder="Написать на сервере…" aria-label="Сообщение в чат сервера">
+                <button class="vxl__send" type="submit">↵</button>
+              </form>
+            </div>
+
+            <!-- Общий Трейд-чат RU -->
+            <div class="vxl__pane" data-pane="trade">
+              <div class="vxl__hint">Онлайн-трейд-чат: сюда попадает всё, что ты соберёшь в WFL-калькуляторе.</div>
+              <div class="vxl__chat vxl__chat--trade" id="vxl-chat-trade" aria-live="polite"></div>
+            </div>
+
+            <!-- WFL -->
+            <div class="vxl__pane" data-pane="wfl">
+              <div class="vxl__units" role="group" aria-label="Единица расчёта">
+                <button class="vxl__unit is-active" type="button" data-unit="frost">Frost</button>
+                <button class="vxl__unit" type="button" data-unit="ridepot">Ride Pot</button>
+                <button class="vxl__unit" type="button" data-unit="baseless">Baseless</button>
+              </div>
+
+              <div class="vxl__trade">
+                <div class="vxl__side">
+                  <div class="vxl__side-head">Ты отдаёшь</div>
+                  <div class="vxl__chips" id="vxl-give"></div>
+                </div>
+                <div class="vxl__side">
+                  <div class="vxl__side-head">Ты получаешь</div>
+                  <div class="vxl__chips" id="vxl-get"></div>
+                </div>
+              </div>
+
+              <div class="vxl__verdict" id="vxl-verdict" aria-live="polite"></div>
+
+              <div class="vxl__shelf" id="vxl-shelf" aria-label="Добавить пета"></div>
+
+              <button class="vxl__ask" type="button" id="vxl-ask">Спросить в трейд-чате</button>
+            </div>
+          </div>
+
+          <div class="vxl-demo__toast" id="vxl-toast" role="status" aria-live="polite"></div>
+        </div>
       </div>
     </section>
 
@@ -123,7 +198,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2ZM7 7h4v2H7V7Zm0 4h4v2H7v-2Zm0 4h10v2H7v-2Zm10-4h-4v-2h4v2Zm0 4h-4v-2h4v2Z"/></svg>
             </div>
             <h3 class="card__title">Точный WFL-калькулятор на 946 предметов</h3>
-            <p class="card__text">Проверь любую сделку: добавь предметы с обеих сторон и мгновенно узнай, W, F или L. База из 946 предметов обновляется автоматически по актуальным рыночным ценам.</p>
+            <p class="card__text">Проверь любую сделку: добавь предметы с обеих сторон и мгновенно узнай, W, F или L. Переключатель единиц <b>Frost | Ride Pot | Baseless</b> — та же система расчёта, что на AMVGG. База из 946 предметов обновляется автоматически по актуальным рыночным ценам.</p>
           </article>
 
           <article class="card">
@@ -149,7 +224,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 2a7 7 0 0 1 6.9 5.8l-4.3-1.4-2.6 2.6-2.6-2.6-4.3 1.4A7 7 0 0 1 12 5Zm0 14a7 7 0 0 1-5.2-2.3l3.4-1.1 1.8 1.8 1.8-1.8 3.4 1.1A7 7 0 0 1 12 19Z"/></svg>
             </div>
             <h3 class="card__title">🎨 Кастомные рамки ника</h3>
-            <p class="card__text">Выделяйся в чате: 4 бесплатных стиля рамки для всех и 4 премиум-рамки (золото, неон, мега-перелив, алмаз) для владельцев TRADER (VIP). Выбор рамки — в окне настроек оверлея, с живым превью.</p>
+            <p class="card__text">Выделяйся в чате: <b>4 бесплатных цвета ника</b> доступны всем игрокам, а владельцам <b>TRADER (VIP)</b> — <b>4 премиум-стиля с цветным фоном пузыря</b> (золото, неон, мега-перелив, алмаз). Выбор рамки — в окне настроек оверлея, с живым превью.</p>
           </article>
 
           <article class="card">
@@ -193,7 +268,7 @@
               </li>
               <li>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
-                🎨 Кастомные рамки ника: 4 бесплатных стиля для всех и 4 премиум-рамки для TRADER (VIP)
+                🎨 Кастомные рамки ника: 4 бесплатных цвета ника для всех игроков и 4 премиум-стиля с цветным фоном пузыря для TRADER (VIP)
               </li>
               <li>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
@@ -327,5 +402,6 @@
       onScroll();
     })();
   </script>
+  <script src="demo.js" defer></script>
 </body>
 </html>
