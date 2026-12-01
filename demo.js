@@ -370,7 +370,7 @@
   }
 
   serverMessage('Mila_Adopt', 'кто меняет фрост? пишите в трейд-чат 🙂');
-  serverMessage('Nikita_RU', 'выменял мегу за хороший оверпей 😊');
+  serverMessage('Nikita_RU', 'выменял мегу за хороший оверпей 😋');
 
   var input = document.getElementById('vxl-input-server');
   var form = document.getElementById('vxl-form-server');
