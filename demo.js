@@ -34,6 +34,16 @@
   var SERVER_NICKS = ['Mila_Adopt', 'Nikita_RU', 'sofa_x', 'MegaNebula', 'Kir4ik', 'sun_ny'];
   var TRADER_NICKS = ['HAWWKE', 'Pixel_Trade', 'Anyuta', 'MrFrost'];
 
+  /* ===================== Общее состояние демо ===================== */
+  // Объявлено заранее: сообщения рендерятся ниже по файлу, но пользуются
+  // рамкой ника, списком своих ников и демо-режимом VIP.
+  var vipMode = 'free';          // 'free' | 'vip'
+  var currentFrame = null;       // выбранная рамка ника (см. FRAMES ниже)
+  var meNicks = [];              // узлы ников «Ты» — к ним применяется рамка
+  var goRows = [];               // кнопки Go в трейд-чате — зависят от VIP
+
+  function frameClass(frame) { return frame ? frame.cls : 'nick-frame--white'; }
+
   /* ===================== Фильтр модерации ===================== */
   // Портирован из server/moderation.js (те же списки и порядок проверок) плюс
   // антиспам/анти-дубликат из server/server.js: в демо фильтр работает на
@@ -357,8 +367,14 @@
     var row = el('div', 'vxl__msg');
     var top = el('div', 'vxl__msg-top');
     var nickNode = el('span', 'vxl__nick', nick);
-    if (nick === 'Ты') nickNode.classList.add('vxl__nick--me');
-    else nickNode.classList.add('vxl__nick--' + 'abcde'.charAt(nick.length % 5));
+    if (nick === 'Ты') {
+      nickNode.classList.add('vxl__nick--me');
+      meNicks.push(nickNode);
+      nickNode.classList.add(frameClass(currentFrame));
+    } else {
+      nickNode.classList.add('vxl__nick--' + 'abcde'.charAt(nick.length % 5));
+      bindNick(nickNode, nick);
+    }
     top.appendChild(nickNode);
     row.appendChild(top);
     var body = el('div', 'vxl__text');
@@ -417,11 +433,22 @@
     var top = el('div', 'vxl__msg-top');
 
     var nick = el('span', 'vxl__nick vxl__nick--trader', opts.nick);
+    bindNick(nick, opts.nick);
     top.appendChild(nick);
     top.appendChild(el('span', 'vxl__badge-vip', 'TRADER'));
 
     if (opts.hunt) top.appendChild(el('span', 'vxl__poke', '🎯 ОХОТА'));
     if (opts.me) top.appendChild(el('span', 'vxl__badge-vip', 'ТЫ'));
+    if (opts.me) {
+      var traderBadge = el('span', 'vxl__badge-vip', 'TRADER');
+      traderBadge.setAttribute('data-me-badge', '');
+      traderBadge.hidden = vipMode !== 'vip';
+      top.appendChild(traderBadge);
+      meNicks.push(nick);
+      bindNick(nick, 'Ты');
+      nick.classList.remove('vxl__nick--trader');
+      nick.classList.add(frameClass(currentFrame));
+    }
 
     row.appendChild(top);
 
@@ -434,15 +461,32 @@
       var go = el('button', 'vxl__go', 'Go');
       go.type = 'button';
       go.addEventListener('click', function () {
+        if (vipMode !== 'vip') {
+          toast('Кнопка Go доступна со статусом TRADER (VIP): открой панель VIP в шапке демо.');
+          return;
+        }
         toast('В игре: мгновенный телепорт на сервер продавца Adopt Me!');
       });
       btnRow.appendChild(go);
       row.appendChild(btnRow);
+      goRows.push({ row: row, btn: go });
     }
 
     tradeChat.appendChild(row);
     while (tradeChat.children.length > 16) tradeChat.removeChild(tradeChat.firstChild);
     tradeChat.scrollTop = tradeChat.scrollHeight;
+  }
+
+  function syncGoButtons() {
+    goRows.forEach(function (item) {
+      if (!item.row.parentNode) return;
+      var vip = vipMode === 'vip';
+      item.btn.classList.toggle('vxl__go--locked', !vip);
+      item.btn.setAttribute('aria-label', vip ? 'Перейти на сервер продавца' : 'Доступно со статусом TRADER (VIP)');
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-me-badge]'), function (badge) {
+      badge.hidden = vipMode !== 'vip';
+    });
   }
 
   tradeMessage({
@@ -664,11 +708,191 @@
     setTimeout(function () { openWfl(false); }, 60);
   }
 
-  /* ===================== Мелкие тосты шапки оверлея ===================== */
+  /* ===================== Панели шапки оверлея ===================== */
+
+  // Захват ника: сначала Clipboard API, при отказе — textarea + execCommand.
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () {
+        return true;
+      }, function () {
+        return Promise.resolve(fallbackCopy(text));
+      });
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function fallbackCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.focus();
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  // Клик по нику копирует его.
+  function bindNick(node, text) {
+    node.classList.add('vxl__nick--click');
+    node.setAttribute('role', 'button');
+    node.setAttribute('tabindex', '0');
+    node.setAttribute('title', 'Скопировать ник');
+    var handler = function (event) {
+      if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      copyText(text).then(function (ok) {
+        toast(ok ? 'Ник скопирован' : 'Не удалось скопировать ник');
+      });
+    };
+    node.addEventListener('click', handler);
+    node.addEventListener('keydown', handler);
+  }
+
+  /* ---------- Рамки ника ---------- */
+
+  var FRAMES = [
+    { id: 'white', name: 'Белый', cls: 'nick-frame--white', free: true },
+    { id: 'pink', name: 'Розовый', cls: 'nick-frame--pink', free: true },
+    { id: 'blue', name: 'Синий', cls: 'nick-frame--blue', free: true },
+    { id: 'green', name: 'Зелёный', cls: 'nick-frame--green', free: true },
+    { id: 'gold', name: 'Золото', cls: 'nick-frame--gold', free: false },
+    { id: 'neon', name: 'Неон', cls: 'nick-frame--neon', free: false },
+    { id: 'mega', name: 'Мега-перелив', cls: 'nick-frame--mega', free: false },
+    { id: 'diamond', name: 'Алмаз', cls: 'nick-frame--diamond', free: false }
+  ];
+
+  function applyFrame(frame, silent) {
+    currentFrame = frame;
+    meNicks.forEach(function (node) {
+      FRAMES.forEach(function (f) { node.classList.remove(f.cls); });
+      node.classList.add(frameClass(frame));
+    });
+    var preview = document.getElementById('vxl-preview-nick');
+    if (preview) {
+      FRAMES.forEach(function (f) { preview.classList.remove(f.cls); });
+      preview.classList.add(frameClass(frame));
+    }
+    Array.prototype.forEach.call(root.querySelectorAll('[data-frame]'), function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-frame') === frame.id);
+    });
+    if (silent) return;
+    var hint = frame.free ? '' : ' (VIP-градиент)';
+    toast('Рамка ника: ' + frame.name + hint);
+  }
+
+  function buildFrameButtons() {
+    var freeBox = document.getElementById('vxl-frames-free');
+    var vipBox = document.getElementById('vxl-frames-vip');
+    FRAMES.forEach(function (frame) {
+      var box = frame.free ? freeBox : vipBox;
+      if (!box) return;
+      var btn = el('button', 'vxl__frame ' + frame.cls, frame.name);
+      btn.type = 'button';
+      btn.setAttribute('data-frame', frame.id);
+      btn.title = frame.free ? 'Бесплатная рамка' : 'Рамка TRADER (VIP)';
+      btn.addEventListener('click', function () { applyFrame(frame); });
+      box.appendChild(btn);
+    });
+  }
+
+  /* ---------- Панели ---------- */
+
+  var settingsBtn = document.getElementById('vxl-settings-btn');
+  var vipBtn = document.getElementById('vxl-vip-btn');
+  var panels = Array.prototype.slice.call(root.querySelectorAll('[data-panel]'));
+
+  function closePanels() {
+    panels.forEach(function (panel) { panel.hidden = true; });
+    if (settingsBtn) settingsBtn.setAttribute('aria-expanded', 'false');
+    if (vipBtn) vipBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function togglePanel(key, trigger) {
+    var panel = panels.filter(function (p) { return p.getAttribute('data-panel') === key; })[0];
+    if (!panel) return;
+    var willOpen = panel.hidden;
+    closePanels();
+    if (!willOpen) return;
+    panel.hidden = false;
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+  }
+
+  if (settingsBtn) settingsBtn.addEventListener('click', function () { togglePanel('settings', settingsBtn); });
+  if (vipBtn) vipBtn.addEventListener('click', function () { togglePanel('vip', vipBtn); });
+
+  Array.prototype.forEach.call(root.querySelectorAll('.vxl__panel-x'), function (btn) {
+    btn.addEventListener('click', closePanels);
+  });
+
+  root.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') closePanels();
+  });
+
+  /* ---------- VIP: режим, реф-код, охоты ---------- */
+
+  function setVipMode(mode) {
+    vipMode = mode === 'vip' ? 'vip' : 'free';
+    Array.prototype.forEach.call(root.querySelectorAll('[data-vip-mode]'), function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-vip-mode') === vipMode);
+    });
+    if (vipBtn) vipBtn.classList.toggle('is-active', vipMode === 'vip');
+    root.classList.toggle('vxl--vip', vipMode === 'vip');
+    syncGoButtons();
+    toast(vipMode === 'vip' ? 'Режим VIP: бейдж TRADER и кнопки Go активны.' : 'Режим Free: кнопки Go требуют статус TRADER (VIP).');
+  }
+
+  Array.prototype.forEach.call(root.querySelectorAll('[data-vip-mode]'), function (btn) {
+    btn.addEventListener('click', function () { setVipMode(btn.getAttribute('data-vip-mode')); });
+  });
+
+  var refCopy = document.getElementById('vxl-ref-copy');
+  if (refCopy) {
+    refCopy.addEventListener('click', function () {
+      copyText('VOX-A7K9M2').then(function (ok) {
+        toast(ok ? 'Реферальный код скопирован' : 'Не удалось скопировать код');
+        if (ok) {
+          refCopy.textContent = 'Скопировано';
+          setTimeout(function () { refCopy.textContent = 'Копировать'; }, 1600);
+        }
+      });
+    });
+  }
+
+  var HUNTS = [
+    { pet: 'Mega Frost Dragon', server: '41', online: true },
+    { pet: 'Neon Cow', server: '112', online: true },
+    { pet: 'Kitsune', server: '8', online: false }
+  ];
+
+  var huntList = document.getElementById('vxl-hunt-list');
+  if (huntList) {
+    HUNTS.forEach(function (hunt) {
+      var li = document.createElement('li');
+      var title = el('span', '', '');
+      title.appendChild(el('b', '', hunt.pet));
+      title.appendChild(document.createTextNode(' · сервер ' + hunt.server));
+      li.appendChild(title);
+      li.appendChild(el('span', 'vxl__hunt-state', hunt.online ? 'онлайн' : 'офлайн'));
+      huntList.appendChild(li);
+    });
+  }
+
+  /* ---------- Мелкие кнопки шапки (Discord) ---------- */
 
   Array.prototype.forEach.call(root.querySelectorAll('[data-demo-toast]'), function (btn) {
     btn.addEventListener('click', function () {
       toast(btn.getAttribute('data-demo-toast'));
     });
   });
+
+  buildFrameButtons();
+  applyFrame(FRAMES[0], true);
+  syncGoButtons();
 })();
