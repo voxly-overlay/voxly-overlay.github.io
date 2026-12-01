@@ -411,8 +411,11 @@
 
     var marker = els.scaleMarker;
     if (marker) {
-      var pct = result.empty ? 50 : Math.max(0, Math.min(100, (result.percent + 40) / 80 * 100));
+      // Шкала растянута на ±60%: типичная сделка не залипает в краю,
+      // а за пределами ±15% и так горит WIN/BIG WIN.
+      var pct = result.empty ? 50 : Math.max(2, Math.min(98, (result.percent + 60) / 120 * 100));
       marker.style.left = pct + '%';
+      marker.setAttribute('data-sign', result.percent > 0 ? 'plus' : result.percent < 0 ? 'minus' : 'zero');
     }
 
     if (els.topYou) els.topYou.textContent = formatModeValue(modeValue(result.give, state.mode), state.mode);
