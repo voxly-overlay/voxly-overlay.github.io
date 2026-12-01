@@ -6,7 +6,7 @@
  * Никаких внешних зависимостей и картинок: чат, трейд-чат и WFL-калькулятор
  * работают полностью на данных из этого файла. Демо интерактивное:
  *   - вкладка «Текущий сервер»: посетитель пишет сообщения (Enter/кнопка);
- *   - вкладка «Общий Трейд-чат RU»: метка 🎯 ОХОТА и кнопка Go с тостом;
+ *   - вкладка «Общий Трейд-чат»: метка 🎯 ОХОТА и кнопка Go с тостом;
  *   - вкладка «⇄ WFL»: переключатель единиц, добавление/удаление петов,
  *     мгновенный вердикт и публикация трейда в трейд-чат.
  * Ссылка `#wfl` в шапке скроллит к виджету и открывает вкладку WFL.
@@ -33,6 +33,242 @@
 
   var SERVER_NICKS = ['Mila_Adopt', 'Nikita_RU', 'sofa_x', 'MegaNebula', 'Kir4ik', 'sun_ny'];
   var TRADER_NICKS = ['HAWWKE', 'Pixel_Trade', 'Anyuta', 'MrFrost'];
+
+  /* ===================== Фильтр модерации ===================== */
+  // Портирован из server/moderation.js (те же списки и порядок проверок) плюс
+  // антиспам/анти-дубликат из server/server.js: в демо фильтр работает на
+  // клиенте, но правила и тексты причин совпадают с боевыми.
+
+  var MAX_MESSAGE_LENGTH = 200;
+  var RATE_LIMIT_MS = 2500;
+  var MAX_EMOJI_RUN = 6;
+
+  var BLOCKED_CONTACTS = [
+    'http', 'https', 'www', 't.me', 'telegram', 'телеграм', 'телега',
+    'discord.gg', 'discord', 'дискорд', 'vk.com', 'vk.ru', 'vkontakte',
+    'вконтакте', '.ru', '.com', '.net', '.org', '.me', '.gg', '.xyz', '.io',
+    '@', 'инстаграм', 'whatsapp', 'ватсап'
+  ];
+
+  var BLOCKED_CONTACT_WORDS = [
+    'тг', 'tg', 'телега', 'телеграм', 'telegram',
+    'дс', 'ds', 'дискорд', 'вк', 'vk',
+    'ватсап', 'whatsapp', 'инста'
+  ];
+
+  var PROFANITY_ROOTS = [
+    'хуй', 'хуя', 'хуе', 'хуё', 'хуи', 'хер',
+    'пизд',
+    'ебал', 'ебат', 'ебет', 'ебут', 'еби', 'ебуч', 'ебан', 'ёб',
+    'бля', 'бляд',
+    'сука', 'сучк',
+    'мудак', 'мудил',
+    'пидор', 'пидар', 'педик',
+    'залуп', 'долбо', 'гандон',
+    'шлюх', 'мразь', 'ублюд',
+    'говню', 'жоп', 'срал', 'срак', 'нахуй'
+  ];
+
+  var TRANSLIT_PROFANITY_ROOTS = [
+    'zaeb', 'ebal', 'ebat', 'blya', 'bliat', 'suka', 'cyka',
+    'nahui', 'nahuy', 'pizd', 'pidor', 'xui', 'huy'
+  ];
+
+  var INSULT_WORDS = ['лох', 'дурак', 'идиот', 'кретин', 'дебил', 'тупой', 'тупая', 'тупые', 'урод'];
+
+  var SCAM_PATTERNS = [
+    /скам/i,
+    /взлом/i,
+    /продам\s+за\s+реал/i,
+    /рубл/i,
+    /кидалово/i,
+    /обман(?:ю|ыва|ул|н)?/i
+  ];
+
+  var SEXUAL_EMOJI = ['🍆', '🍑', '💦', '👅', '🍌', '🍒', '🌭', '🥒'];
+  var BLOCKED_EMOJI_SEQUENCES = ['👉👌', '👉🏻👌', '👉🏼👌', '👉🏽👌', '👉🏾👌', '👉🏿👌'];
+  var EMOJI_CHAR = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}]/u;
+
+  function normalizeText(text) {
+    return String(text === undefined || text === null ? '' : text)
+      .toLowerCase()
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function compactText(text) {
+    return normalizeText(text).replace(/\s+/g, '');
+  }
+
+  function hasWord(text, word) {
+    var escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|[^а-яёa-z])' + escaped + '([^а-яёa-z]|$)', 'i').test(text);
+  }
+
+  function findBlockedContact(text) {
+    var compact = compactText(text);
+    for (var i = 0; i < BLOCKED_CONTACTS.length; i += 1) {
+      if (compact.indexOf(BLOCKED_CONTACTS[i]) !== -1) return BLOCKED_CONTACTS[i];
+    }
+    var lower = normalizeText(text);
+    for (var j = 0; j < BLOCKED_CONTACT_WORDS.length; j += 1) {
+      if (hasWord(lower, BLOCKED_CONTACT_WORDS[j])) return BLOCKED_CONTACT_WORDS[j];
+    }
+    return null;
+  }
+
+  function hasLatinRoot(text, root) {
+    var escaped = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|[^a-z])' + escaped + '[a-z]*(?![a-z])', 'i').test(text);
+  }
+
+  function findProfanity(text) {
+    var compact = compactText(text);
+    if (PROFANITY_ROOTS.some(function (root) { return compact.indexOf(root) !== -1; })) return true;
+    var lower = normalizeText(text);
+    if (INSULT_WORDS.some(function (word) { return hasWord(lower, word); })) return true;
+    return TRANSLIT_PROFANITY_ROOTS.some(function (root) { return hasLatinRoot(lower, root); });
+  }
+
+  function findScam(text) {
+    var lower = normalizeText(text);
+    return SCAM_PATTERNS.some(function (re) { return re.test(lower); });
+  }
+
+  function stripEmojiModifiers(char) {
+    return String(char).replace(/[\uFE0F\uFE0E\u{1F3FB}-\u{1F3FF}\u200D]/gu, '');
+  }
+
+  function findBadEmoji(text) {
+    var raw = String(text === undefined || text === null ? '' : text);
+    var compact = raw.replace(/\s+/g, '');
+
+    for (var s = 0; s < BLOCKED_EMOJI_SEQUENCES.length; s += 1) {
+      if (compact.indexOf(BLOCKED_EMOJI_SEQUENCES[s]) !== -1) return 'SEXUAL_SEQUENCE';
+    }
+    for (var e = 0; e < SEXUAL_EMOJI.length; e += 1) {
+      if (raw.indexOf(SEXUAL_EMOJI[e]) !== -1) return 'SEXUAL_EMOJI';
+    }
+
+    var run = 0;
+    var chars = Array.from(raw);
+    for (var i = 0; i < chars.length; i += 1) {
+      var char = chars[i];
+      if (EMOJI_CHAR.test(char)) {
+        if (stripEmojiModifiers(char)) run += 1;
+        else continue;
+      } else if (/\s/.test(char)) {
+        continue;
+      } else {
+        run = 0;
+      }
+      if (run > MAX_EMOJI_RUN) return 'EMOJI_SPAM';
+    }
+
+    return null;
+  }
+
+  /**
+   * @returns {{ok: boolean, code: string, title: string, reason: string, text?: string}}
+   */
+  function checkMessage(input) {
+    var raw = String(input === undefined || input === null ? '' : input);
+    if (!raw.trim()) {
+      return { ok: false, code: 'EMPTY', title: 'пустое сообщение', reason: 'Нечего отправлять — напиши текст.' };
+    }
+    if (raw.length > MAX_MESSAGE_LENGTH) {
+      return {
+        ok: false,
+        code: 'TOO_LONG',
+        title: 'слишком длинное сообщение',
+        reason: 'Сообщение длиннее ' + MAX_MESSAGE_LENGTH + ' символов.'
+      };
+    }
+
+    var contact = findBlockedContact(raw);
+    if (contact) {
+      return {
+        ok: false,
+        code: 'CONTACT',
+        title: 'ссылки и контакты',
+        reason: 'публикация ссылок, доменов, соцсетей и контактов (@) запрещена.'
+      };
+    }
+
+    if (findProfanity(raw)) {
+      return {
+        ok: false,
+        code: 'PROFANITY',
+        title: 'мат и оскорбления',
+        reason: 'мат и оскорбления запрещены в чате Voxly.'
+      };
+    }
+
+    if (findScam(raw)) {
+      return {
+        ok: false,
+        code: 'SCAM',
+        title: 'скам и продажа',
+        reason: 'признаки скама и продажи за реальные деньги запрещены — здесь только трейды.'
+      };
+    }
+
+    var emojiIssue = findBadEmoji(raw);
+    if (emojiIssue === 'EMOJI_SPAM') {
+      return {
+        ok: false,
+        code: 'EMOJI_SPAM',
+        title: 'слишком много эмодзи',
+        reason: 'максимум ' + MAX_EMOJI_RUN + ' эмодзи подряд, иначе это выглядит как спам.'
+      };
+    }
+    if (emojiIssue) {
+      return {
+        ok: false,
+        code: emojiIssue,
+        title: 'пошлые эмодзи',
+        reason: 'пошлые и двусмысленные эмодзи запрещены.'
+      };
+    }
+
+    return { ok: true, code: 'OK', text: raw.trim() };
+  }
+
+  // Ключи антиспама отдельные для каждого чата.
+  var lastSentAt = { server: 0, trade: 0 };
+  var lastSentText = { server: '', trade: '' };
+
+  /**
+   * Проверяет сообщение с учётом канала (антиспам + дубликаты).
+   */
+  function moderate(channel, input) {
+    var verdict = checkMessage(input);
+    if (!verdict.ok) return verdict;
+
+    var now = Date.now();
+    if (now - lastSentAt[channel] < RATE_LIMIT_MS) {
+      return {
+        ok: false,
+        code: 'RATE_LIMIT',
+        title: 'антиспам',
+        reason: 'не чаще одного сообщения раз в ' + (RATE_LIMIT_MS / 1000) + ' сек.'
+      };
+    }
+
+    if (lastSentText[channel] === normalizeText(verdict.text)) {
+      return {
+        ok: false,
+        code: 'DUPLICATE',
+        title: 'повтор',
+        reason: 'нельзя отправлять одинаковые сообщения подряд.'
+      };
+    }
+
+    lastSentAt[channel] = now;
+    lastSentText[channel] = normalizeText(verdict.text);
+    return verdict;
+  }
 
   /* ===================== Утилиты ===================== */
 
@@ -99,6 +335,23 @@
   /* ===================== Текущий сервер ===================== */
 
   var serverChat = document.getElementById('vxl-chat-server');
+  var tradeChat = document.getElementById('vxl-chat-trade');
+
+  /** Системное предупреждение модератора: 🛡️ Модератор: сообщение удалено — … */
+  function moderatorMessage(verdict, chat) {
+    var box = chat || serverChat;
+    if (!box) return;
+    var row = el('div', 'vxl__msg vxl__msg--mod');
+    var top = el('div', 'vxl__msg-top');
+    top.appendChild(el('span', 'vxl__nick', 'Модератор'));
+    row.appendChild(top);
+    var body = el('div', 'vxl__text');
+    body.textContent = 'сообщение удалено — ' + verdict.reason;
+    row.appendChild(body);
+    box.appendChild(row);
+    while (box.children.length > 14) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
 
   function serverMessage(nick, text) {
     var row = el('div', 'vxl__msg');
@@ -117,7 +370,7 @@
   }
 
   serverMessage('Mila_Adopt', 'кто меняет фрост? пишите в трейд-чат 🙂');
-  serverMessage('Nikita_RU', 'нашёл мегу за копейки 😂');
+  serverMessage('Nikita_RU', 'выменял мегу за хороший оверпей 😊');
 
   var input = document.getElementById('vxl-input-server');
   var form = document.getElementById('vxl-form-server');
@@ -126,7 +379,17 @@
     if (!input) return;
     var value = input.value.replace(/\s+/g, ' ').trim();
     if (!value) return;
-    serverMessage('Ты', value.slice(0, 120));
+
+    // Фильтр модерации: нарушение -> сообщение не публикуется, только
+    // предупреждение, и бот не отвечает.
+    var verdict = moderate('server', value);
+    if (!verdict.ok) {
+      moderatorMessage(verdict, serverChat);
+      input.value = '';
+      return;
+    }
+
+    serverMessage('Ты', verdict.text.slice(0, 120));
     input.value = '';
     input.focus({ preventScroll: true });
     var replies = [
@@ -147,9 +410,7 @@
     });
   }
 
-  /* ===================== Общий трейд-чат RU ===================== */
-
-  var tradeChat = document.getElementById('vxl-chat-trade');
+  /* ===================== Общий трейд-чат ===================== */
 
   function tradeMessage(opts) {
     var row = el('div', 'vxl__msg' + (opts.system ? ' vxl__msg--sys' : ''));
@@ -192,18 +453,18 @@
   });
   tradeMessage({
     nick: 'Pixel_Trade',
-    text: 'Куплю Ride-A-Pet Potion ×3, плачу мега-небулой 🤝',
+    text: 'Меняю мега-небулу на 3 Ride-A-Pet Potion 🤝',
     hunt: true,
     go: true
   });
   tradeMessage({
     nick: 'VOXLY',
     system: true,
-    text: 'Добро пожаловать в Общий Трейд-чат RU. Пиши по делу, без спама.'
+    text: 'Добро пожаловать в Общий Трейд-чат. Пиши по делу, без спама.'
   });
   tradeMessage({
     nick: 'Anyuta',
-    text: 'Продам Cryptid 🦇 дешево, лс мне'
+    text: 'Меняю Cryptid 🦇 — предлагайте оверпей в ответ'
   });
 
   /* ===================== WFL-калькулятор ===================== */
@@ -366,7 +627,7 @@
       });
 
       activateTab('trade');
-      toast('Трейд опубликован в общем трейд-чате RU — ждём мнения игроков.');
+      toast('Трейд опубликован в общем трейд-чате — ждём мнения игроков.');
     });
   }
 
