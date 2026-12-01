@@ -1,0 +1,53 @@
+node_modules/
+dist/
+client/build-staging/
+*.log
+.DS_Store
+
+# --- Секреты и учётные данные (никогда не коммитить) ---
+server/github.secret.json
+server/admin.config.json
+server/data/trader-keys.json
+server/data/referrals.json
+*.secret.*
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# --- Данные пользователей и БД (IP, HWID, ключи VIP) ---
+server/data/*.json
+server/data/*.json.bak
+!server/data/adoptme-values.builtin.json
+!server/data/adoptme-values.json
+!server/data/icon-hashes.json
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.dump
+*.sql
+
+# --- Локальные бэкапы ---
+*.bak
+*.backup
+*.old
+*.orig
+*.tmp
+*.swp
+*.zip
+*.7z
+
+# --- Сборки и обновления ---
+server/updates/*
+!server/updates/.gitkeep
+!server/updates/latest.json
+
+# --- Сторонние бинарники (не исходники проекта) ---
+Tuna/*.exe
+
+# --- Сторонние бинарники (не исходники проекта)  ---
+Tuna/

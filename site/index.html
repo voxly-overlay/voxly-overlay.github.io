@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voxly — Русский чат и WFL-калькулятор поверх Adopt Me!</title>
+  <meta name="description" content="Voxly — русский чат по серверам и общий трейд-чат поверх Adopt Me! в Roblox, точный WFL-калькулятор на 946 предметов и статус TRADER (VIP) с авто-сканером трейдов.">
+  <meta property="og:title" content="Voxly — Русский чат и умный WFL-калькулятор поверх Adopt Me!">
+  <meta property="og:description" content="Общайся с игроками своего сервера, проверяй сделки по актуальным ценам 946 предметов и обновляйся автоматически.">
+  <meta property="og:image" content="assets/discord-banner-680x240.png">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ===== ШАПКА ===== -->
+  <header class="header">
+    <div class="container header__inner">
+      <a class="logo" href="#top">
+        <img class="logo__img" src="assets/icon.png" alt="Логотип Voxly">
+        <span class="logo__text">Voxly</span>
+      </a>
+
+      <nav class="nav" id="nav">
+        <a class="nav__link" href="#features">Возможности</a>
+        <a class="nav__link nav__link--vip" href="#trader">TRADER (VIP)</a>
+        <a class="nav__link" href="#faq">FAQ</a>
+        <a class="btn btn--discord btn--sm nav__cta" href="https://discord.com/invite/CzxHVRduwF" target="_blank" rel="noopener">
+          <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.32 4.37a19.8 19.8 0 0 0-4.93-1.51 13.8 13.8 0 0 0-.64 1.28 18.3 18.3 0 0 0-5.5 0 13 13 0 0 0-.64-1.28c-1.71.29-3.37.8-4.93 1.51A20.3 20.3 0 0 0 .1 18.06a19.9 19.9 0 0 0 6.07 3.03c.49-.66.93-1.37 1.3-2.1a12.9 12.9 0 0 1-2.05-.98c.17-.12.34-.25.5-.38a14.2 14.2 0 0 0 12.16 0c.16.13.33.26.5.38-.65.39-1.34.72-2.05.98.37.73.81 1.44 1.3 2.1a19.8 19.8 0 0 0 6.07-3.03 20.2 20.2 0 0 0-3.58-13.69ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.95-2.42 2.16-2.42 1.2 0 2.18 1.09 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.96 0c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.95-2.42 2.16-2.42 1.2 0 2.18 1.09 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z"/></svg>
+          Discord
+        </a>
+      </nav>
+
+      <button class="burger" id="burger" aria-label="Открыть меню" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="top">
+
+    <!-- ===== HERO ===== -->
+    <section class="hero">
+      <div class="hero__bg" aria-hidden="true">
+        <div class="hero__glow hero__glow--amber"></div>
+        <div class="hero__glow hero__glow--blue"></div>
+        <div class="hero__grid"></div>
+      </div>
+
+      <div class="container hero__inner">
+        <div class="hero__copy">
+        <div class="hero__badge">
+          <span class="hero__badge-dot"></span>
+          Официальный RU-оверлей для Adopt&nbsp;Me!
+        </div>
+
+        <h1 class="hero__title">
+          Русский чат и умный
+          <span class="grad-text">WFL-калькулятор</span>
+          поверх Adopt&nbsp;Me!
+        </h1>
+
+        <p class="hero__subtitle">
+          Общайся с игроками своего сервера и в общем трейд-чате, проверяй сделки
+          по актуальным ценам <strong>946 предметов</strong> и обновляйся автоматически.
+        </p>
+
+        <div class="hero__actions">
+          <a class="btn btn--primary btn--lg" id="download-btn"
+             href="https://github.com/voxly-overlay/voxly-overlay.github.io/releases/latest/download/Voxly-Overlay.exe">
+            <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v9.17l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1ZM4 17a1 1 0 0 1 1 1v1h14v-1a1 1 0 1 1 2 0v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1a1 1 0 0 1 1-1Z"/></svg>
+            Скачать бесплатно для Windows
+          </a>
+          <a class="btn btn--ghost btn--lg" href="https://discord.com/invite/CzxHVRduwF" target="_blank" rel="noopener">
+            <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.32 4.37a19.8 19.8 0 0 0-4.93-1.51 13.8 13.8 0 0 0-.64 1.28 18.3 18.3 0 0 0-5.5 0 13 13 0 0 0-.64-1.28c-1.71.29-3.37.8-4.93 1.51A20.3 20.3 0 0 0 .1 18.06a19.9 19.9 0 0 0 6.07 3.03c.49-.66.93-1.37 1.3-2.1a12.9 12.9 0 0 1-2.05-.98c.17-.12.34-.25.5-.38a14.2 14.2 0 0 0 12.16 0c.16.13.33.26.5.38-.65.39-1.34.72-2.05.98.37.73.81 1.44 1.3 2.1a19.8 19.8 0 0 0 6.07-3.03 20.2 20.2 0 0 0-3.58-13.69ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.95-2.42 2.16-2.42 1.2 0 2.18 1.09 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.96 0c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.95-2.42 2.16-2.42 1.2 0 2.18 1.09 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z"/></svg>
+            Наш Discord
+          </a>
+        </div>
+
+        <a class="trust-badge" role="note"
+           href="https://github.com/voxly-overlay/voxly-overlay.github.io/releases/latest"
+           target="_blank" rel="noopener"
+           title="Все сборки проходят проверку целостности: в описании релиза публикуется контрольная сумма SHA-256">
+          <svg class="trust-badge__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 3 5v6c0 5.6 3.8 10.7 9 12 5.2-1.3 9-6.4 9-12V5l-9-4Zm-1.2 15.6-3.7-3.7 1.4-1.4 2.3 2.3 5.7-5.7 1.4 1.4-7.1 7.1Z"/></svg>
+          <span class="trust-badge__text">Целостность сборки — контрольная сумма SHA-256 в описании релиза</span>
+          <span class="trust-badge__arrow" aria-hidden="true">↗</span>
+        </a>
+
+        <ul class="hero__meta">
+          <li>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-1 14-4-4 1.4-1.4L11 13.2l4.6-4.6L17 10l-6 6Z"/></svg>
+            Windows 10/11 · x64
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 3 5v6c0 5.6 3.8 10.7 9 12 5.2-1.3 9-6.4 9-12V5l-9-4Zm-1.2 15.6-3.7-3.7 1.4-1.4 2.3 2.3 5.7-5.7 1.4 1.4-7.1 7.1Z"/></svg>
+            Портативная версия — без установки
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6a6 6 0 0 1 6 6c0 1-.2 1.9-.7 2.7l1.5 1.5A8 8 0 0 0 12 4Zm-6.8.7L3.8 6.2A8 8 0 0 0 12 20v3l4-4-4-4v3a6 6 0 0 1-6-6c0-1 .2-1.9.7-2.7L5.2 4.7Z"/></svg>
+            Авто-обновление
+          </li>
+        </ul>
+        </div>
+
+        <!-- ===== ЖИВОЕ ДЕМО ОВЕРЛЕЯ ===== -->
+        <div class="vxl-demo" id="wfl" data-tab="server">
+          <div class="vxl-demo__label">
+            <span class="vxl-demo__label-dot"></span>
+            Живое демо Voxly — можно кликать
+          </div>
+
+          <div class="vxl" role="region" aria-label="Демо оверлея Voxly">
+            <div class="vxl__head">
+              <span class="vxl__title">Voxly</span>
+              <span class="vxl__sep">•</span>
+              <span class="vxl__stat">Сервер: <b>12</b></span>
+              <span class="vxl__sep">|</span>
+              <span class="vxl__stat">Онлайн: <b>148</b></span>
+              <div class="vxl__head-btns">
+                <button class="vxl__hbtn" type="button" data-demo-toast="Discord Voxly: discord.com/invite/CzxHVRduwF — там анонсы и поддержка.">Discord</button>
+                <button class="vxl__hbtn vxl__hbtn--vip" type="button" id="vxl-vip-btn" aria-expanded="false" aria-controls="vxl-panel-vip">VIP</button>
+                <button class="vxl__hbtn vxl__hbtn--icon" type="button" id="vxl-settings-btn" aria-label="Настройки оверлея" aria-expanded="false" aria-controls="vxl-panel-settings">⚙️</button>
+              </div>
+            </div>
+
+            <!-- Панель настроек: выбор рамки ника -->
+            <div class="vxl__panel" id="vxl-panel-settings" data-panel="settings" hidden>
+              <div class="vxl__panel-head">
+                <span>Рамка ника</span>
+                <button class="vxl__panel-x" type="button" aria-label="Закрыть настройки">✕</button>
+              </div>
+              <div class="vxl__panel-sub">Бесплатные цвета</div>
+              <div class="vxl__frames" id="vxl-frames-free"></div>
+              <div class="vxl__panel-sub">VIP-градиенты <span class="vxl__panel-tag">TRADER</span></div>
+              <div class="vxl__frames" id="vxl-frames-vip"></div>
+              <div class="vxl__panel-preview">
+                <span class="vxl__panel-preview-label">Превью:</span>
+                <span class="vxl__nick vxl__nick--me" id="vxl-preview-nick">Ты</span>
+              </div>
+            </div>
+
+            <!-- Панель TRADER (VIP) -->
+            <div class="vxl__panel vxl__panel--vip" id="vxl-panel-vip" data-panel="vip" hidden>
+              <div class="vxl__panel-head">
+                <span>TRADER (VIP)</span>
+                <button class="vxl__panel-x" type="button" aria-label="Закрыть VIP-панель">✕</button>
+              </div>
+              <div class="vxl__vip-mode">
+                <span class="vxl__vip-mode-label">Демо-режим:</span>
+                <div class="vxl__switch" role="group" aria-label="Демо-режим статуса">
+                  <button class="vxl__switch-btn is-active" type="button" data-vip-mode="free">Free</button>
+                  <button class="vxl__switch-btn" type="button" data-vip-mode="vip">VIP</button>
+                </div>
+              </div>
+              <div class="vxl__vip-ref">
+                <span class="vxl__vip-ref-label">Реферальный код:</span>
+                <code class="vxl__vip-ref-code" id="vxl-ref-code">VOX-A7K9M2</code>
+                <button class="vxl__vip-copy" type="button" id="vxl-ref-copy">Копировать</button>
+              </div>
+              <div class="vxl__vip-hunt">
+                <div class="vxl__panel-sub">🔍 Охоты за петом</div>
+                <ul class="vxl__hunt-list" id="vxl-hunt-list"></ul>
+              </div>
+            </div>
+
+            <div class="vxl__tabs" role="tablist">
+              <button class="vxl__tab is-active" type="button" role="tab" data-tab-btn="server" aria-selected="true">Текущий сервер</button>
+              <button class="vxl__tab" type="button" role="tab" data-tab-btn="trade" aria-selected="false">Общий Трейд-чат</button>
+              <button class="vxl__tab" type="button" role="tab" data-tab-btn="wfl" aria-selected="false">⇄ WFL</button>
+            </div>
+
+            <!-- Текущий сервер -->
+            <div class="vxl__pane is-active" data-pane="server">
+              <div class="vxl__chat" id="vxl-chat-server" aria-live="polite"></div>
+              <form class="vxl__composer" id="vxl-form-server" autocomplete="off">
+                <input class="vxl__input" id="vxl-input-server" type="text" maxlength="120"
+                       placeholder="Написать на сервере…" aria-label="Сообщение в чат сервера">
+                <button class="vxl__send" type="submit">↵</button>
+              </form>
+            </div>
+
+            <!-- Общий Трейд-чат -->
+            <div class="vxl__pane" data-pane="trade">
+              <div class="vxl__hint">Онлайн-трейд-чат: сюда попадает всё, что ты соберёшь в WFL-калькуляторе.</div>
+              <div class="vxl__chat vxl__chat--trade" id="vxl-chat-trade" aria-live="polite"></div>
+            </div>
+
+            <!-- WFL -->
+            <div class="vxl__pane" data-pane="wfl">
+              <div class="vxl__units" role="group" aria-label="Единица расчёта">
+                <button class="vxl__unit is-active" type="button" data-unit="frost">Frost</button>
+                <button class="vxl__unit" type="button" data-unit="ridepot">Ride Pot</button>
+                <button class="vxl__unit" type="button" data-unit="baseless">Baseless</button>
+              </div>
+
+              <div class="vxl__trade">
+                <div class="vxl__side">
+                  <div class="vxl__side-head">Ты отдаёшь</div>
+                  <div class="vxl__chips" id="vxl-give"></div>
+                </div>
+                <div class="vxl__side">
+                  <div class="vxl__side-head">Ты получаешь</div>
+                  <div class="vxl__chips" id="vxl-get"></div>
+                </div>
+              </div>
+
+              <div class="vxl__verdict" id="vxl-verdict" aria-live="polite"></div>
+
+              <div class="vxl__shelf" id="vxl-shelf" aria-label="Добавить пета"></div>
+
+              <button class="vxl__ask" type="button" id="vxl-ask">Спросить в трейд-чате</button>
+            </div>
+          </div>
+
+          <div class="vxl-demo__toast" id="vxl-toast" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== ВОЗМОЖНОСТИ ===== -->
+    <section class="section" id="features">
+      <div class="container">
+        <h2 class="section__title">Возможности <span class="grad-text">Voxly</span></h2>
+        <p class="section__subtitle">Всё, что нужно трейдеру Adopt Me! — в одном лёгком оверлее поверх игры.</p>
+
+        <div class="cards">
+          <article class="card">
+            <div class="card__icon card__icon--amber">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2ZM7 9h10v2H7V9Zm6 5H7v-2h6v2Zm4-6H7V6h10v2Z"/></svg>
+            </div>
+            <h3 class="card__title">Чат по серверу и общий трейд-чат</h3>
+            <p class="card__text">Общайся с игроками именно своего сервера в приватном чате или зайди в общий трейд-чат, чтобы найти сделку мечты. Русский интерфейс, защита от спама и модерируемый чат.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__icon card__icon--blue">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2ZM7 7h4v2H7V7Zm0 4h4v2H7v-2Zm0 4h10v2H7v-2Zm10-4h-4v-2h4v2Zm0 4h-4v-2h4v2Z"/></svg>
+            </div>
+            <h3 class="card__title">Точный WFL-калькулятор на 946 предметов</h3>
+            <p class="card__text">Проверь любую сделку: добавь предметы с обеих сторон и мгновенно узнай, W, F или L. Переключатель единиц <b>Frost | Ride Pot | Baseless</b> — та же система расчёта, что на AMVGG. База из 946 предметов обновляется автоматически по актуальным рыночным ценам.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__icon card__icon--gradient">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.4 4.8 5.3.8-3.8 3.7.9 5.3L12 14.1l-4.8 2.5.9-5.3L4.3 7.6l5.3-.8L12 2Zm0 14.5 4.9 2.6-.9-5.4 3.9-3.8-5.4-.8L12 4.2 9.5 9.1l-5.4.8 3.9 3.8-.9 5.4 4.9-2.6Z"/><circle cx="12" cy="9" r="2"/></svg>
+            </div>
+            <h3 class="card__title">Статус TRADER (VIP)</h3>
+            <p class="card__text">Золотой ник в чате, приоритетная поддержка и авто-сканер трейдов (Beta): Voxly сама следит за входящими сделками и подсвечивает их ценность прямо в оверлее. А ещё охота за петом и 4 премиум-рамки ника.</p>
+            <span class="card__tag">Beta</span>
+          </article>
+
+          <article class="card">
+            <div class="card__icon card__icon--amber">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z"/></svg>
+            </div>
+            <h3 class="card__title">🔍 Охота за петом (VIP)</h3>
+            <p class="card__text">Отслеживай до 3 нужных петов прямо в трейд-чате: Voxly найдёт упоминание, подсветит его меткой <b>🎯 ОХОТА</b> и даст звуковой сигнал — не пропустишь свою сделку даже в потоке сообщений.</p>
+            <span class="card__tag">VIP</span>
+          </article>
+
+          <article class="card">
+            <div class="card__icon card__icon--gradient">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 2a7 7 0 0 1 6.9 5.8l-4.3-1.4-2.6 2.6-2.6-2.6-4.3 1.4A7 7 0 0 1 12 5Zm0 14a7 7 0 0 1-5.2-2.3l3.4-1.1 1.8 1.8 1.8-1.8 3.4 1.1A7 7 0 0 1 12 19Z"/></svg>
+            </div>
+            <h3 class="card__title">🎨 Кастомные рамки ника</h3>
+            <p class="card__text">Выделяйся в чате: <b>4 бесплатных цвета ника</b> доступны всем игрокам, а владельцам <b>TRADER (VIP)</b> — <b>4 премиум-стиля с цветным фоном пузыря</b> (золото, неон, мега-перелив, алмаз). Выбор рамки — в окне настроек оверлея, с живым превью.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__icon card__icon--blue">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-2V5a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2Zm-2 0H6V5h12v2Zm-9 6.5L11.5 16l4-4-1.4-1.4-2.6 2.6-1.1-1.1-1.4 1.4Z"/></svg>
+            </div>
+            <h3 class="card__title">🎁 Реферальная программа</h3>
+            <p class="card__text">Приглашай друзей по личному коду <b>VOX-XXXXXX</b> и получай бесплатные сутки VIP-статуса за приглашённых. Код и прогресс — прямо в окне подписки, копирование в один клик.</p>
+          </article>
+
+          <article class="card">
+            <div class="card__icon card__icon--blue">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 3 5v6c0 5.6 3.8 10.7 9 12 5.2-1.3 9-6.4 9-12V5l-9-4Zm0 10.9h7c-.5 4.1-3.3 7.9-7 9V12H5V6.3l7-3.1v8.7Z"/></svg>
+            </div>
+            <h3 class="card__title">Внешний безопасный оверлей</h3>
+            <p class="card__text">Voxly работает поверх игры отдельным окном и не внедряется в процесс Roblox — только чтение лога игры. Без банов, без модификации клиента, с авто-обновлением в фоне.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== TRADER (VIP) ===== -->
+    <section class="section section--accent" id="trader">
+      <div class="container">
+        <div class="trader">
+          <div class="trader__content">
+            <span class="trader__badge">TRADER (VIP)</span>
+            <h2 class="section__title trader__title">Статус для тех, кто торгует всерьёз</h2>
+            <ul class="trader__list">
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
+                Золотой ник и значок TRADER в чате — тебя видно с первого сообщения
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
+                Авто-сканер трейдов (Beta): показывает ценность входящей сделки до её принятия
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
+                🔍 Охота за петом: до 3 нужных петов в трейд-чате — подсветка 🎯 ОХОТА и звуковой сигнал
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
+                🎨 Кастомные рамки ника: 4 бесплатных цвета ника для всех игроков и 4 премиум-стиля с цветным фоном пузыря для TRADER (VIP)
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
+                🟢 Зелёная кнопка «Go» в общем трейд-чате: мгновенный телепорт на сервер Adopt Me! продавца в один клик — прямо из чата или из «Охоты за петом»
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
+                Приоритет в общем трейд-чате и приоритетная поддержка в Discord
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
+                🎁 Реферальная программа: приглашай друзей по коду VOX-XXXXXX и получай бесплатные сутки VIP
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>
+                Ранний доступ к новым функциям и инструментам WFL-аналитики
+              </li>
+            </ul>
+            <div class="trader__actions">
+              <span class="btn btn--soon" aria-disabled="true" title="Продажа VIP-ключей скоро откроется — следите за новостями в Discord">
+                <svg class="btn__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm1-13h-2v6h2V7Zm0 8h-2v2h2v-2Z"/></svg>
+                Магазин в разработке
+              </span>
+              <a class="btn btn--ghost" id="download-btn-trader"
+                 href="https://github.com/voxly-overlay/voxly-overlay.github.io/releases/latest/download/Voxly-Overlay.exe">Скачать Voxly</a>
+            </div>
+          </div>
+          <div class="trader__visual" aria-hidden="true">
+            <div class="chat-demo">
+              <div class="chat-demo__row">
+                <span class="chat-demo__nick chat-demo__nick--vip">★ TRADER HAWWKE</span>
+                <span class="chat-demo__text">Меняю Мегу Небулу на сову + фракт, WFL?</span>
+              </div>
+              <div class="chat-demo__row chat-demo__row--bot">
+                <span class="chat-demo__nick chat-demo__nick--bot">VOXLY WFL</span>
+                <span class="chat-demo__text">Сделка: <b>W</b> — выигрыш ~+12% по рынку</span>
+              </div>
+              <div class="chat-demo__row">
+                <span class="chat-demo__nick">Player_77</span>
+                <span class="chat-demo__text">го трейд, я на сервере</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== FAQ ===== -->
+    <section class="section" id="faq">
+      <div class="container container--narrow">
+        <h2 class="section__title">Мини-FAQ</h2>
+        <p class="section__subtitle">Короткие ответы на самые частые вопросы.</p>
+
+        <div class="faq">
+          <details class="faq__item" open>
+            <summary class="faq__q">Безопасно ли это для аккаунта Roblox?</summary>
+            <p class="faq__a">Да. Voxly — внешний оверлей: она читает лог-файл игры и не внедряется в процесс Roblox, не модифицирует клиент и не передаёт твой пароль. Никаких эксплойтов и читов — только чат и калькулятор поверх окна игры.</p>
+          </details>
+          <details class="faq__item">
+            <summary class="faq__q">Windows SmartScreen предупреждает при запуске — что делать?</summary>
+            <p class="faq__a">Это стандартное предупреждение для новых portable-программ без подписи кода. Нажми «Подробнее» → «Выполнить в любом случае». Файл всегда скачивай только с официального GitHub Releases — ссылка прямо с этого сайта.</p>
+          </details>
+          <details class="faq__item">
+            <summary class="faq__q">Как работает авто-обновление?</summary>
+            <p class="faq__a">При каждом запуске Voxly проверяет свежий релиз на GitHub. Если вышла новая версия — она скачается и применится автоматически, переустановка вручную не нужна. Цены предметов и WFL-база обновляются в том же потоке.</p>
+          </details>
+          <details class="faq__item">
+            <summary class="faq__q">Нужен ли аккаунт или регистрация?</summary>
+            <p class="faq__a">Нет, достаточно запустить Voxly вместе с Roblox. <b>Общий трейд-чат бесплатен для всех сразу после запуска</b> — никакой регистрации, ключа или Discord не требуется: открыл вкладку «Общий Трейд-чат» и пишешь. Статус TRADER (VIP) — это отдельная платная опция только для авто-сканера трейдов, золотого ника в чате и приоритета.</p>
+          </details>
+        </div>
+
+        <div class="cta-final">
+          <h3 class="cta-final__title">Готов попробовать Voxly?</h3>
+          <p class="cta-final__text">Скачай бесплатную портативную версию — один exe-файл, без установки.</p>
+          <a class="btn btn--primary btn--lg" id="download-btn-bottom"
+             href="https://github.com/voxly-overlay/voxly-overlay.github.io/releases/latest/download/Voxly-Overlay.exe">
+            Скачать бесплатно для Windows
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== ПОДВАЛ ===== -->
+  <footer class="footer">
+    <div class="container footer__inner">
+      <div class="footer__brand">
+        <img class="logo__img" src="assets/icon.png" alt="Voxly">
+        <span>Voxly — русский чат и WFL-калькулятор для Adopt Me!</span>
+      </div>
+      <nav class="footer__nav">
+        <a href="#features">Возможности</a>
+        <a href="#trader">TRADER (VIP)</a>
+        <a href="#faq">FAQ</a>
+        <a href="terms.html">Пользовательское соглашение</a>
+        <a href="rules.html">Правила использования</a>
+        <a href="https://discord.com/invite/CzxHVRduwF" target="_blank" rel="noopener">Discord</a>
+      </nav>
+      <p class="footer__legal-note">Используя сайт и ПО Voxly, вы безоговорочно принимаете <a href="terms.html">Пользовательское соглашение</a> и <a href="rules.html">Правила использования</a>.</p>
+      <p class="footer__copy">© Voxly. Не аффилировано с Roblox Corporation и Uplift Games. Adopt Me! — торговая марка Uplift Games.</p>
+    </div>
+  </footer>
+
+  <script>
+    // Мобильное меню
+    (function () {
+      var burger = document.getElementById('burger');
+      var nav = document.getElementById('nav');
+      if (!burger || !nav) return;
+      burger.addEventListener('click', function () {
+        var open = nav.classList.toggle('nav--open');
+        burger.classList.toggle('burger--open', open);
+        burger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      nav.addEventListener('click', function (e) {
+        if (e.target.closest('a')) {
+          nav.classList.remove('nav--open');
+          burger.classList.remove('burger--open');
+          burger.setAttribute('aria-expanded', 'false');
+        }
+      });
+    })();
+
+    // Тени шапки при прокрутке
+    (function () {
+      var header = document.querySelector('.header');
+      if (!header) return;
+      var onScroll = function () {
+        header.classList.toggle('header--scrolled', window.scrollY > 8);
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    })();
+  </script>
+  <script src="demo.js" defer></script>
+</body>
+</html>

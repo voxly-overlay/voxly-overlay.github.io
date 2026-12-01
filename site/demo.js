@@ -1,0 +1,898 @@
+'use strict';
+
+/**
+ * Живое демо оверлея Voxly для сайта.
+ *
+ * Никаких внешних зависимостей и картинок: чат, трейд-чат и WFL-калькулятор
+ * работают полностью на данных из этого файла. Демо интерактивное:
+ *   - вкладка «Текущий сервер»: посетитель пишет сообщения (Enter/кнопка);
+ *   - вкладка «Общий Трейд-чат»: метка 🎯 ОХОТА и кнопка Go с тостом;
+ *   - вкладка «⇄ WFL»: переключатель единиц, добавление/удаление петов,
+ *     мгновенный вердикт и публикация трейда в трейд-чат.
+ * Ссылка `#wfl` в шапке скроллит к виджету и открывает вкладку WFL.
+ */
+(function () {
+  var root = document.getElementById('wfl');
+  if (!root) return;
+
+  /* ===================== Данные ===================== */
+
+  // Цены петов в единицах Frost / Ride Pot / Baseless (как на AMVGG).
+  var PETS = [
+    { id: 'frost',   name: 'Frost Dragon',        price: { frost: 1.00, ridepot: 3.10, baseless: 2.40 } },
+    { id: 'cow',     name: 'Cow',                 price: { frost: 0.42, ridepot: 1.30, baseless: 1.00 } },
+    { id: 'turtle',  name: 'Turtle',              price: { frost: 0.26, ridepot: 0.80, baseless: 0.62 } },
+    { id: 'ridepot', name: 'Ride-A-Pet Potion',   price: { frost: 0.32, ridepot: 1.00, baseless: 0.78 } },
+    { id: 'cryptid', name: 'Cryptid',             price: { frost: 0.18, ridepot: 0.56, baseless: 0.44 } },
+    { id: 'kit',     name: 'Kitsune',             price: { frost: 0.88, ridepot: 2.72, baseless: 2.10 } },
+    { id: 'shark',   name: 'Shark Puppy',         price: { frost: 0.09, ridepot: 0.28, baseless: 0.22 } },
+    { id: 'bat',     name: 'Bat Dragon',          price: { frost: 2.35, ridepot: 7.30, baseless: 5.60 } }
+  ];
+
+  var UNIT_LABELS = { frost: 'Frost', ridepot: 'Ride Pot', baseless: 'Baseless' };
+
+  var SERVER_NICKS = ['Mila_Adopt', 'Nikita_RU', 'sofa_x', 'MegaNebula', 'Kir4ik', 'sun_ny'];
+  var TRADER_NICKS = ['HAWWKE', 'Pixel_Trade', 'Anyuta', 'MrFrost'];
+
+  /* ===================== Общее состояние демо ===================== */
+  // Объявлено заранее: сообщения рендерятся ниже по файлу, но пользуются
+  // рамкой ника, списком своих ников и демо-режимом VIP.
+  var vipMode = 'free';          // 'free' | 'vip'
+  var currentFrame = null;       // выбранная рамка ника (см. FRAMES ниже)
+  var meNicks = [];              // узлы ников «Ты» — к ним применяется рамка
+  var goRows = [];               // кнопки Go в трейд-чате — зависят от VIP
+
+  function frameClass(frame) { return frame ? frame.cls : 'nick-frame--white'; }
+
+  /* ===================== Фильтр модерации ===================== */
+  // Портирован из server/moderation.js (те же списки и порядок проверок) плюс
+  // антиспам/анти-дубликат из server/server.js: в демо фильтр работает на
+  // клиенте, но правила и тексты причин совпадают с боевыми.
+
+  var MAX_MESSAGE_LENGTH = 200;
+  var RATE_LIMIT_MS = 2500;
+  var MAX_EMOJI_RUN = 6;
+
+  var BLOCKED_CONTACTS = [
+    'http', 'https', 'www', 't.me', 'telegram', 'телеграм', 'телега',
+    'discord.gg', 'discord', 'дискорд', 'vk.com', 'vk.ru', 'vkontakte',
+    'вконтакте', '.ru', '.com', '.net', '.org', '.me', '.gg', '.xyz', '.io',
+    '@', 'инстаграм', 'whatsapp', 'ватсап'
+  ];
+
+  var BLOCKED_CONTACT_WORDS = [
+    'тг', 'tg', 'телега', 'телеграм', 'telegram',
+    'дс', 'ds', 'дискорд', 'вк', 'vk',
+    'ватсап', 'whatsapp', 'инста'
+  ];
+
+  var PROFANITY_ROOTS = [
+    'хуй', 'хуя', 'хуе', 'хуё', 'хуи', 'хер',
+    'пизд',
+    'ебал', 'ебат', 'ебет', 'ебут', 'еби', 'ебуч', 'ебан', 'ёб',
+    'бля', 'бляд',
+    'сука', 'сучк',
+    'мудак', 'мудил',
+    'пидор', 'пидар', 'педик',
+    'залуп', 'долбо', 'гандон',
+    'шлюх', 'мразь', 'ублюд',
+    'говню', 'жоп', 'срал', 'срак', 'нахуй'
+  ];
+
+  var TRANSLIT_PROFANITY_ROOTS = [
+    'zaeb', 'ebal', 'ebat', 'blya', 'bliat', 'suka', 'cyka',
+    'nahui', 'nahuy', 'pizd', 'pidor', 'xui', 'huy'
+  ];
+
+  var INSULT_WORDS = ['лох', 'дурак', 'идиот', 'кретин', 'дебил', 'тупой', 'тупая', 'тупые', 'урод'];
+
+  var SCAM_PATTERNS = [
+    /скам/i,
+    /взлом/i,
+    /продам\s+за\s+реал/i,
+    /рубл/i,
+    /кидалово/i,
+    /обман(?:ю|ыва|ул|н)?/i
+  ];
+
+  var SEXUAL_EMOJI = ['🍆', '🍑', '💦', '👅', '🍌', '🍒', '🌭', '🥒'];
+  var BLOCKED_EMOJI_SEQUENCES = ['👉👌', '👉🏻👌', '👉🏼👌', '👉🏽👌', '👉🏾👌', '👉🏿👌'];
+  var EMOJI_CHAR = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}]/u;
+
+  function normalizeText(text) {
+    return String(text === undefined || text === null ? '' : text)
+      .toLowerCase()
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function compactText(text) {
+    return normalizeText(text).replace(/\s+/g, '');
+  }
+
+  function hasWord(text, word) {
+    var escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|[^а-яёa-z])' + escaped + '([^а-яёa-z]|$)', 'i').test(text);
+  }
+
+  function findBlockedContact(text) {
+    var compact = compactText(text);
+    for (var i = 0; i < BLOCKED_CONTACTS.length; i += 1) {
+      if (compact.indexOf(BLOCKED_CONTACTS[i]) !== -1) return BLOCKED_CONTACTS[i];
+    }
+    var lower = normalizeText(text);
+    for (var j = 0; j < BLOCKED_CONTACT_WORDS.length; j += 1) {
+      if (hasWord(lower, BLOCKED_CONTACT_WORDS[j])) return BLOCKED_CONTACT_WORDS[j];
+    }
+    return null;
+  }
+
+  function hasLatinRoot(text, root) {
+    var escaped = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|[^a-z])' + escaped + '[a-z]*(?![a-z])', 'i').test(text);
+  }
+
+  function findProfanity(text) {
+    var compact = compactText(text);
+    if (PROFANITY_ROOTS.some(function (root) { return compact.indexOf(root) !== -1; })) return true;
+    var lower = normalizeText(text);
+    if (INSULT_WORDS.some(function (word) { return hasWord(lower, word); })) return true;
+    return TRANSLIT_PROFANITY_ROOTS.some(function (root) { return hasLatinRoot(lower, root); });
+  }
+
+  function findScam(text) {
+    var lower = normalizeText(text);
+    return SCAM_PATTERNS.some(function (re) { return re.test(lower); });
+  }
+
+  function stripEmojiModifiers(char) {
+    return String(char).replace(/[\uFE0F\uFE0E\u{1F3FB}-\u{1F3FF}\u200D]/gu, '');
+  }
+
+  function findBadEmoji(text) {
+    var raw = String(text === undefined || text === null ? '' : text);
+    var compact = raw.replace(/\s+/g, '');
+
+    for (var s = 0; s < BLOCKED_EMOJI_SEQUENCES.length; s += 1) {
+      if (compact.indexOf(BLOCKED_EMOJI_SEQUENCES[s]) !== -1) return 'SEXUAL_SEQUENCE';
+    }
+    for (var e = 0; e < SEXUAL_EMOJI.length; e += 1) {
+      if (raw.indexOf(SEXUAL_EMOJI[e]) !== -1) return 'SEXUAL_EMOJI';
+    }
+
+    var run = 0;
+    var chars = Array.from(raw);
+    for (var i = 0; i < chars.length; i += 1) {
+      var char = chars[i];
+      if (EMOJI_CHAR.test(char)) {
+        if (stripEmojiModifiers(char)) run += 1;
+        else continue;
+      } else if (/\s/.test(char)) {
+        continue;
+      } else {
+        run = 0;
+      }
+      if (run > MAX_EMOJI_RUN) return 'EMOJI_SPAM';
+    }
+
+    return null;
+  }
+
+  /**
+   * @returns {{ok: boolean, code: string, title: string, reason: string, text?: string}}
+   */
+  function checkMessage(input) {
+    var raw = String(input === undefined || input === null ? '' : input);
+    if (!raw.trim()) {
+      return { ok: false, code: 'EMPTY', title: 'пустое сообщение', reason: 'Нечего отправлять — напиши текст.' };
+    }
+    if (raw.length > MAX_MESSAGE_LENGTH) {
+      return {
+        ok: false,
+        code: 'TOO_LONG',
+        title: 'слишком длинное сообщение',
+        reason: 'Сообщение длиннее ' + MAX_MESSAGE_LENGTH + ' символов.'
+      };
+    }
+
+    var contact = findBlockedContact(raw);
+    if (contact) {
+      return {
+        ok: false,
+        code: 'CONTACT',
+        title: 'ссылки и контакты',
+        reason: 'публикация ссылок, доменов, соцсетей и контактов (@) запрещена.'
+      };
+    }
+
+    if (findProfanity(raw)) {
+      return {
+        ok: false,
+        code: 'PROFANITY',
+        title: 'мат и оскорбления',
+        reason: 'мат и оскорбления запрещены в чате Voxly.'
+      };
+    }
+
+    if (findScam(raw)) {
+      return {
+        ok: false,
+        code: 'SCAM',
+        title: 'скам и продажа',
+        reason: 'признаки скама и продажи за реальные деньги запрещены — здесь только трейды.'
+      };
+    }
+
+    var emojiIssue = findBadEmoji(raw);
+    if (emojiIssue === 'EMOJI_SPAM') {
+      return {
+        ok: false,
+        code: 'EMOJI_SPAM',
+        title: 'слишком много эмодзи',
+        reason: 'максимум ' + MAX_EMOJI_RUN + ' эмодзи подряд, иначе это выглядит как спам.'
+      };
+    }
+    if (emojiIssue) {
+      return {
+        ok: false,
+        code: emojiIssue,
+        title: 'пошлые эмодзи',
+        reason: 'пошлые и двусмысленные эмодзи запрещены.'
+      };
+    }
+
+    return { ok: true, code: 'OK', text: raw.trim() };
+  }
+
+  // Ключи антиспама отдельные для каждого чата.
+  var lastSentAt = { server: 0, trade: 0 };
+  var lastSentText = { server: '', trade: '' };
+
+  /**
+   * Проверяет сообщение с учётом канала (антиспам + дубликаты).
+   */
+  function moderate(channel, input) {
+    var verdict = checkMessage(input);
+    if (!verdict.ok) return verdict;
+
+    var now = Date.now();
+    if (now - lastSentAt[channel] < RATE_LIMIT_MS) {
+      return {
+        ok: false,
+        code: 'RATE_LIMIT',
+        title: 'антиспам',
+        reason: 'не чаще одного сообщения раз в ' + (RATE_LIMIT_MS / 1000) + ' сек.'
+      };
+    }
+
+    if (lastSentText[channel] === normalizeText(verdict.text)) {
+      return {
+        ok: false,
+        code: 'DUPLICATE',
+        title: 'повтор',
+        reason: 'нельзя отправлять одинаковые сообщения подряд.'
+      };
+    }
+
+    lastSentAt[channel] = now;
+    lastSentText[channel] = normalizeText(verdict.text);
+    return verdict;
+  }
+
+  /* ===================== Утилиты ===================== */
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function petById(id) {
+    for (var i = 0; i < PETS.length; i += 1) {
+      if (PETS[i].id === id) return PETS[i];
+    }
+    return null;
+  }
+
+  function num(value, digits) {
+    var fixed = Number(value).toFixed(digits === undefined ? 2 : digits);
+    return fixed.replace(/\.?0+$/, '') || '0';
+  }
+
+  var toastTimer = null;
+  function toast(message) {
+    var node = document.getElementById('vxl-toast');
+    if (!node) return;
+    node.textContent = message;
+    node.classList.add('is-visible');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      node.classList.remove('is-visible');
+    }, 3400);
+  }
+
+  /* ===================== Вкладки ===================== */
+
+  var tabButtons = Array.prototype.slice.call(root.querySelectorAll('[data-tab-btn]'));
+  var panes = Array.prototype.slice.call(root.querySelectorAll('[data-pane]'));
+
+  function activateTab(name, focusInput) {
+    var known = panes.some(function (pane) { return pane.getAttribute('data-pane') === name; });
+    if (!known) name = 'server';
+    root.setAttribute('data-tab', name);
+    tabButtons.forEach(function (btn) {
+      var on = btn.getAttribute('data-tab-btn') === name;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    panes.forEach(function (pane) {
+      pane.classList.toggle('is-active', pane.getAttribute('data-pane') === name);
+    });
+    if (focusInput && name === 'server') {
+      var input = document.getElementById('vxl-input-server');
+      if (input) input.focus({ preventScroll: true });
+    }
+  }
+
+  tabButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      activateTab(btn.getAttribute('data-tab-btn'));
+    });
+  });
+
+  /* ===================== Текущий сервер ===================== */
+
+  var serverChat = document.getElementById('vxl-chat-server');
+  var tradeChat = document.getElementById('vxl-chat-trade');
+
+  /** Системное предупреждение модератора: 🛡️ Модератор: сообщение удалено — … */
+  function moderatorMessage(verdict, chat) {
+    var box = chat || serverChat;
+    if (!box) return;
+    var row = el('div', 'vxl__msg vxl__msg--mod');
+    var top = el('div', 'vxl__msg-top');
+    top.appendChild(el('span', 'vxl__nick', 'Модератор'));
+    row.appendChild(top);
+    var body = el('div', 'vxl__text');
+    body.textContent = 'сообщение удалено — ' + verdict.reason;
+    row.appendChild(body);
+    box.appendChild(row);
+    while (box.children.length > 14) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function serverMessage(nick, text) {
+    var row = el('div', 'vxl__msg');
+    var top = el('div', 'vxl__msg-top');
+    var nickNode = el('span', 'vxl__nick', nick);
+    if (nick === 'Ты') {
+      nickNode.classList.add('vxl__nick--me');
+      meNicks.push(nickNode);
+      nickNode.classList.add(frameClass(currentFrame));
+    } else {
+      nickNode.classList.add('vxl__nick--' + 'abcde'.charAt(nick.length % 5));
+      bindNick(nickNode, nick);
+    }
+    top.appendChild(nickNode);
+    row.appendChild(top);
+    var body = el('div', 'vxl__text');
+    body.textContent = text;
+    row.appendChild(body);
+    serverChat.appendChild(row);
+    while (serverChat.children.length > 14) serverChat.removeChild(serverChat.firstChild);
+    serverChat.scrollTop = serverChat.scrollHeight;
+  }
+
+  serverMessage('Mila_Adopt', 'кто меняет фрост? пишите в трейд-чат 🙂');
+  serverMessage('Nikita_RU', 'выменял мегу за хороший оверпей 😋');
+
+  var input = document.getElementById('vxl-input-server');
+  var form = document.getElementById('vxl-form-server');
+
+  function sendMessage() {
+    if (!input) return;
+    var value = input.value.replace(/\s+/g, ' ').trim();
+    if (!value) return;
+
+    // Фильтр модерации: нарушение -> сообщение не публикуется, только
+    // предупреждение, и бот не отвечает.
+    var verdict = moderate('server', value);
+    if (!verdict.ok) {
+      moderatorMessage(verdict, serverChat);
+      input.value = '';
+      return;
+    }
+
+    serverMessage('Ты', verdict.text.slice(0, 120));
+    input.value = '';
+    input.focus({ preventScroll: true });
+    var replies = [
+      'и тебе привет 👋',
+      'го трейд?',
+      'норм тема, держи 5',
+      'найди меня в общем трейд-чате'
+    ];
+    var reply = replies[Math.floor(Math.random() * replies.length)];
+    var nick = SERVER_NICKS[Math.floor(Math.random() * SERVER_NICKS.length)];
+    setTimeout(function () { serverMessage(nick, reply); }, 900 + Math.random() * 900);
+  }
+
+  if (form) {
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      sendMessage();
+    });
+  }
+
+  /* ===================== Общий трейд-чат ===================== */
+
+  function tradeMessage(opts) {
+    var row = el('div', 'vxl__msg' + (opts.system ? ' vxl__msg--sys' : ''));
+    var top = el('div', 'vxl__msg-top');
+
+    var nick = el('span', 'vxl__nick vxl__nick--trader', opts.nick);
+    bindNick(nick, opts.nick);
+    top.appendChild(nick);
+    top.appendChild(el('span', 'vxl__badge-vip', 'TRADER'));
+
+    if (opts.hunt) top.appendChild(el('span', 'vxl__poke', '🎯 ОХОТА'));
+    if (opts.me) top.appendChild(el('span', 'vxl__badge-vip', 'ТЫ'));
+    if (opts.me) {
+      var traderBadge = el('span', 'vxl__badge-vip', 'TRADER');
+      traderBadge.setAttribute('data-me-badge', '');
+      traderBadge.hidden = vipMode !== 'vip';
+      top.appendChild(traderBadge);
+      meNicks.push(nick);
+      bindNick(nick, 'Ты');
+      nick.classList.remove('vxl__nick--trader');
+      nick.classList.add(frameClass(currentFrame));
+    }
+
+    row.appendChild(top);
+
+    var body = el('div', 'vxl__text');
+    body.textContent = opts.text;
+    row.appendChild(body);
+
+    if (opts.go) {
+      var btnRow = el('div', 'vxl__go-row');
+      var go = el('button', 'vxl__go', 'Go');
+      go.type = 'button';
+      go.addEventListener('click', function () {
+        if (vipMode !== 'vip') {
+          toast('Кнопка Go доступна со статусом TRADER (VIP): открой панель VIP в шапке демо.');
+          return;
+        }
+        toast('В игре: мгновенный телепорт на сервер продавца Adopt Me!');
+      });
+      btnRow.appendChild(go);
+      row.appendChild(btnRow);
+      goRows.push({ row: row, btn: go });
+    }
+
+    tradeChat.appendChild(row);
+    while (tradeChat.children.length > 16) tradeChat.removeChild(tradeChat.firstChild);
+    tradeChat.scrollTop = tradeChat.scrollHeight;
+  }
+
+  function syncGoButtons() {
+    goRows.forEach(function (item) {
+      if (!item.row.parentNode) return;
+      var vip = vipMode === 'vip';
+      item.btn.classList.toggle('vxl__go--locked', !vip);
+      item.btn.setAttribute('aria-label', vip ? 'Перейти на сервер продавца' : 'Доступно со статусом TRADER (VIP)');
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-me-badge]'), function (badge) {
+      badge.hidden = vipMode !== 'vip';
+    });
+  }
+
+  tradeMessage({
+    nick: 'HAWWKE',
+    text: 'Отдаю Frost Dragon 🐉 — ищу 2 Cow + Turtle. Онлайн, сервер 41.',
+    hunt: true,
+    go: true
+  });
+  tradeMessage({
+    nick: 'Pixel_Trade',
+    text: 'Меняю мега-небулу на 3 Ride-A-Pet Potion 🤝',
+    hunt: true,
+    go: true
+  });
+  tradeMessage({
+    nick: 'VOXLY',
+    system: true,
+    text: 'Добро пожаловать в Общий Трейд-чат. Пиши по делу, без спама.'
+  });
+  tradeMessage({
+    nick: 'Anyuta',
+    text: 'Меняю Cryptid 🦇 — предлагайте оверпей в ответ'
+  });
+
+  /* ===================== WFL-калькулятор ===================== */
+
+  var state = {
+    unit: 'frost',
+    give: ['cow'],
+    get: ['frost']
+  };
+
+  var unitsBox = root.querySelector('.vxl__units');
+  var shelf = document.getElementById('vxl-shelf');
+  var giveBox = document.getElementById('vxl-give');
+  var getBox = document.getElementById('vxl-get');
+  var verdictBox = document.getElementById('vxl-verdict');
+  var askBtn = document.getElementById('vxl-ask');
+
+  function sumSide(ids) {
+    var total = 0;
+    ids.forEach(function (id) {
+      var pet = petById(id);
+      if (pet) total += pet.price[state.unit];
+    });
+    return total;
+  }
+
+  function renderSide(box, ids, side) {
+    box.innerHTML = '';
+    if (!ids.length) {
+      box.appendChild(el('span', 'vxl__empty', 'пусто'));
+      return;
+    }
+    var counts = {};
+    ids.forEach(function (id) { counts[id] = (counts[id] || 0) + 1; });
+    Object.keys(counts).forEach(function (id) {
+      var pet = petById(id);
+      if (!pet) return;
+      var label = pet.name + (counts[id] > 1 ? ' ×' + counts[id] : '');
+      var chip = el('span', 'vxl__chip');
+      chip.appendChild(document.createTextNode(label));
+      var remove = el('button', 'vxl__chip-x', '✕');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Убрать ' + pet.name);
+      remove.addEventListener('click', function () {
+        var index = state[side].indexOf(id);
+        if (index !== -1) state[side].splice(index, 1);
+        render();
+      });
+      chip.appendChild(remove);
+      box.appendChild(chip);
+    });
+  }
+
+  function renderShelf() {
+    if (!shelf) return;
+    shelf.innerHTML = '';
+    PETS.forEach(function (pet) {
+      var used = state.give.indexOf(pet.id) !== -1 || state.get.indexOf(pet.id) !== -1;
+      var btn = el('button', 'vxl__pet' + (used ? ' is-off' : ''), '+ ' + pet.name);
+      btn.type = 'button';
+      btn.addEventListener('click', function () {
+        // Первый клик кладёт пета в «получаешь», повторный — в «отдаёшь»,
+        // третий — убирает из трейда. Так обе стороны собираются без меню.
+        var inGet = state.get.indexOf(pet.id);
+        var inGive = state.give.indexOf(pet.id);
+        if (inGet === -1 && inGive === -1) state.get.push(pet.id);
+        else if (inGive === -1) state.give.push(pet.id);
+        else state.give.splice(inGive, 1);
+        render();
+      });
+      shelf.appendChild(btn);
+    });
+  }
+
+  function renderVerdict() {
+    if (!verdictBox) return;
+    var giveValue = sumSide(state.give);
+    var getValue = sumSide(state.get);
+    var unit = UNIT_LABELS[state.unit];
+
+    verdictBox.className = 'vxl__verdict';
+    verdictBox.innerHTML = '';
+
+    if (!state.give.length || !state.get.length) {
+      verdictBox.classList.add('vxl__verdict--idle');
+      verdictBox.appendChild(el('span', 'vxl__verdict-label', 'Добавь пета с обеих сторон'));
+      verdictBox.appendChild(el('span', 'vxl__verdict-detail', 'единица: ' + unit));
+      return;
+    }
+
+    var diff = getValue - giveValue;
+    var pct = giveValue > 0 ? (diff / giveValue) * 100 : 0;
+    var verdict;
+    var cls;
+
+    if (pct >= 25) { verdict = 'BIG WIN'; cls = 'bigwin'; }
+    else if (pct >= 7) { verdict = 'WIN'; cls = 'win'; }
+    else if (pct > -7) { verdict = 'FAIR'; cls = 'fair'; }
+    else { verdict = 'LOSE'; cls = 'lose'; }
+
+    verdictBox.classList.add('vxl__verdict--' + cls);
+    verdictBox.appendChild(el('span', 'vxl__verdict-label', verdict));
+    verdictBox.appendChild(el(
+      'span',
+      'vxl__verdict-detail',
+      (diff >= 0 ? '+' : '') + num(pct, 0) + '% · ' + num(getValue) + ' vs ' + num(giveValue) + ' ' + unit
+    ));
+  }
+
+  function renderUnit() {
+    if (!unitsBox) return;
+    var buttons = unitsBox.querySelectorAll('[data-unit]');
+    Array.prototype.forEach.call(buttons, function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-unit') === state.unit);
+    });
+  }
+
+  function render() {
+    renderSide(giveBox, state.give, 'give');
+    renderSide(getBox, state.get, 'get');
+    renderShelf();
+    renderUnit();
+    renderVerdict();
+  }
+
+  if (unitsBox) {
+    unitsBox.addEventListener('click', function (event) {
+      var btn = event.target.closest('[data-unit]');
+      if (!btn) return;
+      state.unit = btn.getAttribute('data-unit');
+      render();
+    });
+  }
+
+  function sideText(ids) {
+    if (!ids.length) return '—';
+    var counts = {};
+    ids.forEach(function (id) { counts[id] = (counts[id] || 0) + 1; });
+    return Object.keys(counts).map(function (id) {
+      var pet = petById(id);
+      return pet ? pet.name + (counts[id] > 1 ? ' ×' + counts[id] : '') : '';
+    }).filter(Boolean).join(', ');
+  }
+
+  if (askBtn) {
+    askBtn.addEventListener('click', function () {
+      if (!state.give.length || !state.get.length) {
+        toast('Собери трейд: нужен хотя бы один пет с каждой стороны.');
+        return;
+      }
+      verdictBox.classList.remove('vxl__verdict--idle');
+      var verdictText = verdictBox.querySelector('.vxl__verdict-label');
+      var label = verdictText ? verdictText.textContent : '';
+
+      tradeMessage({
+        nick: 'Ты',
+        me: true,
+        text: 'WFL: отдаю ' + sideText(state.give) + ' ⇄ получаю ' + sideText(state.get) +
+              ' (единица: ' + UNIT_LABELS[state.unit] + ', вердикт: ' + label + ')'
+      });
+
+      activateTab('trade');
+      toast('Трейд опубликован в общем трейд-чате — ждём мнения игроков.');
+    });
+  }
+
+  render();
+
+  /* ===================== Якорь #wfl в шапке ===================== */
+
+  function openWfl(shouldScroll) {
+    activateTab('wfl');
+    if (!shouldScroll) return;
+    var target = root;
+    var header = document.querySelector('.header');
+    var offset = header ? header.offsetHeight + 16 : 0;
+    var y = target.getBoundingClientRect().top + window.pageYOffset - offset;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('a[href="#wfl"]'), function (link) {
+    link.addEventListener('click', function (event) {
+      event.preventDefault();
+      openWfl(true);
+      if (history.replaceState) history.replaceState(null, '', '#wfl');
+      var nav = document.getElementById('nav');
+      var burger = document.getElementById('burger');
+      if (nav) nav.classList.remove('nav--open');
+      if (burger) {
+        burger.classList.remove('burger--open');
+        burger.setAttribute('aria-expanded', 'false');
+      }
+    });
+  });
+
+  if (window.location.hash === '#wfl') {
+    setTimeout(function () { openWfl(false); }, 60);
+  }
+
+  /* ===================== Панели шапки оверлея ===================== */
+
+  // Захват ника: сначала Clipboard API, при отказе — textarea + execCommand.
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () {
+        return true;
+      }, function () {
+        return Promise.resolve(fallbackCopy(text));
+      });
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function fallbackCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.focus();
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  // Клик по нику копирует его.
+  function bindNick(node, text) {
+    node.classList.add('vxl__nick--click');
+    node.setAttribute('role', 'button');
+    node.setAttribute('tabindex', '0');
+    node.setAttribute('title', 'Скопировать ник');
+    var handler = function (event) {
+      if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      copyText(text).then(function (ok) {
+        toast(ok ? 'Ник скопирован' : 'Не удалось скопировать ник');
+      });
+    };
+    node.addEventListener('click', handler);
+    node.addEventListener('keydown', handler);
+  }
+
+  /* ---------- Рамки ника ---------- */
+
+  var FRAMES = [
+    { id: 'white', name: 'Белый', cls: 'nick-frame--white', free: true },
+    { id: 'pink', name: 'Розовый', cls: 'nick-frame--pink', free: true },
+    { id: 'blue', name: 'Синий', cls: 'nick-frame--blue', free: true },
+    { id: 'green', name: 'Зелёный', cls: 'nick-frame--green', free: true },
+    { id: 'gold', name: 'Золото', cls: 'nick-frame--gold', free: false },
+    { id: 'neon', name: 'Неон', cls: 'nick-frame--neon', free: false },
+    { id: 'mega', name: 'Мега-перелив', cls: 'nick-frame--mega', free: false },
+    { id: 'diamond', name: 'Алмаз', cls: 'nick-frame--diamond', free: false }
+  ];
+
+  function applyFrame(frame, silent) {
+    currentFrame = frame;
+    meNicks.forEach(function (node) {
+      FRAMES.forEach(function (f) { node.classList.remove(f.cls); });
+      node.classList.add(frameClass(frame));
+    });
+    var preview = document.getElementById('vxl-preview-nick');
+    if (preview) {
+      FRAMES.forEach(function (f) { preview.classList.remove(f.cls); });
+      preview.classList.add(frameClass(frame));
+    }
+    Array.prototype.forEach.call(root.querySelectorAll('[data-frame]'), function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-frame') === frame.id);
+    });
+    if (silent) return;
+    var hint = frame.free ? '' : ' (VIP-градиент)';
+    toast('Рамка ника: ' + frame.name + hint);
+  }
+
+  function buildFrameButtons() {
+    var freeBox = document.getElementById('vxl-frames-free');
+    var vipBox = document.getElementById('vxl-frames-vip');
+    FRAMES.forEach(function (frame) {
+      var box = frame.free ? freeBox : vipBox;
+      if (!box) return;
+      var btn = el('button', 'vxl__frame ' + frame.cls, frame.name);
+      btn.type = 'button';
+      btn.setAttribute('data-frame', frame.id);
+      btn.title = frame.free ? 'Бесплатная рамка' : 'Рамка TRADER (VIP)';
+      btn.addEventListener('click', function () { applyFrame(frame); });
+      box.appendChild(btn);
+    });
+  }
+
+  /* ---------- Панели ---------- */
+
+  var settingsBtn = document.getElementById('vxl-settings-btn');
+  var vipBtn = document.getElementById('vxl-vip-btn');
+  var panels = Array.prototype.slice.call(root.querySelectorAll('[data-panel]'));
+
+  function closePanels() {
+    panels.forEach(function (panel) { panel.hidden = true; });
+    if (settingsBtn) settingsBtn.setAttribute('aria-expanded', 'false');
+    if (vipBtn) vipBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function togglePanel(key, trigger) {
+    var panel = panels.filter(function (p) { return p.getAttribute('data-panel') === key; })[0];
+    if (!panel) return;
+    var willOpen = panel.hidden;
+    closePanels();
+    if (!willOpen) return;
+    panel.hidden = false;
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+  }
+
+  if (settingsBtn) settingsBtn.addEventListener('click', function () { togglePanel('settings', settingsBtn); });
+  if (vipBtn) vipBtn.addEventListener('click', function () { togglePanel('vip', vipBtn); });
+
+  Array.prototype.forEach.call(root.querySelectorAll('.vxl__panel-x'), function (btn) {
+    btn.addEventListener('click', closePanels);
+  });
+
+  root.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') closePanels();
+  });
+
+  /* ---------- VIP: режим, реф-код, охоты ---------- */
+
+  function setVipMode(mode) {
+    vipMode = mode === 'vip' ? 'vip' : 'free';
+    Array.prototype.forEach.call(root.querySelectorAll('[data-vip-mode]'), function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-vip-mode') === vipMode);
+    });
+    if (vipBtn) vipBtn.classList.toggle('is-active', vipMode === 'vip');
+    root.classList.toggle('vxl--vip', vipMode === 'vip');
+    syncGoButtons();
+    toast(vipMode === 'vip' ? 'Режим VIP: бейдж TRADER и кнопки Go активны.' : 'Режим Free: кнопки Go требуют статус TRADER (VIP).');
+  }
+
+  Array.prototype.forEach.call(root.querySelectorAll('[data-vip-mode]'), function (btn) {
+    btn.addEventListener('click', function () { setVipMode(btn.getAttribute('data-vip-mode')); });
+  });
+
+  var refCopy = document.getElementById('vxl-ref-copy');
+  if (refCopy) {
+    refCopy.addEventListener('click', function () {
+      copyText('VOX-A7K9M2').then(function (ok) {
+        toast(ok ? 'Реферальный код скопирован' : 'Не удалось скопировать код');
+        if (ok) {
+          refCopy.textContent = 'Скопировано';
+          setTimeout(function () { refCopy.textContent = 'Копировать'; }, 1600);
+        }
+      });
+    });
+  }
+
+  var HUNTS = [
+    { pet: 'Mega Frost Dragon', server: '41', online: true },
+    { pet: 'Neon Cow', server: '112', online: true },
+    { pet: 'Kitsune', server: '8', online: false }
+  ];
+
+  var huntList = document.getElementById('vxl-hunt-list');
+  if (huntList) {
+    HUNTS.forEach(function (hunt) {
+      var li = document.createElement('li');
+      var title = el('span', '', '');
+      title.appendChild(el('b', '', hunt.pet));
+      title.appendChild(document.createTextNode(' · сервер ' + hunt.server));
+      li.appendChild(title);
+      li.appendChild(el('span', 'vxl__hunt-state', hunt.online ? 'онлайн' : 'офлайн'));
+      huntList.appendChild(li);
+    });
+  }
+
+  /* ---------- Мелкие кнопки шапки (Discord) ---------- */
+
+  Array.prototype.forEach.call(root.querySelectorAll('[data-demo-toast]'), function (btn) {
+    btn.addEventListener('click', function () {
+      toast(btn.getAttribute('data-demo-toast'));
+    });
+  });
+
+  buildFrameButtons();
+  applyFrame(FRAMES[0], true);
+  syncGoButtons();
+})();

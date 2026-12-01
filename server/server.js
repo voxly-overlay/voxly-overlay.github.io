@@ -1,0 +1,1003 @@
+'use strict';
+
+// ============================================================================
+// Roblox RU Chat Overlay — backend (Express + Socket.IO)
+// Temporary data (users, mutes, reports) is stored in memory by design.
+// ============================================================================
+
+// ===== Telegram admin notifications (fill to enable) ========================
+const TELEGRAM_BOT_TOKEN = ''; // example: '123456789:AA...'
+const TELEGRAM_CHAT_ID = '';   // example: '123456789'
+// ============================================================================
+
+const http = require('http');
+const path = require('path');
+const readline = require('readline');
+const express = require('express');
+const cors = require('cors');
+const { Server } = require('socket.io');
+const { checkMessage, normalizeText, MAX_MESSAGE_LENGTH } = require('./moderation');
+const { createTelegramNotifier } = require('./telegram');
+const valuesService = require('./valuesService');
+const iconIndexService = require('./iconIndexService');
+const traderService = require('./traderService');
+const referralService = require('./referralService');
+const frameStyles = require('./frameStyles');
+const joinLink = require('./joinLink');
+const vipAccess = require('./vipAccess');
+const adminAuth = require('./adminAuth');
+const updateService = require('./updateService');
+
+const PORT = Number(process.env.PORT || 3000);
+const RATE_LIMIT_MS = 2500;
+const MUTE_MS = 60 * 60 * 1000;
+const REPORT_WINDOW_MS = 15 * 60 * 1000;
+const REPORT_THRESHOLD = 3;
+const HISTORY_LIMIT = 100;
+const TRADER_ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
+const TRADER_ATTEMPT_MAX = 12;
+
+const notifyTelegram = createTelegramNotifier({
+  token: TELEGRAM_BOT_TOKEN,
+  chatId: TELEGRAM_CHAT_ID
+});
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '32kb' }));
+
+const httpServer = http.createServer(app);
+const io = new Server(httpServer, {
+  cors: { origin: '*', methods: ['GET', 'POST'] },
+  pingTimeout: 20000,
+  pingInterval: 10000
+});
+
+/** @type {Map<string, {socketId:string, username:string, userId:string, placeId:string, jobId:string, hwid:string, joinedAt:number}>} */
+const users = new Map();
+/** @type {Map<string, number>} hwid -> mute until timestamp */
+const mutedHwids = new Map();
+/** @type {Map<string, number>} lowercased username -> mute until timestamp */
+const mutedUsernames = new Map();
+/** @type {Map<string, number>} hwid -> last message timestamp */
+const rateLimits = new Map();
+/** @type {Map<string, string>} hwid -> normalized last message */
+const lastMessages = new Map();
+/** @type {Array<{targetUsername:string,targetHwid:string,reporterUsername:string,reporterId:string,reason:string,lastMessage:string,at:number}>} */
+const reports = [];
+/** @type {Map<string, Array<object>>} room -> recent messages */
+const history = new Map();
+/** @type {Map<string, {count:number, resetAt:number}>} hwid -> activation attempts */
+const traderAttempts = new Map();
+
+let messageCounter = 0;
+let sessionReports = 0;
+
+const COLORS = ['#38bdf8', '#fbbf24', '#f472b6', '#4ade80', '#a78bfa', '#fb923c', '#22d3ee', '#e879f9'];
+
+function colorFor(name) {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return COLORS[hash % COLORS.length];
+}
+
+function keyFor(user) {
+  return user.hwid || `socket:${user.socketId}`;
+}
+
+function serverRoom(placeId, jobId) {
+  return `server_${placeId}_${jobId}`;
+}
+
+function gameRoom(placeId) {
+  return `game_${placeId}`;
+}
+
+function publicUser(user) {
+  return {
+    username: user.username,
+    userId: user.userId,
+    placeId: user.placeId,
+    jobId: user.jobId
+  };
+}
+
+function muteUntilFor(user) {
+  const byHwid = user.hwid ? (mutedHwids.get(user.hwid) || 0) : 0;
+  const byName = user.username ? (mutedUsernames.get(user.username.toLowerCase()) || 0) : 0;
+  return Math.max(byHwid, byName);
+}
+
+function rememberMessage(room, message) {
+  if (!history.has(room)) history.set(room, []);
+  const list = history.get(room);
+  list.push(message);
+  if (list.length > HISTORY_LIMIT) list.splice(0, list.length - HISTORY_LIMIT);
+}
+
+function historyFor(room) {
+  return history.get(room) || [];
+}
+
+function pruneReports(now) {
+  while (reports.length && reports[0].at < now - REPORT_WINDOW_MS) reports.shift();
+}
+
+function traderAttemptAllowed(hwid, now) {
+  const key = String(hwid || 'unknown');
+  const entry = traderAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    traderAttempts.set(key, { count: 1, resetAt: now + TRADER_ATTEMPT_WINDOW_MS });
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= TRADER_ATTEMPT_MAX;
+}
+
+// Overlay users online across the whole app (all places, jobs and rooms).
+// io.engine.clientsCount is the transport-level total, but Engine.IO decrements
+// it only after the namespace `disconnect` handler has already run, so a leave
+// would broadcast a stale figure. The main namespace registry is exact at that
+// moment (the socket is removed before `disconnect` fires); fall back to the
+// engine count when the namespace map is unavailable.
+function totalOnlineCount() {
+  try {
+    const namespaceCount = io.sockets && io.sockets.sockets ? io.sockets.sockets.size : 0;
+    if (namespaceCount > 0) return namespaceCount;
+    return Number(io.engine && io.engine.clientsCount) || 0;
+  } catch (err) {
+    console.error('[online]', err.message);
+    return users.size;
+  }
+}
+
+async function broadcastOnline(placeId, jobId) {
+  try {
+    const totalOnline = totalOnlineCount();
+    const sRoom = serverRoom(placeId, jobId);
+    const serverSockets = await io.in(sRoom).fetchSockets();
+    io.to(sRoom).emit('online_count', {
+      count: serverSockets.length,
+      totalOnline,
+      placeId,
+      jobId
+    });
+
+    const gRoom = gameRoom(placeId);
+    const gameSockets = await io.in(gRoom).fetchSockets();
+    io.to(gRoom).emit('game_online_count', {
+      count: gameSockets.length,
+      totalOnline,
+      placeId
+    });
+  } catch (err) {
+    console.error('[online]', err.message);
+  }
+}
+
+app.get('/', (_req, res) => {
+  res.json({
+    name: 'Roblox RU Chat Overlay Server',
+    status: 'ok',
+    users: users.size,
+    reports: reports.length,
+    uptime: Math.round(process.uptime())
+  });
+});
+
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, users: users.size, reports: reports.length, uptime: Math.round(process.uptime()) });
+});
+
+// Adopt Me value database for the WFL calculator (built-in + amvgg refresh).
+app.get('/api/values', (_req, res) => {
+  try {
+    const payload = valuesService.getValues();
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.json(payload);
+  } catch (err) {
+    console.error('[values] GET /api/values failed:', err.message);
+    res.status(500).json({ error: 'values_unavailable' });
+  }
+});
+
+// Icon fingerprints for the VIP trade scanner (server/iconIndexService.js).
+app.get('/api/icon-hashes', (_req, res) => {
+  try {
+    const payload = iconIndexService.getIndex();
+    res.set('Cache-Control', 'public, max-age=21600');
+    res.json(payload);
+  } catch (err) {
+    console.error('[icons] GET /api/icon-hashes failed:', err.message);
+    res.status(500).json({ error: 'icon_index_unavailable' });
+  }
+});
+
+// ===== Portable client auto-update ==========================================
+// Metadata for the client updater: newest .exe in server/updates (or latest.json).
+app.get('/api/version', (_req, res) => {
+  try {
+    const latest = updateService.getLatest();
+    res.set('Cache-Control', 'no-store');
+    res.json(latest);
+  } catch (err) {
+    console.error('[updates] GET /api/version failed:', err.message);
+    res.status(500).json({ error: 'update_unavailable' });
+  }
+});
+
+// Update binaries. express.static already sends Content-Length and supports
+// Range requests; the MIME type is forced so the client can show progress.
+app.use(
+  '/updates',
+  express.static(updateService.updatesDir, {
+    fallthrough: false,
+    setHeaders(res, filePath) {
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  })
+);
+
+// ===== Ник-рамки и рефералы (0.8.0) =========================================
+app.get('/api/frames', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.json({ ok: true, ...frameStyles.catalog(), default: frameStyles.DEFAULT_FRAME_STYLE });
+});
+
+function referralApplyRewards(rewards) {
+  const applied = [];
+  for (const reward of rewards || []) {
+    const result = traderService.extendHwid(reward.hwid, reward.ms, reward.reason);
+    if (result.ok) applied.push({ hwid: reward.hwid, ms: reward.ms, reason: reward.reason, expiresAt: result.expiresAt });
+    else console.error(`[referral] награда ${reward.reason} не выдана: ${result.reason}`);
+  }
+  return applied;
+}
+
+app.get('/api/referral/status', (req, res) => {
+  try {
+    const status = referralService.getStatus(req.query && req.query.hwid);
+    res.set('Cache-Control', 'no-store');
+    res.status(status.ok === false && status.code === 'NO_HWID' ? 400 : 200).json(status);
+  } catch (err) {
+    console.error('[referral] GET /api/referral/status failed:', err.message);
+    res.status(500).json({ ok: false, error: 'referral_unavailable' });
+  }
+});
+
+app.post('/api/referral/apply', (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = referralService.applyCode({ hwid: body.hwid, code: body.code });
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    console.log(`[referral] код применён: ${result.inviterHwid.slice(0, 8)}…`);
+    res.json({ ok: true, code: result.code, status: referralService.getStatus(body.hwid) });
+  } catch (err) {
+    console.error('[referral] POST /api/referral/apply failed:', err.message);
+    res.status(500).json({ ok: false, error: 'referral_unavailable' });
+  }
+});
+
+// ===== Local web admin (/admin) ==============================================
+const ADMIN_DIR = path.join(__dirname, 'admin');
+
+app.get('/admin', (_req, res) => {
+  res.sendFile(path.join(ADMIN_DIR, 'index.html'));
+});
+app.use('/admin', express.static(ADMIN_DIR, { index: 'index.html' }));
+
+function requireAdmin(req, res, next) {
+  const header = req.get('authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : (req.get('x-admin-token') || '');
+  if (!adminAuth.verify(token)) {
+    res.status(401).json({ ok: false, error: 'unauthorized', reason: 'Требуется вход в админ-панель.' });
+    return;
+  }
+  req.adminToken = token;
+  next();
+}
+
+app.post('/api/admin/login', (req, res) => {
+  const password = req.body && req.body.password;
+  const result = adminAuth.login(req.ip, password);
+  if (!result.ok) {
+    res.status(result.code === 'RATE_LIMIT' ? 429 : 401).json(result);
+    return;
+  }
+  res.json(result);
+});
+
+app.post('/api/admin/logout', requireAdmin, (req, res) => {
+  adminAuth.logout(req.adminToken);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/stats', requireAdmin, (_req, res) => {
+  const traders = traderService.stats();
+  res.json({
+    ok: true,
+    online: users.size,
+    activeTraders: traders.activeTraders,
+    totalKeys: traders.total,
+    sessionReports,
+    reportsLast15Min: reports.length,
+    traders,
+    referrals: referralService.stats(),
+    uptime: Math.round(process.uptime())
+  });
+});
+
+app.get('/api/admin/referrals', requireAdmin, (req, res) => {
+  try {
+    const limit = req.query && req.query.limit;
+    res.json({ ok: true, stats: referralService.stats(), rows: referralService.listReferrals(limit) });
+  } catch (err) {
+    console.error('[admin] GET /api/admin/referrals failed:', err.message);
+    res.status(500).json({ ok: false, error: 'referral_unavailable' });
+  }
+});
+
+app.get('/api/admin/keys', requireAdmin, (_req, res) => {
+  res.json({ ok: true, keys: traderService.listKeys(), stats: traderService.stats() });
+});
+
+app.post('/api/admin/keys', requireAdmin, (req, res) => {
+  const result = traderService.generateKeys({
+    days: req.body && req.body.days,
+    count: req.body && req.body.count
+  });
+  if (!result.ok) {
+    res.status(400).json(result);
+    return;
+  }
+  console.log(`[admin] сгенерировано ключей: ${result.keys.length} на ${result.keys[0].days} дн.`);
+  res.json({ ok: true, keys: result.keys, stats: traderService.stats() });
+});
+
+app.post('/api/admin/keys/:key/revoke', requireAdmin, (req, res) => {
+  const result = traderService.revoke(req.params.key);
+  if (!result.ok) {
+    res.status(404).json(result);
+    return;
+  }
+  console.log(`[admin] ключ отозван: ${result.record.key}`);
+  res.json(result);
+});
+
+// «Обновления клиента»: текущая версия на сервере + список exe в server/updates.
+app.get('/api/admin/updates', requireAdmin, (_req, res) => {
+  try {
+    res.json({ ok: true, ...updateService.getInfo() });
+  } catch (err) {
+    console.error('[admin] GET /api/admin/updates failed:', err.message);
+    res.status(500).json({ ok: false, error: 'update_unavailable', reason: 'Не удалось прочитать папку updates.' });
+  }
+});
+
+app.post('/api/admin/updates/refresh', requireAdmin, (_req, res) => {
+  try {
+    const info = updateService.getInfo();
+    console.log(`[admin] список обновлений перечитан: ${info.files.length} файл(ов), версия ${info.version || '—'}`);
+    res.json({ ok: true, ...info });
+  } catch (err) {
+    console.error('[admin] POST /api/admin/updates/refresh failed:', err.message);
+    res.status(500).json({ ok: false, error: 'update_unavailable', reason: 'Не удалось перечитать папку updates.' });
+  }
+});
+
+io.on('connection', (socket) => {
+  const auth = socket.handshake.auth || {};
+  const username = String(auth.username || '').trim().slice(0, 24);
+  const jobId = String(auth.jobId || '').trim().slice(0, 64);
+
+  if (!username || !jobId) {
+    socket.emit('connection_rejected', { reason: 'Не передан username или jobId — подключение отклонено.' });
+    socket.disconnect(true);
+    return;
+  }
+
+  const user = {
+    socketId: socket.id,
+    username,
+    userId: String(auth.userId || '').slice(0, 32),
+    placeId: String(auth.placeId || '0').slice(0, 32),
+    jobId,
+    hwid: String(auth.hwid || `sock_${socket.id}`).slice(0, 128),
+    joinedAt: Date.now(),
+    // Рамка ника: VIP-стиль без статуса сбрасывается на default ещё до join.
+    frameStyle: frameStyles.resolveFrameStyle(auth.frameStyle, traderService.isTraderHwid(auth.hwid)).style
+  };
+
+  users.set(socket.id, user);
+  socket.join(serverRoom(user.placeId, user.jobId));
+  socket.join(gameRoom(user.placeId));
+
+  socket.emit('joined', {
+    user: publicUser(user),
+    mutedUntil: muteUntilFor(user),
+    rateLimitMs: RATE_LIMIT_MS,
+    trader: traderService.getStatusForHwid(user.hwid),
+    frameStyle: user.frameStyle,
+    referral: referralService.getStatus(user.hwid),
+    totalOnline: totalOnlineCount()
+  });
+
+  // 0.8.7: «Go» больше не отдаётся бесплатным клиентам. jobId живёт только в
+  // сообщениях, отправленных VIP-аккаунтом (HWID с активным ключом в базе);
+  // у Free сервер вычищает UUID из общего трейд-чата, чтобы прямой переход
+  // не обходил VIP_REQUIRED.
+  socket.on('vip_join', (payload = {}, ack) => {
+    const current = users.get(socket.id);
+    const respond = (result) => {
+      if (typeof ack === 'function') ack(result);
+      return result;
+    };
+    if (!current) return respond({ ok: false, code: 'NO_USER', reason: 'Соединение не авторизовано.' });
+
+    const verdict = vipAccess.checkJoinAccess({
+      hwid: current.hwid,
+      isTrader: traderService.isTraderHwid(current.hwid)
+    });
+    if (!verdict.ok) {
+      console.log(`[vip] Go отклонён: ${current.username} (${verdict.code})`);
+      return respond(verdict);
+    }
+
+    const jobId = joinLink.normalizeJobId(payload && payload.jobId);
+    if (!jobId) {
+      return respond({ ok: false, code: 'BAD_JOB_ID', reason: 'Некорректный jobId сервера Roblox.' });
+    }
+    const placeId = joinLink.normalizePlaceId(
+      payload && payload.placeId,
+      joinLink.normalizePlaceId(current.placeId, joinLink.DEFAULT_PLACE_ID)
+    );
+    return respond({ ok: true, placeId, jobId, url: joinLink.buildJoinUrl(placeId, jobId) });
+  });
+
+  const combinedHistory = [
+    ...historyFor(serverRoom(user.placeId, user.jobId)),
+    ...historyFor(gameRoom(user.placeId))
+  ].sort((a, b) => a.ts - b.ts);
+
+  if (combinedHistory.length) {
+    socket.emit('chat_history', { messages: combinedHistory });
+  }
+
+  const mutedUntil = muteUntilFor(user);
+  if (mutedUntil > Date.now()) {
+    socket.emit('system_warn', {
+      code: 'MUTED',
+      reason: `Вы в муте до ${new Date(mutedUntil).toLocaleTimeString('ru-RU')}. Отправка сообщений недоступна.`,
+      mutedUntil
+    });
+  }
+
+  broadcastOnline(user.placeId, user.jobId);
+  console.log(`[join] ${username} @ place ${user.placeId} / job ${user.jobId} (users: ${users.size})`);
+
+  socket.on('activate_trader', (payload = {}, ack) => {
+    const current = users.get(socket.id);
+    const respond = (result) => {
+      if (typeof ack === 'function') ack(result);
+      return result;
+    };
+
+    if (!current) return respond({ ok: false, code: 'NO_USER', reason: 'Соединение не авторизовано.' });
+
+    const now = Date.now();
+    if (!traderAttemptAllowed(current.hwid, now)) {
+      return respond({ ok: false, code: 'RATE_LIMIT', reason: 'Слишком много попыток активации. Подождите 10 минут.' });
+    }
+
+    const result = traderService.activate({
+      key: payload && payload.key,
+      hwid: current.hwid,
+      username: current.username
+    });
+
+    if (!result.ok) {
+      console.log(`[trader] ${current.username}: отказ (${result.code})`);
+      return respond({ ok: false, code: result.code, reason: result.reason });
+    }
+
+    const status = traderService.getStatusForHwid(current.hwid);
+    socket.emit('trader_status', status);
+    console.log(`[trader] ${current.username}: ${result.code} ${result.record.key} до ${result.record.expiresAt}`);
+    return respond({
+      ok: true,
+      code: result.code,
+      status,
+      key: result.record.key,
+      expiresAt: result.record.expiresAt
+    });
+  });
+
+  socket.on('get_trader_status', (_payload, ack) => {
+    const current = users.get(socket.id);
+    if (!current) {
+      if (typeof ack === 'function') ack({ ok: false, code: 'NO_USER' });
+      return;
+    }
+    const status = traderService.getStatusForHwid(current.hwid);
+    socket.emit('trader_status', status);
+    if (typeof ack === 'function') ack({ ok: true, status });
+  });
+
+  // Смена стиля ника. VIP-стиль без статуса → default + флаг downgraded.
+  socket.on('set_frame_style', (payload = {}, ack) => {
+    const current = users.get(socket.id);
+    if (!current) {
+      if (typeof ack === 'function') ack({ ok: false, code: 'NO_USER' });
+      return;
+    }
+    const resolved = frameStyles.resolveFrameStyle(
+      payload && payload.frameStyle,
+      traderService.isTraderHwid(current.hwid)
+    );
+    current.frameStyle = resolved.style;
+    const result = {
+      ok: true,
+      frameStyle: resolved.style,
+      downgraded: resolved.downgraded,
+      vip: resolved.vip,
+      bubble: resolved.bubble
+    };
+    socket.emit('frame_style', result);
+    if (typeof ack === 'function') ack(result);
+  });
+
+  // Реферальный прогресс по запросу (первый GET мог быть до соединения).
+  socket.on('referral_status', (_payload, ack) => {
+    const current = users.get(socket.id);
+    if (!current) {
+      if (typeof ack === 'function') ack({ ok: false, code: 'NO_USER' });
+      return;
+    }
+    const status = referralService.getStatus(current.hwid);
+    if (typeof ack === 'function') ack(status);
+  });
+
+  // Учёт игрового времени для квалификации реферала. Клиент присылает ДЕЛЬТУ
+  // секунд, сыгранных с прошлого отчёта; сервер ограничивает каждую дельту
+  // MAX_PLAUSIBLE_SECONDS, поэтому накрутить 15 минут одним запросом нельзя.
+  socket.on('referral_playtime', (payload = {}, ack) => {
+    const current = users.get(socket.id);
+    if (!current) {
+      if (typeof ack === 'function') ack({ ok: false, code: 'NO_USER' });
+      return;
+    }
+    const result = referralService.addPlayTime({
+      hwid: current.hwid,
+      seconds: payload && payload.seconds
+    });
+    if (!result.ok) {
+      if (typeof ack === 'function') ack(result);
+      return;
+    }
+    const applied = referralApplyRewards(result.rewards);
+    if (applied.length) {
+      const status = traderService.getStatusForHwid(current.hwid);
+      socket.emit('trader_status', status);
+      // Пригласивший может быть онлайн в другом сокете — ему прилетит новый статус.
+      for (const [sid, other] of users) {
+        if (other.hwid !== current.hwid) continue;
+        if (sid !== socket.id) io.to(sid).emit('trader_status', status);
+      }
+      const qualified = applied.some((reward) => reward.reason === 'friend_bonus');
+      const referrerReward = applied.some((reward) => reward.reason === 'referrer_reward');
+      console.log(
+        `[referral] квалифицирован ${current.username}: friend_bonus=${qualified} referrer_reward=${referrerReward}`
+      );
+    }
+    const response = {
+      ok: true,
+      playSeconds: result.playSeconds,
+      requiredSeconds: result.requiredSeconds,
+      qualified: result.qualified === true,
+      rewards: applied.map((reward) => ({ reason: reward.reason, ms: reward.ms, expiresAt: reward.expiresAt }))
+    };
+    if (typeof ack === 'function') ack(response);
+    socket.emit('referral_progress', response);
+  });
+
+  socket.on('chat_message', (payload, ack) => {
+    const current = users.get(socket.id);
+    if (!current) {
+      if (typeof ack === 'function') ack({ ok: false, code: 'NO_USER', reason: 'Соединение не авторизовано.' });
+      return;
+    }
+
+    const rawText = typeof payload === 'string' ? payload : payload && payload.text;
+    const channel = payload && payload.channel === 'trade' ? 'trade' : 'server';
+    const text = String(rawText ?? '').replace(/\s+/g, ' ').trim();
+
+    const reject = (code, reason, extra = {}) => {
+      socket.emit('system_warn', { code, reason, ...extra });
+      if (typeof ack === 'function') ack({ ok: false, code, reason });
+    };
+
+    if (!text) return reject('EMPTY', 'Сообщение пустое.');
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      return reject('TOO_LONG', `Сообщение длиннее ${MAX_MESSAGE_LENGTH} символов.`);
+    }
+
+    const now = Date.now();
+    const mutedUntil = muteUntilFor(current);
+    if (mutedUntil > now) {
+      const minutes = Math.max(1, Math.ceil((mutedUntil - now) / 60000));
+      return reject('MUTED', `Вы в муте ещё ${minutes} мин. Отправка сообщений недоступна.`, { mutedUntil });
+    }
+
+    const rateKey = keyFor(current);
+    const lastAt = rateLimits.get(rateKey) || 0;
+    if (now - lastAt < RATE_LIMIT_MS) {
+      const waitMs = RATE_LIMIT_MS - (now - lastAt);
+      return reject('RATE_LIMIT', `Антиспам: не чаще одного сообщения раз в ${RATE_LIMIT_MS / 1000} сек.`, { waitMs });
+    }
+    rateLimits.set(rateKey, now);
+
+    const normalized = normalizeText(text);
+    if (lastMessages.get(rateKey) === normalized) {
+      return reject('DUPLICATE', 'Нельзя отправлять одинаковые сообщения подряд.');
+    }
+
+    const verdict = checkMessage(text);
+    if (!verdict.ok) {
+      return reject(verdict.code, verdict.reason);
+    }
+
+    lastMessages.set(rateKey, normalized);
+
+    const targetRoom = channel === 'trade'
+      ? gameRoom(current.placeId)
+      : serverRoom(current.placeId, current.jobId);
+
+    messageCounter += 1;
+    // 0.8.7: единственный источник VIP-прав — активный ключ по HWID в базе.
+    // Клиентский `isVip`/`frameVip` из payload не читается вообще.
+    const isTrader = traderService.isTraderHwid(current.hwid);
+    const isVip = vipAccess.resolveVip({ hwid: current.hwid, isTrader }).isVip;
+    // Стиль приходит с каждым сообщением (клиент дублирует его, чтобы сбой
+    // localStorage/переключение вкладки не «снимал» оформление). Права
+    // проверяются здесь же: VIP-стиль без статуса молча сбрасывается на
+    // default, поэтому подделать платный фон через payload невозможно.
+    const incomingStyle = payload && payload.frameStyle != null ? payload.frameStyle : current.frameStyle;
+    const frameResolved = frameStyles.resolveFrameStyle(incomingStyle, isTrader);
+    current.frameStyle = frameResolved.style;
+    if (frameResolved.downgraded && payload && payload.frameStyle != null) {
+      socket.emit('frame_style', { frameStyle: frameStyles.DEFAULT_FRAME_STYLE, downgraded: true });
+    }
+
+    // 0.8.5: «Go» на сервер отправителя. placeId — только цифры (по умолчанию
+    // Adopt Me!), jobId — UUID текущего сервера Roblox или пустая строка.
+    // В payload с клиента эти поля не принимаем: комнату и job знает сервер.
+    const joinPlaceId = joinLink.normalizePlaceId(current.placeId, current.placeId || joinLink.DEFAULT_PLACE_ID);
+    // Free не публикует jobId: без активного VIP в базе байтов UUID в рассылке нет.
+    const joinJobId = isVip ? joinLink.normalizeJobId(current.jobId) : '';
+
+    const message = {
+      id: `${Date.now()}-${messageCounter}`,
+      type: 'user',
+      author: current.username,
+      userId: current.userId,
+      color: colorFor(current.username),
+      isTrader,
+      frameStyle: current.frameStyle,
+      // Явные флаги, чтобы клиент не угадывал: фон пузыря существует только
+      // у VIP-стилей и только при живом статусе.
+      frameVip: frameResolved.vip === true && isVip === true,
+      frameBubble: frameResolved.bubble === true && isVip === true,
+      text: verdict.text,
+      channel,
+      placeId: current.placeId,
+      // 0.8.7: сырой jobId отправителя в общий чат не уходит — только VIP,
+      // и только в очищенном виде внутри `join`.
+      jobId: isVip ? joinJobId : '',
+      // Адрес кнопки «Go» (0.8.5): очищенные placeId/joinJobId — источник
+      // истины для клиента, а не сырой текущий jobId.
+      join: { placeId: joinPlaceId, jobId: joinJobId },
+      ts: Date.now()
+    };
+
+    rememberMessage(targetRoom, message);
+    io.to(targetRoom).emit('chat_message', message);
+    if (typeof ack === 'function') ack({ ok: true, id: message.id });
+  });
+
+  socket.on('switch_room', (payload = {}) => {
+    const current = users.get(socket.id);
+    if (!current) return;
+
+    const nextPlaceId = String(payload.placeId ?? current.placeId).trim().slice(0, 32) || '0';
+    const nextJobId = String(payload.jobId || '').trim().slice(0, 64);
+    if (!nextJobId) {
+      socket.emit('system_warn', { code: 'BAD_ROOM', reason: 'Не передан jobId для смены комнаты.' });
+      return;
+    }
+
+    if (nextPlaceId === current.placeId && nextJobId === current.jobId) return;
+
+    const oldPlaceId = current.placeId;
+    const oldJobId = current.jobId;
+
+    socket.leave(serverRoom(oldPlaceId, oldJobId));
+    socket.leave(gameRoom(oldPlaceId));
+
+    current.placeId = nextPlaceId;
+    current.jobId = nextJobId;
+    if (payload.username) {
+      const nextName = String(payload.username).trim().slice(0, 24);
+      if (nextName) current.username = nextName;
+    }
+
+    socket.join(serverRoom(current.placeId, current.jobId));
+    socket.join(gameRoom(current.placeId));
+
+    socket.emit('room_changed', {
+      placeId: current.placeId,
+      jobId: current.jobId,
+      username: current.username,
+      // Стиль переживает смену комнаты: клиенту не нужно перезапрашивать его
+      // и он не «слетает» при переходе между вкладками/серверами.
+      frameStyle: frameStyles.resolveFrameStyle(
+        current.frameStyle,
+        traderService.isTraderHwid(current.hwid)
+      ).style
+    });
+
+    broadcastOnline(oldPlaceId, oldJobId);
+    broadcastOnline(current.placeId, current.jobId);
+    console.log(`[switch] ${current.username}: ${oldPlaceId}/${oldJobId} -> ${current.placeId}/${current.jobId}`);
+  });
+
+  socket.on('report_user', (payload = {}, ack) => {
+    const reporter = users.get(socket.id);
+    if (!reporter) {
+      if (typeof ack === 'function') ack({ ok: false, code: 'NO_USER' });
+      return;
+    }
+
+    const targetUsername = String(payload.targetUsername || '').trim().slice(0, 24);
+    if (!targetUsername) {
+      socket.emit('system_warn', { code: 'BAD_REPORT', reason: 'Не указан пользователь для жалобы.' });
+      if (typeof ack === 'function') ack({ ok: false, code: 'BAD_REPORT' });
+      return;
+    }
+
+    if (targetUsername.toLowerCase() === reporter.username.toLowerCase()) {
+      socket.emit('system_warn', { code: 'SELF_REPORT', reason: 'Нельзя жаловаться на самого себя.' });
+      if (typeof ack === 'function') ack({ ok: false, code: 'SELF_REPORT' });
+      return;
+    }
+
+    const now = Date.now();
+    pruneReports(now);
+
+    const targetUser = [...users.values()].find(
+      (u) => u.username.toLowerCase() === targetUsername.toLowerCase()
+    );
+    const targetHwid = String(payload.targetHwid || (targetUser && targetUser.hwid) || '').slice(0, 128);
+    const reason = String(payload.reason || 'Не указана').slice(0, 120);
+    const lastMessage = String(payload.lastMessage || '').slice(0, MAX_MESSAGE_LENGTH);
+
+    reports.push({
+      targetUsername,
+      targetHwid,
+      reporterUsername: reporter.username,
+      reporterId: keyFor(reporter),
+      reason,
+      lastMessage,
+      at: now
+    });
+    sessionReports += 1;
+    pruneReports(now);
+
+    const targetNameLower = targetUsername.toLowerCase();
+    const matching = reports.filter((r) => {
+      if (r.at < now - REPORT_WINDOW_MS) return false;
+      const sameHwid = Boolean(targetHwid) && r.targetHwid === targetHwid;
+      const sameName = r.targetUsername.toLowerCase() === targetNameLower;
+      return sameHwid || sameName;
+    });
+    const uniqueReporters = new Set(matching.map((r) => r.reporterId));
+
+    notifyTelegram(
+      `🚩 Жалоба на ${targetUsername}\n` +
+      `От: ${reporter.username}\n` +
+      `Причина: ${reason}\n` +
+      `Сообщение: ${lastMessage || '—'}\n` +
+      `Жалоб за 15 мин: ${uniqueReporters.size}/${REPORT_THRESHOLD}`
+    );
+
+    let autoBan = false;
+
+    if (uniqueReporters.size >= REPORT_THRESHOLD) {
+      const alreadyMuted = muteUntilFor({ hwid: targetHwid, username: targetUsername }) > now;
+      if (!alreadyMuted) {
+        const until = now + MUTE_MS;
+        if (targetHwid) mutedHwids.set(targetHwid, until);
+        mutedUsernames.set(targetNameLower, until);
+        autoBan = true;
+
+        for (const [sid, u] of users) {
+          const isTarget = (targetHwid && u.hwid === targetHwid) || u.username.toLowerCase() === targetNameLower;
+          if (isTarget) {
+            io.to(sid).emit('you_muted', {
+              until,
+              reason: `Автомут: ${REPORT_THRESHOLD} жалобы от разных пользователей за 15 минут.`
+            });
+          }
+        }
+
+        notifyTelegram(
+          `⛔ Автобан: ${targetUsername} получил мут на 60 минут ` +
+          `(${REPORT_THRESHOLD} жалобы за 15 минут).`
+        );
+        console.log(`[autoban] ${targetUsername} muted until ${new Date(until).toISOString()}`);
+      }
+    }
+
+    if (typeof ack === 'function') {
+      ack({ ok: true, count: uniqueReporters.size, autoBan });
+    }
+  });
+
+  socket.on('disconnect', (reason) => {
+    const current = users.get(socket.id);
+    if (!current) return;
+    users.delete(socket.id);
+    broadcastOnline(current.placeId, current.jobId);
+    console.log(`[leave] ${current.username} (${reason}) (users: ${users.size})`);
+  });
+});
+
+function printBanner() {
+  const admin = adminAuth.getPassword();
+  const adminUrl = `http://localhost:${PORT}/admin`;
+  const line = '='.repeat(64);
+  const thin = '-'.repeat(64);
+  const version = require('./package.json').version;
+
+  console.log(line);
+  console.log(`  Voxly • RobloxChat server ${version}`);
+  console.log(line);
+  console.log(`  Веб-админка  : ${adminUrl}`);
+  console.log(`  Админ-пароль : ${admin.password}`);
+  console.log(`  Источник     : ${admin.source}`);
+  console.log(`  Ключи TRADER : ${traderService.KEYS_FILE}`);
+  console.log(thin);
+  console.log('  Команды в этой консоли:');
+  console.log('    help            — эта подсказка');
+  console.log('    gen 30 5        — сгенерировать 5 ключей на 30 дней');
+  console.log('    list            — список ключей');
+  console.log('    revoke <KEY>    — отозвать ключ (бан)');
+  console.log('    stats           — статистика ключей и онлайн');
+  console.log(line);
+}
+
+const STATUS_LABELS = {
+  new: 'Новый',
+  active: 'Активен',
+  expired: 'Истёк',
+  revoked: 'Отозван'
+};
+
+function consoleList() {
+  const list = traderService.listKeys();
+  if (!list.length) {
+    console.log('[console] Ключей пока нет. Используйте: gen 30 5');
+    return;
+  }
+  console.log(`[console] Всего ключей: ${list.length}`);
+  for (const record of list) {
+    const expiry = record.expiresAt ? new Date(record.expiresAt).toLocaleDateString('ru-RU') : '—';
+    const status = record.status === 'active'
+      ? `Активен до ${expiry} (${record.daysLeft} дн.)`
+      : STATUS_LABELS[record.status] || record.status;
+    const owner = record.boundUsername ? `${record.boundUsername} / ${String(record.boundHwid || '').slice(0, 8)}…` : '—';
+    console.log(`  ${record.key}  ${status}  ${owner}`);
+  }
+}
+
+function consoleStats() {
+  const s = traderService.stats();
+  console.log(
+    `[console] онлайн: ${users.size} | TRADER активных: ${s.activeTraders} | ключей: ${s.total} ` +
+    `(новых ${s.newKeys}, активных ${s.active}, истёкших ${s.expired}, отозванных ${s.revoked})` +
+    ` | жалоб за сессию: ${sessionReports}`
+  );
+}
+
+function runConsoleCommand(rawLine) {
+  const input = String(rawLine || '').trim();
+  if (!input) return;
+  const [command, ...args] = input.split(/\s+/);
+
+  switch (command.toLowerCase()) {
+    case 'help':
+      printBanner();
+      break;
+
+    case 'gen': {
+      const days = args[0] === undefined ? 30 : Number(args[0]);
+      const count = args[1] === undefined ? 1 : Number(args[1]);
+      const result = traderService.generateKeys({ days, count });
+      if (!result.ok) {
+        console.log(`[console] ${result.reason}`);
+        return;
+      }
+      console.log(`[console] Сгенерировано ${result.keys.length} ключ(ей) на ${days} дн.:`);
+      for (const record of result.keys) console.log(`  ${record.key}`);
+      break;
+    }
+
+    case 'list':
+      consoleList();
+      break;
+
+    case 'revoke': {
+      if (!args[0]) {
+        console.log('[console] Укажите ключ: revoke VOXLY-XXXX-XXXX-XXXX');
+        return;
+      }
+      const result = traderService.revoke(args[0]);
+      if (!result.ok) {
+        console.log(`[console] ${result.reason}`);
+        return;
+      }
+      console.log(`[console] Ключ ${result.record.key} отозван.`);
+      break;
+    }
+
+    case 'stats':
+      consoleStats();
+      break;
+
+    default:
+      console.log(`[console] Неизвестная команда «${command}». Введите help.`);
+  }
+}
+
+function startConsole() {
+  if (!process.stdin.isTTY) return;
+
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: true,
+    prompt: 'voxly> '
+  });
+
+  rl.prompt();
+  rl.on('line', (line) => {
+    try {
+      runConsoleCommand(line);
+    } catch (err) {
+      console.error('[console]', err.message);
+    }
+    rl.prompt();
+  });
+}
+
+function start() {
+  valuesService.start();
+  iconIndexService.start();
+  httpServer.listen(PORT, () => {
+    console.log(`[server] Roblox RU Chat Overlay listening on http://localhost:${PORT}`);
+    console.log(`[server] Telegram notifications: ${TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID ? 'enabled' : 'disabled (console only)'}`);
+    console.log(`[server] Values: ${JSON.stringify(valuesService.getStatus())}`);
+    printBanner();
+    startConsole();
+  });
+}
+
+if (require.main === module) {
+  start();
+}
+
+module.exports = { app, httpServer, io, start, runConsoleCommand, referralApplyRewards };

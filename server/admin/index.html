@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voxly • TRADER Admin</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <div class="login-view" id="loginView">
+    <form class="login-card" id="loginForm" autocomplete="off">
+      <div class="brand">
+        <span class="brand-mark">V</span>
+        <div class="brand-text">
+          <h1>Voxly Admin</h1>
+          <p>Подписки TRADER</p>
+        </div>
+      </div>
+      <label class="field-label" for="passwordInput">Админ-пароль</label>
+      <input type="password" id="passwordInput" placeholder="Пароль из консоли сервера" autocomplete="current-password" required>
+      <button type="submit" class="primary" id="btnLogin">Войти</button>
+      <p class="login-hint">
+        Пароль печатается в консоли сервера при запуске.
+        Источники: <code>ADMIN_PASSWORD</code> или <code>server/admin.config.json</code>.
+      </p>
+      <p class="login-error" id="loginError" hidden></p>
+    </form>
+  </div>
+
+  <div class="dashboard" id="dashboard" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">V</span>
+        <div class="brand-text">
+          <h1>Voxly Admin</h1>
+          <p>TRADER-подписки</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span class="pill" id="serverPill"><span class="dot"></span><span id="serverPillText">Сервер онлайн</span></span>
+        <button type="button" class="ghost" id="btnLogout">Выйти</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="stats">
+        <article class="stat-card">
+          <span class="stat-label">Онлайн сейчас</span>
+          <strong class="stat-value" id="statOnline">—</strong>
+          <span class="stat-sub">игроков в чате</span>
+        </article>
+        <article class="stat-card accent">
+          <span class="stat-label">Активных TRADER</span>
+          <strong class="stat-value" id="statTraders">—</strong>
+          <span class="stat-sub" id="statTradersSub">подписок</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Всего ключей</span>
+          <strong class="stat-value" id="statTotalKeys">—</strong>
+          <span class="stat-sub" id="statKeysSub">в базе</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Жалоб за сессию</span>
+          <strong class="stat-value" id="statReports">—</strong>
+          <span class="stat-sub" id="statReportsSub">за последние 15 мин: 0</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Рефералы</span>
+          <strong class="stat-value" id="statReferrals">—</strong>
+          <span class="stat-sub" id="statReferralsSub">приглашено / квалифицировано</span>
+        </article>
+      </section>
+
+      <section class="panel">
+        <div class="keys-head">
+          <h2>Рефералы «Пригласи друга»</h2>
+          <span class="dim" id="referralTotals"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Приглашённый</th>
+                <th>Пригласивший</th>
+                <th>Код</th>
+                <th>Играл</th>
+                <th>Статус</th>
+              </tr>
+            </thead>
+            <tbody id="referralsBody"></tbody>
+          </table>
+          <p class="empty" id="referralsEmpty" hidden>Рефералов пока нет.</p>
+        </div>
+      </section>
+
+      <section class="panel updates-panel">
+        <div class="keys-head">
+          <h2>Обновления клиента</h2>
+          <button type="button" class="ghost small" id="btnRefreshUpdates">Перезагрузить список</button>
+        </div>
+        <div class="update-meta">
+          <span>Версия на сервере: <strong id="updateVersion">—</strong></span>
+          <span class="update-file" id="updateFile">—</span>
+          <span class="dim" id="updateSource"></span>
+        </div>
+        <p class="panel-update-hint">
+          Чтобы выпустить обновление, положите новый <code>*.exe</code> с версией в имени
+          (например <code>Roblox-RU-Chat-Overlay-Portable-0.7.0-x64.exe</code>) в папку
+          <code id="updatesDir">server/updates/</code> и нажмите «Перезагрузить список».
+        </p>
+        <ul class="update-files" id="updateFiles"></ul>
+      </section>
+
+      <section class="panel">
+        <h2>Генератор ключей</h2>
+        <p class="panel-sub">Ключи выдаются покупателям на FunPay. Формат: <code>VOXLY-XXXX-XXXX-XXXX</code>.</p>
+        <div class="generator-row">
+          <label class="control">
+            <span>Срок действия</span>
+            <select id="daysSelect">
+              <option value="7">7 дней</option>
+              <option value="30" selected>30 дней</option>
+              <option value="90">90 дней</option>
+              <option value="3650">Навсегда / 3650 дней</option>
+            </select>
+          </label>
+          <label class="control">
+            <span>Количество</span>
+            <select id="countSelect">
+              <option value="1">1 шт.</option>
+              <option value="5">5 шт.</option>
+              <option value="10">10 шт.</option>
+            </select>
+          </label>
+          <button type="button" class="primary" id="btnGenerate">Сгенерировать ключи</button>
+        </div>
+
+        <div class="generated" id="generatedPanel" hidden>
+          <div class="generated-head">
+            <span id="generatedTitle">Новые ключи</span>
+            <button type="button" class="ghost small" id="btnCopyAll">Копировать все</button>
+          </div>
+          <ul class="generated-list" id="generatedList"></ul>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="keys-head">
+          <h2>Все ключи</h2>
+          <input type="search" id="searchInput" placeholder="Поиск по ключу или нику" autocomplete="off">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ключ</th>
+                <th>Статус</th>
+                <th>Ник</th>
+                <th>HWID</th>
+                <th>Срок</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="keysBody"></tbody>
+          </table>
+          <p class="empty" id="keysEmpty" hidden>Ключей пока нет — сгенерируйте первую партию.</p>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" hidden></div>
+  </div>
+
+  <script src="/admin/admin.js"></script>
+</body>
+</html>

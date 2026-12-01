@@ -1,0 +1,1496 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+
+const FALLBACK_USER = {
+  username: 'Guest_RU',
+  userId: '0',
+  placeId: '920587237',
+  jobId: 'local-test-server',
+  hwid: ''
+};
+
+const ADOPT_ME_PLACE_ID = '920587237';
+const IDLE_FADE_MS = 5000;
+const LOCAL_RULES_ID = 'local-rules';
+const CHAT_RULES_TEXT = '🛡 Правила Voxly: запрещены мат, оскорбления, обман (скам), любая реклама и ссылки на сторонние сайты/соцсети. Нарушители автоматически блокируются.';
+
+const PLACE_NAMES = {
+  920587237: 'Adopt Me!'
+};
+
+const state = {
+  currentTab: 'server',
+  messages: { server: [], trade: [] },
+  seen: new Set(),
+  hiddenUsers: new Set(),
+  user: { ...FALLBACK_USER },
+  connected: false,
+  connectionDown: false,
+  inGame: false,
+  gameKey: '',
+  collapsed: false,
+  online: 1,
+  totalOnline: 1,
+  version: appVersion(),
+  gameOnline: 0,
+  reportUser: '',
+  reportText: '',
+  reportHwid: '',
+  trader: { isTrader: false, expiresAt: null, daysLeft: 0, key: null },
+  frameStyle: 'default',
+  referral: null,
+  playSecondsSent: 0
+};
+
+// App version for the overlay header. The packaged user agent carries it
+// (`roblox-chat-overlay-client/<version>`), so the first paint is already
+// correct; init() then refines it from app:get-config.
+function appVersion() {
+  const match = /roblox-chat-overlay-client\/([\d.]+)/.exec(navigator.userAgent || '');
+  return match ? match[1] : '0.0.0';
+}
+
+function placeLabel(placeId) {
+  return PLACE_NAMES[String(placeId)] || (placeId ? `Place ${placeId}` : 'Roblox');
+}
+
+function shortJob(jobId) {
+  if (!jobId) return '—';
+  const clean = String(jobId).replace(/[^a-z0-9]/gi, '');
+  return clean.slice(0, 4).toUpperCase() || '—';
+}
+
+function buildAuth() {
+  return {
+    username: state.user.username || 'Guest_RU',
+    userId: String(state.user.userId || '0'),
+    placeId: String(state.user.placeId || '0'),
+    jobId: String(state.user.jobId || 'local-test-server'),
+    hwid: state.user.hwid,
+    frameStyle: state.frameStyle
+  };
+}
+
+let fadeTimer = null;
+let pointerInside = false;
+
+function wakeOverlay() {
+  const overlay = $('overlay');
+  overlay.classList.add('dense');
+  if (fadeTimer) clearTimeout(fadeTimer);
+  fadeTimer = setTimeout(() => {
+    fadeTimer = null;
+    if (!pointerInside) $('overlay').classList.remove('dense');
+  }, IDLE_FADE_MS);
+}
+
+function bindAutoFade() {
+  const overlay = $('overlay');
+  const input = $('msgInput');
+
+  overlay.addEventListener('mouseenter', () => {
+    pointerInside = true;
+    wakeOverlay();
+  });
+
+  overlay.addEventListener('mouseleave', () => {
+    pointerInside = false;
+    // Give the user 5 seconds after leaving before fading out.
+    wakeOverlay();
+  });
+
+  overlay.addEventListener('mousedown', wakeOverlay);
+  overlay.addEventListener('keydown', wakeOverlay);
+  input.addEventListener('input', wakeOverlay);
+}
+
+function updateHeader() {
+  const roomCount = Math.max(1, Number(state.online) || 0);
+  const totalOnline = Math.max(roomCount, Number(state.totalOnline) || 0);
+  $('serverText').textContent = state.connected
+    ? `Voxly v${state.version} • Сервер: ${roomCount} | Онлайн: ${totalOnline}`
+    : `Voxly v${state.version} • Подключение...`;
+  $('statusDot').classList.toggle('offline', !state.connected);
+}
+
+function renderMessages() {
+  if (state.currentTab === 'wfl') return;
+  const box = $('chatBox');
+  const list = state.messages[state.currentTab] || [];
+  const fragment = document.createDocumentFragment();
+
+  if (!list.length && !state.connectionDown) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = 'Сообщений пока нет';
+    fragment.appendChild(empty);
+  }
+
+  list.forEach((message) => {
+    if (message.type === 'user' && state.hiddenUsers.has(String(message.author).toLowerCase())) {
+      return;
+    }
+
+    const row = document.createElement('div');
+
+    if (message.type === 'system') {
+      row.className = 'system-msg';
+      row.textContent = message.text;
+    } else if (message.type === 'warn') {
+      row.className = 'warn-msg';
+      row.textContent = message.text;
+    } else {
+      row.className = 'msg';
+
+      // Стиль сообщения: сервер уже проверил права, клиент только рисует класс.
+      // Бесплатные стили меняют ТОЛЬКО цвет ника; фон/полоску пузыря рисует
+      // style.css и лишь для VIP-стилей (frameBubble === true от сервера).
+      const frame = normalizeFrameId(message.frameStyle);
+      if (frame !== 'default') row.classList.add(`frame-${frame}`);
+      const frameStyle = FRAME_STYLES.find((style) => style.id === frame);
+      const bubble = Boolean(frameStyle && frameStyle.bubble && message.frameBubble !== false && frame !== 'default');
+      if (bubble) row.classList.add('frame-bubble');
+
+      // «Охота за петом»: подсветка сообщений с отслеживаемым предметом.
+      if (window.VoxlyPetHuntUI) {
+        try {
+          if (window.VoxlyPetHuntUI.inspect(message)) {
+            row.classList.add('pet-hunt-hit');
+            const badge = document.createElement('span');
+            badge.className = 'pet-hunt-badge';
+            badge.textContent = '🎯 ОХОТА';
+            row.appendChild(badge);
+          }
+        } catch (err) {
+          console.error('[pet-hunt]', err);
+        }
+      }
+
+      if (message.isTrader) {
+        const traderTag = document.createElement('span');
+        traderTag.className = 'trader-tag';
+        traderTag.textContent = 'TRADER';
+        row.appendChild(traderTag);
+      }
+
+      const author = document.createElement('span');
+      author.className = 'msg-author';
+      if (frame !== 'default') {
+        // Цвет ника задаёт выбранный стиль (для VIP — золотой/лаймовый/... ).
+        // Инлайн-цвет здесь не ставим: он перебивал бы CSS стиля и был
+        // причиной «слетевшего» оформления во втором сообщении 0.8.1.
+        author.classList.add('author-styled');
+      } else if (message.isTrader) {
+        author.classList.add('trader-author');
+        author.style.color = '#fbbf24';
+      } else {
+        // 0.8.4: «Стандарт» = нейтральный цвет ника. Раньше здесь брался
+        // `message.color` — случайный цвет из серверной палитры COLORS, из-за
+        // чего у новых пользователей ник выглядел розовым. Розовый теперь
+        // только у явно выбранного стиля rose, поэтому палитру не используем.
+        author.style.color = DEFAULT_AUTHOR_COLOR;
+      }
+      author.textContent = `${message.author}:`;
+      // 0.8.5: ник кликабельный — один клик копирует точный ник Roblox.
+      author.classList.add('author-copyable');
+      author.title = 'Нажми, чтобы скопировать ник Roblox';
+      author.addEventListener('click', (event) => {
+        event.stopPropagation();
+        copyAuthorNick(message.author);
+      });
+      row.appendChild(author);
+
+      const text = document.createElement('span');
+      text.textContent = ` ${message.text}`;
+      row.appendChild(text);
+
+      // 0.8.5: «Go» на сервер отправителя — только VIP и только в общем
+      // трейд-чате, и только если сервер прислал валидный jobId.
+      if (state.currentTab === 'trade') {
+        const join = (message.join && typeof message.join === 'object') ? message.join : {};
+        const joinPlace = join.placeId || message.placeId || ADOPT_ME_PLACE_ID;
+        const joinJob = join.jobId || message.jobId || '';
+        const isOwn = String(message.author).toLowerCase() === String(state.user.username).toLowerCase();
+        const helper = window.VoxlyJoin;
+        const allowed = helper
+          ? helper.canRenderGo({ jobId: joinJob, isVip: state.trader.isTrader, isOwn })
+          : (Boolean(joinJob) && state.trader.isTrader && !isOwn);
+        if (allowed) {
+          const goButton = document.createElement('button');
+          goButton.type = 'button';
+          goButton.className = 'go-btn';
+          goButton.title = 'Телепортироваться на сервер этого игрока';
+          goButton.textContent = 'Go';
+          goButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            joinServerOf(joinPlace, joinJob);
+          });
+          row.appendChild(goButton);
+        }
+      }
+
+      if (String(message.author).toLowerCase() !== String(state.user.username).toLowerCase()) {
+        const reportButton = document.createElement('button');
+        reportButton.type = 'button';
+        reportButton.className = 'report-btn';
+        reportButton.title = 'Пожаловаться';
+        reportButton.textContent = '🚩';
+        reportButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openReport(message);
+        });
+        row.appendChild(reportButton);
+      }
+    }
+
+    fragment.appendChild(row);
+  });
+
+  if (state.connectionDown) {
+    const status = document.createElement('div');
+    status.id = 'connection-status-msg';
+    status.className = 'system-msg connection-status';
+    status.setAttribute('role', 'status');
+    status.textContent = '🔄 Восстанавливаем связь с сервером чата...';
+    fragment.appendChild(status);
+  }
+
+  box.textContent = '';
+  box.appendChild(fragment);
+  box.scrollTop = box.scrollHeight;
+}
+
+// ============================================================================
+// 0.8.5: копирование ника одним кликом + тост.
+// navigator.clipboard работает в Electron и без user-gesture fallback'а,
+// но при ошибке (нет разрешения) откатываемся на скрытую textarea.
+// ============================================================================
+
+let toastTimer = null;
+
+function showToast(text) {
+  let toast = $('overlayToast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'overlayToast';
+    toast.className = 'overlay-toast';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    const host = document.body;
+    host.appendChild(toast);
+  }
+  toast.textContent = text;
+  toast.classList.add('visible');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.remove('visible');
+    toastTimer = null;
+  }, 1800);
+}
+
+// 0.8.6: панели (например, «Охота за петом») показывают подсказки тем же тостом.
+window.__voxlyToast = showToast;
+
+function legacyCopy(text) {
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch (err) {
+    console.error('[copy]', err);
+    return false;
+  }
+}
+
+function copyAuthorNick(username) {
+  const nick = String(username == null ? '' : username).trim();
+  if (!nick) return;
+  const notify = () => showToast(`Ник ${nick} скопирован!`);
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(nick).then(notify, () => {
+        if (legacyCopy(nick)) notify();
+        else showToast('Не удалось скопировать ник');
+      });
+      return;
+    }
+  } catch (err) {
+    console.error('[copy]', err);
+  }
+  if (legacyCopy(nick)) notify();
+  else showToast('Не удалось скопировать ник');
+}
+
+// ============================================================================
+// 0.8.5: «Go» — переход на сервер Roblox через официальный протокол.
+// ============================================================================
+
+function joinServerOf(placeId, jobId) {
+  const helper = window.VoxlyJoin;
+  const cleanJob = helper ? helper.normalizeJobId(jobId) : String(jobId || '').trim();
+  if (!cleanJob) {
+    showToast('Сервер этого игрока неизвестен');
+    return Promise.resolve({ ok: false, code: 'BAD_JOB_ID' });
+  }
+  const cleanPlace = helper ? helper.normalizePlaceId(placeId) : String(placeId || '').trim();
+  if (helper && !helper.isValidPlaceId(cleanPlace)) {
+    showToast('Некорректный placeId');
+    return Promise.resolve({ ok: false, code: 'BAD_PLACE_ID' });
+  }
+  if (!window.chatAPI || typeof window.chatAPI.joinServer !== 'function') {
+    showToast('Переход на сервер недоступен');
+    return Promise.resolve({ ok: false, code: 'NO_API' });
+  }
+  return Promise.resolve(window.chatAPI.joinServer(cleanPlace, cleanJob))
+    .then((result) => {
+      if (result && result.ok) showToast('Открываем Roblox...');
+      else showToast('Не удалось открыть Roblox');
+      return result || { ok: false };
+    })
+    .catch((err) => {
+      console.error('[join-server]', err);
+      showToast('Не удалось открыть Roblox');
+      return { ok: false, error: err && err.message };
+    });
+}
+
+function showConnectionStatus() {
+  if (state.connectionDown) return;
+  state.connectionDown = true;
+  renderMessages();
+}
+
+function hideConnectionStatus() {
+  if (!state.connectionDown && !document.getElementById('connection-status-msg')) return;
+  state.connectionDown = false;
+  const status = document.getElementById('connection-status-msg');
+  if (status) status.remove();
+  renderMessages();
+}
+
+function addMessage(message) {
+  if (!message || !message.id || state.seen.has(message.id)) return;
+  state.seen.add(message.id);
+  const channel = message.channel === 'trade' ? 'trade' : 'server';
+  state.messages[channel].push(message);
+  if (state.messages[channel].length > 200) {
+    state.messages[channel].splice(0, state.messages[channel].length - 200);
+  }
+  wakeOverlay();
+  if (channel === state.currentTab) renderMessages();
+}
+
+function pushNotice(type, text, channel = null) {
+  const target = channel || (state.messages[state.currentTab] ? state.currentTab : 'server');
+  if (!state.messages[target]) return;
+  state.messages[target].push({
+    id: `notice-${Date.now()}-${Math.random()}`,
+    type,
+    text
+  });
+  wakeOverlay();
+  if (target === state.currentTab) renderMessages();
+}
+
+function ensureRulesNotice(channel = state.currentTab) {
+  const list = state.messages[channel];
+  if (!list || list.some((message) => message.id === LOCAL_RULES_ID)) return;
+  // Local-only: never sent to the server and never broadcast to other users.
+  list.push({ id: LOCAL_RULES_ID, type: 'system', text: CHAT_RULES_TEXT });
+  wakeOverlay();
+  if (channel === state.currentTab) renderMessages();
+}
+
+function switchTab(tab, element) {
+  const isWfl = tab === 'wfl';
+  if (!isWfl && !state.messages[tab]) return;
+  // A local-only rules notice is shown when an empty chat tab is opened.
+  if (!isWfl && !state.messages[tab].length) ensureRulesNotice(tab);
+  state.currentTab = tab;
+  document.querySelectorAll('.tab').forEach((node) => node.classList.remove('active'));
+  const target = element || document.querySelector(`.tab[data-tab="${tab}"]`);
+  if (target) target.classList.add('active');
+  $('overlay').classList.toggle('wfl-mode', isWfl);
+
+  // The WFL tab needs 425 px so both 9-slot columns fit without scrolling;
+  // chat tabs return the overlay to its 350 px height. The update banner is
+  // part of the payload: main grows the WFL window while it is visible.
+  syncWindowHeight();
+
+  if (isWfl) {
+    if (window.WFLUI) window.WFLUI.activate();
+  } else {
+    if (window.WFLUI) window.WFLUI.deactivate();
+    renderMessages();
+  }
+  if (window.VoxlyPetHuntUI) window.VoxlyPetHuntUI.refresh();
+  updateHeader();
+}
+
+function openReport(message) {
+  state.reportUser = message.author;
+  state.reportText = message.text;
+  state.reportHwid = message.hwid || '';
+  $('reportTargetUser').textContent = message.author;
+  $('reportTargetText').textContent = message.text;
+  $('reportModal').classList.add('open');
+}
+
+function closeReport() {
+  $('reportModal').classList.remove('open');
+}
+
+async function submitReport(reason) {
+  const target = state.reportUser;
+  const lastMessage = state.reportText;
+  const targetHwid = state.reportHwid;
+  closeReport();
+  if (!target) return;
+
+  const result = await window.chatAPI.reportUser({
+    targetUsername: target,
+    targetHwid,
+    reason,
+    lastMessage
+  });
+
+  if (result && result.ok) {
+    state.hiddenUsers.add(target.toLowerCase());
+    const suffix = result.autoBan ? ' Пользователь получил автобан.' : '';
+    pushNotice('system', `✅ Жалоба на ${target} отправлена (${result.count || 1}/3).${suffix}`);
+  } else if (result && result.code === 'OFFLINE') {
+    pushNotice('warn', '⚠ Нет соединения с сервером — жалоба не отправлена.');
+  } else if (result && !['SELF_REPORT', 'BAD_REPORT'].includes(result.code)) {
+    pushNotice('warn', `⚠ Не удалось отправить жалобу: ${result.reason || 'ошибка'}`);
+  }
+  renderMessages();
+}
+
+function formatTraderDate(iso) {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
+}
+
+function setTraderHint(text, isError) {
+  if (!text) {
+    $('traderHint').textContent = '';
+    $('traderHint').className = 'trader-hint';
+    return;
+  }
+  $('traderHint').textContent = text;
+  $('traderHint').className = `trader-hint ${isError ? 'error' : 'ok'}`;
+}
+
+function updateTraderButton() {
+  const button = $('btnTrader');
+  const active = state.trader.isTrader;
+  button.classList.toggle('active', active);
+  button.textContent = active ? 'VIP ✓' : 'VIP';
+  button.title = active
+    ? `TRADER активен до ${formatTraderDate(state.trader.expiresAt)}`
+    : 'Активировать статус TRADER';
+}
+
+function renderTraderModal() {
+  const active = state.trader.isTrader;
+  $('traderBenefits').hidden = active;
+  $('traderActivateBlock').hidden = active;
+  $('traderActiveBlock').hidden = !active;
+
+  if (!active) return;
+  $('traderExpires').textContent = formatTraderDate(state.trader.expiresAt);
+  const days = Number(state.trader.daysLeft) || 0;
+  $('traderDaysLeft').textContent = days > 0 ? `${days} дн.` : 'истекает сегодня';
+}
+
+const FRAME_STYLES = [
+  { id: 'default', label: 'Стандарт', vip: false, bubble: false },
+  { id: 'sky', label: 'Небесный', vip: false, bubble: false },
+  { id: 'emerald', label: 'Изумрудный', vip: false, bubble: false },
+  { id: 'rose', label: 'Розовый', vip: false, bubble: false },
+  { id: 'vip_gold', label: 'Королевское золото', vip: true, bubble: true },
+  { id: 'vip_neon', label: 'Неоновый лайм', vip: true, bubble: true },
+  { id: 'vip_mega', label: 'Мега-перелив', vip: true, bubble: true },
+  { id: 'vip_diamond', label: 'Алмазное сияние', vip: true, bubble: true }
+];
+
+// Стиль хранится локально: он должен переживать перезапуск клиента, переключение
+// вкладок и потерю соединения с сервером.
+const FRAME_STORAGE_KEY = 'voxly:frame-style';
+// 0.8.4: цвет ника для стиля «Стандарт» (default) — нейтральный светло-серый.
+// Должен совпадать с `.msg.frame-default .author-styled` в style.css.
+const DEFAULT_AUTHOR_COLOR = '#f1f5f9';
+
+function loadFrameStyle() {
+  try {
+    return normalizeFrameId(localStorage.getItem(FRAME_STORAGE_KEY));
+  } catch (_) {
+    return 'default';
+  }
+}
+
+function saveFrameStyle(id) {
+  try {
+    localStorage.setItem(FRAME_STORAGE_KEY, id);
+  } catch (err) {
+    console.error('[frame:save]', err);
+  }
+}
+
+function normalizeFrameId(value) {
+  const id = String(value == null ? '' : value).trim().toLowerCase();
+  return FRAME_STYLES.some((style) => style.id === id) ? id : 'default';
+}
+
+function frameLabel(id) {
+  const found = FRAME_STYLES.find((style) => style.id === id);
+  return found ? found.label : 'Стандарт';
+}
+
+function applyFrameStyle(id, quiet) {
+  const next = normalizeFrameId(id);
+  const found = FRAME_STYLES.find((style) => style.id === next);
+  if (found && found.vip && !state.trader.isTrader) {
+    if (!quiet) setFrameHint('VIP-стиль доступен только со статусом TRADER.', true);
+    return false;
+  }
+  state.frameStyle = next;
+  saveFrameStyle(next);
+  window.chatAPI.updateAuth(buildAuth());
+  renderFramePicker();
+  if (!quiet) setFrameHint(`Стиль: ${frameLabel(next)}`, false);
+  if (state.connected) {
+    window.chatAPI.setFrameStyle(next).then((result) => {
+      if (result && result.ok && result.frameStyle) {
+        state.frameStyle = normalizeFrameId(result.frameStyle);
+        saveFrameStyle(state.frameStyle);
+        window.chatAPI.updateAuth(buildAuth());
+        renderFramePicker();
+        if (result.downgraded) setFrameHint('VIP-стиль недоступен — включён «Стандарт».', true);
+      }
+    }).catch((err) => console.error('[frame:set]', err));
+  }
+  return true;
+}
+
+function setFrameHint(text, isError) {
+  const node = $('frameHint');
+  if (!node) return;
+  node.textContent = text || '';
+  node.className = `frame-hint${isError ? ' error' : ''}`;
+}
+
+function renderFramePicker() {
+  const grid = $('frameGrid');
+  const preview = $('framePreview');
+  if (!grid) return;
+  const previewStyle = FRAME_STYLES.find((style) => style.id === state.frameStyle) || FRAME_STYLES[0];
+
+  if (preview) {
+    // Превью повторяет реальный рендер: ник + (для VIP) фон пузыря сообщения.
+    preview.className = 'frame-preview';
+    preview.classList.toggle('has-bubble', Boolean(previewStyle.bubble && previewStyle.id !== 'default' && state.trader.isTrader));
+  }
+  const badge = $('framePreviewBadge');
+  if (badge) {
+    badge.className = 'frame-badge';
+    if (state.frameStyle !== 'default') badge.classList.add(`frame-${state.frameStyle}`);
+    if (state.frameStyle !== 'default') badge.classList.add('author-styled');
+    badge.textContent = state.user.username || 'Мой ник';
+  }
+  const previewText = $('framePreviewText');
+  if (previewText) previewText.textContent = 'привет, куплю неона';
+  const previewNote = $('framePreviewNote');
+  if (previewNote) {
+    previewNote.textContent = previewStyle.bubble
+      ? (state.trader.isTrader ? 'ник + фон пузыря сообщения' : 'VIP — ник + фон пузыря (нужен TRADER)')
+      : 'только цвет ника';
+  }
+
+  grid.textContent = '';
+  for (const style of FRAME_STYLES) {
+    const locked = style.vip && !state.trader.isTrader;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'frame-option';
+    if (style.id === state.frameStyle) button.classList.add('active');
+    if (locked) button.classList.add('locked');
+    if (style.vip) button.classList.add('frame-option--vip');
+    if (style.id !== 'default') button.classList.add(`frame-${style.id}`);
+    button.title = locked ? `${style.label} — только TRADER (VIP)` : style.label;
+    const name = document.createElement('span');
+    name.className = 'frame-option__name';
+    if (style.id !== 'default') name.classList.add('author-styled');
+    name.textContent = locked ? `🔒 ${style.label}` : style.label;
+    button.appendChild(name);
+    if (style.vip) {
+      const tag = document.createElement('span');
+      tag.className = 'frame-option__tag';
+      tag.textContent = 'VIP';
+      button.appendChild(tag);
+    }
+    button.addEventListener('click', () => {
+      if (locked) {
+        setFrameHint(`${style.label}: доступно со статусом TRADER (VIP).`, true);
+        return;
+      }
+      applyFrameStyle(style.id);
+    });
+    grid.appendChild(button);
+  }
+}
+
+/* ===== Реферальная система «Пригласи друга» =============================== */
+
+function setReferralHint(text, isError) {
+  const node = $('referralHint');
+  if (!node) return;
+  node.textContent = text || '';
+  node.className = `referral-hint${isError ? ' error' : ''}`;
+}
+
+function applyReferralStatus(status) {
+  if (!status || status.ok === false) return;
+  state.referral = status;
+
+  const code = $('referralCode');
+  if (code) code.textContent = status.referralCode || 'VOX-······';
+
+  const qualified = Number(status.qualifiedCount) || 0;
+  const inBlock = Number(status.progress) || 0;
+  const perReward = Number(status.friendsPerReward) || 3;
+  const bar = $('referralBarFill');
+  if (bar) {
+    const percent = Math.round((inBlock / perReward) * 100);
+    bar.style.width = `${Math.min(100, Math.max(0, percent))}%`;
+  }
+  const text = $('referralProgressText');
+  if (text) {
+    text.textContent = `Приглашено: ${inBlock} / ${perReward} друзей → Награда: +${Number(status.rewardHours) || 24} ч. VIP`;
+  }
+  const sub = $('referralSub');
+  if (sub) {
+    const total = Number(status.invitedCount) || 0;
+    sub.textContent = `Всего приглашено: ${total} · квалифицировано: ${qualified}`;
+  }
+
+  const input = $('referralInput');
+  const button = $('btnApplyReferral');
+  const canApply = status.applyAllowed !== false;
+  if (input) {
+    input.disabled = !canApply;
+    if (!canApply) input.placeholder = `Код друга уже применён (${status.appliedCode || '—'})`;
+  }
+  if (button) button.disabled = !canApply;
+}
+
+async function copyReferralCode() {
+  const code = state.referral && state.referral.referralCode;
+  if (!code) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(code);
+      setReferralHint('Код скопирован!', false);
+    } else {
+      const area = document.createElement('textarea');
+      area.value = code;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+      setReferralHint('Код скопирован!', false);
+    }
+  } catch (err) {
+    console.error('[referral:copy]', err);
+    setReferralHint(`Скопируйте вручную: ${code}`, true);
+  }
+}
+
+async function submitReferralCode() {
+  const input = $('referralInput');
+  if (!input) return;
+  const code = input.value.trim().toUpperCase();
+  const pattern = /^VOX-[A-Z0-9]{6}$/;
+  if (!pattern.test(code)) {
+    setReferralHint('Формат кода: VOX-XXXXXX.', true);
+    return;
+  }
+  if (!state.connected) {
+    setReferralHint('Нет соединения с сервером.', true);
+    return;
+  }
+
+  const button = $('btnApplyReferral');
+  if (button) button.disabled = true;
+  setReferralHint('Проверяем...', false);
+
+  try {
+    const response = await fetch(`${window.chatAPI.getServerUrl()}/api/referral/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'tuna-skip-browser-warning': '1' },
+      body: JSON.stringify({ hwid: state.user.hwid, code })
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      setReferralHint((payload && (payload.reason || payload.code)) || 'Код не принят.', true);
+      return;
+    }
+    input.value = '';
+    setReferralHint('Код применён! +12 ч. VIP после 15 минут игры.', false);
+    if (payload.status) applyReferralStatus(payload.status);
+  } catch (err) {
+    console.error('[referral:apply]', err);
+    setReferralHint('Ошибка связи с сервером.', true);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+/* ===== Учёт игрового времени для квалификации реферала =================== */
+
+const PLAY_REPORT_MS = 30 * 1000;
+
+function startPlaytimeTracker() {
+  let last = 0;
+  return setInterval(() => {
+    const now = Date.now();
+    if (!state.inGame || !state.connected) {
+      last = now;
+      return;
+    }
+    const delta = last ? Math.round((now - last) / 1000) : 0;
+    last = now;
+    if (delta <= 0 || delta > 120) return;
+    window.chatAPI.reportPlaytime(delta).then((result) => {
+      if (result && result.ok && (result.playSeconds || 0) > state.playSecondsSent) {
+        state.playSecondsSent = Number(result.playSeconds) || state.playSecondsSent;
+      }
+      if (result && result.rewards && result.rewards.length) {
+        const friendBonus = result.rewards.some((reward) => reward.reason === 'friend_bonus');
+        if (friendBonus) {
+          pushNotice('system', '🎁 Друг квалифицирован — вам начислено +12 ч. TRADER (VIP).');
+        }
+      }
+    }).catch((err) => console.error('[playtime]', err));
+  }, PLAY_REPORT_MS);
+}
+
+function applyFrameStatus(payload) {
+  const next = normalizeFrameId(payload && payload.frameStyle);
+  state.frameStyle = next;
+  // Локальная копия — источник правды для следующих join/сообщений.
+  saveFrameStyle(next);
+  window.chatAPI.updateAuth(buildAuth());
+  renderFramePicker();
+  if (payload && payload.downgraded) setFrameHint('VIP-стиль недоступен — включён «Стандарт».', true);
+}
+
+function applyTraderStatus(status) {
+  const next = status && typeof status === 'object' ? status : {};
+  state.trader = {
+    isTrader: next.isTrader === true,
+    expiresAt: next.expiresAt || null,
+    daysLeft: Number(next.daysLeft) || 0,
+    key: next.key || null
+  };
+  updateTraderButton();
+  // VIP включает/выключает «Охоту за петом» и VIP-рамки в панели и пикере.
+  if (window.VoxlyPetHuntUI) window.VoxlyPetHuntUI.setVip(state.trader.isTrader);
+  if ($('traderModal').classList.contains('open')) renderTraderModal();
+  renderFramePicker();
+  syncSettingsModal();
+}
+
+function openTraderModal() {
+  if (state.collapsed) {
+    // Развёрнутый оверлей нужен, чтобы модальное окно поместилось в окно.
+    window.chatAPI.toggleCollapse();
+    setTimeout(openTraderModal, 160);
+    return;
+  }
+
+  setTraderHint('', false);
+  renderTraderModal();
+  renderFramePicker();
+  setFrameHint('', false);
+  setReferralHint('', false);
+  $('traderModal').classList.add('open');
+  if (!state.trader.isTrader) $('traderKeyInput').focus();
+  if (state.connected) {
+    window.chatAPI.getTraderStatus()
+      .then((result) => {
+        if (result && result.ok && result.status) applyTraderStatus(result.status);
+      })
+      .catch((err) => console.error('[trader:status]', err));
+    window.chatAPI.getReferralStatus()
+      .then((result) => {
+        if (result && result.ok !== false) applyReferralStatus(result);
+      })
+      .catch((err) => console.error('[referral:status]', err));
+  }
+}
+
+function openDiscordInvite() {
+  if (!window.chatAPI || typeof window.chatAPI.openDiscord !== 'function') return;
+  window.chatAPI.openDiscord().then((result) => {
+    if (!result || result.ok !== true) {
+      console.warn('[discord] не удалось открыть ссылку:', result && result.error);
+    }
+  });
+}
+
+function closeTraderModal() {
+  $('traderModal').classList.remove('open');
+}
+
+/* ===== Настройки профиля (⚙️) =========================================== */
+
+function syncSettingsSound(value) {
+  const toggle = $('settingsSoundToggle');
+  if (!toggle) return;
+  toggle.checked = value === true;
+}
+
+function openSettingsModal() {
+  if (state.collapsed) {
+    // Развёрнутый оверлей нужен, чтобы модальное окно поместилось в окно.
+    window.chatAPI.toggleCollapse();
+    setTimeout(openSettingsModal, 160);
+    return;
+  }
+  renderFramePicker();
+  setFrameHint('', false);
+  syncSettingsModal();
+  $('settingsModal').classList.add('open');
+}
+
+function closeSettingsModal() {
+  $('settingsModal').classList.remove('open');
+}
+
+// Синхронизирует переключатели и пикер с текущим состоянием (VIP, звук).
+function syncSettingsModal() {
+  syncSettingsSound(
+    window.VoxlyPetHuntUI && typeof window.VoxlyPetHuntUI.getSoundEnabled === 'function'
+      ? window.VoxlyPetHuntUI.getSoundEnabled()
+      : true
+  );
+}
+
+window.__voxlySyncSettingsSound = syncSettingsSound;
+
+async function submitTraderKey() {
+  const input = $('traderKeyInput');
+  const key = input.value.trim().toUpperCase();
+  const pattern = /^VOXLY-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
+  if (!key) {
+    setTraderHint('Введите ключ активации.', true);
+    return;
+  }
+  if (!pattern.test(key)) {
+    setTraderHint('Формат ключа: VOXLY-XXXX-XXXX-XXXX.', true);
+    return;
+  }
+  if (!state.connected) {
+    setTraderHint('Нет соединения с сервером чата — активация недоступна.', true);
+    return;
+  }
+
+  const button = $('btnActivateTrader');
+  button.disabled = true;
+  setTraderHint('Проверяем ключ...', false);
+
+  let result = null;
+  try {
+    result = await window.chatAPI.activateTrader({ key });
+  } catch (err) {
+    console.error('[trader:activate]', err);
+    result = { ok: false, reason: 'Ошибка связи с сервером.' };
+  } finally {
+    button.disabled = false;
+  }
+
+  if (result && result.ok) {
+    const status = result.status && result.status.isTrader
+      ? result.status
+      : {
+        isTrader: true,
+        expiresAt: result.expiresAt || null,
+        daysLeft: result.expiresAt
+          ? Math.max(0, Math.ceil((Date.parse(result.expiresAt) - Date.now()) / 86400000))
+          : 0
+      };
+    applyTraderStatus(status);
+    input.value = '';
+    setTraderHint('Ключ активирован — статус TRADER включён.', false);
+    return;
+  }
+
+  setTraderHint((result && (result.reason || result.code)) || 'Не удалось активировать ключ.', true);
+}
+
+async function sendMessage() {
+  const input = $('msgInput');
+  const text = input.value.trim();
+  if (!text) return;
+
+  input.value = '';
+  // Keep the caret in the input: the player can type the next message
+  // immediately without clicking the overlay again.
+  input.focus();
+  const result = await window.chatAPI.sendMessage({
+    text,
+    channel: state.currentTab,
+    frameStyle: state.frameStyle
+  });
+
+  if (result && !result.ok && ['OFFLINE', 'TIMEOUT', 'NO_ACK'].includes(result.code)) {
+    pushNotice('warn', `⚠ ${result.reason || 'Не удалось отправить сообщение.'}`);
+  }
+
+}
+
+function applyCollapsed(data) {
+  const isCollapsed = Boolean(data && data.collapsed);
+  state.collapsed = isCollapsed;
+
+  $('overlay').classList.toggle('collapsed', isCollapsed);
+  if (isCollapsed) closeTraderModal();
+  const button = $('btnCollapse');
+  button.textContent = isCollapsed ? '▼' : '▲';
+  button.title = isCollapsed ? 'Развернуть' : 'Свернуть';
+}
+
+/* ===== Авто-обновление клиента ============================================ */
+
+function updateBannerShown() {
+  const banner = $('updateBanner');
+  return Boolean(banner) && !banner.hidden;
+}
+
+// Main adds UPDATE_BANNER_HEIGHT to the WFL window when the banner is in
+// flow, so nine chips plus the add button keep fitting without a scrollbar.
+function syncWindowHeight() {
+  if (!window.chatAPI || typeof window.chatAPI.setWindowHeight !== 'function') return;
+  window.chatAPI.setWindowHeight(state.currentTab === 'wfl', updateBannerShown());
+}
+
+const updateBannerState = {
+  status: 'idle', // idle | available | downloading | installing | error | done
+  version: '',
+  percent: 0,
+  reason: ''
+};
+
+function renderUpdateBanner() {
+  const banner = $('updateBanner');
+  const text = $('updateText');
+  const action = $('updateAction');
+  if (!banner || !text || !action) return;
+
+  if (updateBannerState.status === 'idle') {
+    banner.hidden = true;
+    syncWindowHeight();
+    return;
+  }
+
+  banner.hidden = false;
+  syncWindowHeight();
+  banner.classList.toggle('error', updateBannerState.status === 'error');
+
+  if (updateBannerState.status === 'available') {
+    text.textContent = `Доступна версия v${updateBannerState.version}`;
+    action.textContent = 'Обновить';
+    action.disabled = false;
+  } else if (updateBannerState.status === 'downloading') {
+    text.textContent = `Загрузка обновления... ${updateBannerState.percent}%`;
+    action.textContent = 'Загрузка';
+    action.disabled = true;
+  } else if (updateBannerState.status === 'installing') {
+    text.textContent = updateBannerState.reason || 'Установка обновления и перезапуск...';
+    action.textContent = 'Перезапуск';
+    action.disabled = true;
+  } else if (updateBannerState.status === 'done') {
+    text.textContent = 'Обновление скачано — папка загрузки открыта';
+    action.textContent = 'Скрыть';
+    action.disabled = false;
+  } else {
+    text.textContent = updateBannerState.reason || 'Не удалось скачать обновление';
+    action.textContent = 'Повторить';
+    action.disabled = false;
+  }
+}
+
+function applyUpdateAvailable(data) {
+  const version = data && data.version ? String(data.version) : '';
+  if (!version) return;
+  if (updateBannerState.status === 'downloading' || updateBannerState.status === 'installing') return;
+  updateBannerState.status = 'available';
+  updateBannerState.version = version;
+  updateBannerState.percent = 0;
+  updateBannerState.reason = '';
+  renderUpdateBanner();
+  wakeOverlay();
+}
+
+async function startUpdateDownload() {
+  if (updateBannerState.status === 'downloading' || updateBannerState.status === 'installing') return;
+  updateBannerState.status = 'downloading';
+  updateBannerState.percent = 0;
+  updateBannerState.reason = '';
+  renderUpdateBanner();
+  wakeOverlay();
+
+  try {
+    const result = await window.chatAPI.installUpdate();
+    if (!result || !result.ok) {
+      updateBannerState.status = 'error';
+      updateBannerState.reason = (result && result.reason) || 'Не удалось установить обновление.';
+    } else if (result.restarting) {
+      updateBannerState.status = 'installing';
+      updateBannerState.reason = 'Установка обновления и перезапуск...';
+      updateBannerState.percent = 100;
+    } else {
+      updateBannerState.status = 'done';
+      updateBannerState.percent = 100;
+    }
+  } catch (err) {
+    console.error('[update]', err);
+    updateBannerState.status = 'error';
+    updateBannerState.reason = `Ошибка обновления: ${err.message}`;
+  }
+  renderUpdateBanner();
+}
+
+function bindUpdateBanner() {
+  window.chatAPI.onUpdateAvailable(applyUpdateAvailable);
+
+  window.chatAPI.onUpdateProgress((data) => {
+    if (!data) return;
+    if (data.message) {
+      // Финальный статус перед app.quit(): .bat уже запущен, окна консоли нет.
+      updateBannerState.status = 'installing';
+      updateBannerState.reason = String(data.message);
+      updateBannerState.percent = 100;
+      renderUpdateBanner();
+      wakeOverlay();
+      return;
+    }
+    updateBannerState.status = 'downloading';
+    updateBannerState.version = String(data.version || updateBannerState.version || '');
+    const percent = Number(data.percent);
+    updateBannerState.percent = Number.isFinite(percent)
+      ? Math.max(0, Math.min(100, Math.round(percent)))
+      : 0;
+    renderUpdateBanner();
+    wakeOverlay();
+  });
+
+  window.chatAPI.onUpdateError((data) => {
+    updateBannerState.status = 'error';
+    updateBannerState.reason = (data && data.reason) || 'Не удалось скачать обновление.';
+    renderUpdateBanner();
+    wakeOverlay();
+  });
+
+  $('updateAction').addEventListener('click', () => {
+    if (updateBannerState.status === 'done') {
+      updateBannerState.status = 'idle';
+      renderUpdateBanner();
+      return;
+    }
+    startUpdateDownload();
+  });
+}
+
+function isAdoptMeState(data) {
+  return Boolean(
+    data &&
+    data.inGame === true &&
+    String(data.placeId || '') === ADOPT_ME_PLACE_ID &&
+    data.jobId
+  );
+}
+
+function applyLogState(data, notify) {
+  if (!data) return;
+
+  const previous = { ...state.user };
+  state.inGame = data.inGame === true;
+  state.user = {
+    ...state.user,
+    username: data.username || state.user.username,
+    userId: String(data.userId || state.user.userId),
+    placeId: String(data.placeId || state.user.placeId),
+    jobId: String(data.jobId || state.user.jobId)
+  };
+
+  updateHeader();
+
+  const active = isAdoptMeState(data);
+  const nextKey = active ? `${state.user.placeId}|${state.user.jobId}` : '';
+  const previousKey = state.gameKey;
+  state.gameKey = nextKey;
+
+  if (active) {
+    const reconnected = data.reconnect === true;
+    if (!state.connected) {
+      window.chatAPI.connect(buildAuth());
+    } else if (reconnected || nextKey !== previousKey || previous.username !== state.user.username) {
+      // A reconnect (AFK kick → «Перезайти») keeps the same process and often
+      // the same jobId, so the key check alone would miss it: always re-join
+      // the room so the socket is attached to the server the player is on now.
+      window.chatAPI.switchRoom(buildAuth());
+    }
+
+    if (notify && reconnected) {
+      pushNotice('system', '🔄 Roblox: переподключение к серверу');
+    } else if (notify && previousKey && nextKey !== previousKey) {
+      pushNotice('system', `🔄 Roblox: новый сервер ${shortJob(state.user.jobId)}`);
+    }
+  } else if (state.connected) {
+    window.chatAPI.disconnect();
+    state.connected = false;
+    state.online = 1;
+    state.totalOnline = 1;
+    state.gameOnline = 0;
+    updateHeader();
+  }
+
+  // The overlay shows itself whenever the main window reports in-game again
+  // (main.js::updateOverlayVisibility runs on every log update), so a fresh
+  // Roblox window handle after the disconnect screen is enough to bring the
+  // overlay back — no process restart required.
+}
+
+function bindSocketEvents() {
+  window.chatAPI.on('connect', () => {
+    state.connected = true;
+    updateHeader();
+    hideConnectionStatus();
+  });
+
+  window.chatAPI.on('disconnect', () => {
+    state.connected = false;
+    updateHeader();
+    showConnectionStatus();
+  });
+
+  window.chatAPI.on('connect_error', () => {
+    state.connected = false;
+    updateHeader();
+    showConnectionStatus();
+  });
+
+  window.chatAPI.on('joined', (data) => {
+    if (data && Number(data.totalOnline) > 0) state.totalOnline = Number(data.totalOnline);
+    if (data && data.user) {
+      state.user = { ...state.user, ...data.user };
+      updateHeader();
+      ensureRulesNotice();
+    }
+    if (data && data.trader) applyTraderStatus(data.trader);
+    if (data && data.frameStyle) applyFrameStatus({ frameStyle: data.frameStyle });
+    if (data && data.referral) applyReferralStatus(data.referral);
+  });
+
+  window.chatAPI.on('trader_status', (status) => applyTraderStatus(status));
+  window.chatAPI.on('frame_style', (payload) => applyFrameStatus(payload));
+  window.chatAPI.on('referral_progress', (payload) => {
+    if (!payload) return;
+    const friendBonus = (payload.rewards || []).some((reward) => reward.reason === 'friend_bonus');
+    if (friendBonus) pushNotice('system', '🎁 Вы квалифицированы как друг — начислено +12 ч. VIP.');
+  });
+
+  window.chatAPI.on('chat_history', (data) => {
+    (data && data.messages ? data.messages : []).forEach(addMessage);
+    renderMessages();
+  });
+
+  window.chatAPI.on('chat_message', (message) => addMessage(message));
+
+  window.chatAPI.on('online_count', (data) => {
+    state.online = Number(data && data.count) || 0;
+    if (data && Number(data.totalOnline) > 0) state.totalOnline = Number(data.totalOnline);
+    updateHeader();
+  });
+
+  window.chatAPI.on('game_online_count', (data) => {
+    state.gameOnline = Number(data && data.count) || 0;
+    updateHeader();
+  });
+
+  window.chatAPI.on('system_warn', (warning) => {
+    pushNotice('warn', `🛡 ${(warning && warning.reason) || 'Сообщение отклонено.'}`);
+  });
+
+  window.chatAPI.on('you_muted', (data) => {
+    pushNotice('warn', `⛔ ${(data && data.reason) || 'Вам выдан мут.'}`);
+  });
+
+  window.chatAPI.on('room_changed', (data) => {
+    state.user = {
+      ...state.user,
+      placeId: String(data.placeId || state.user.placeId),
+      jobId: String(data.jobId || state.user.jobId),
+      username: data.username || state.user.username
+    };
+    updateHeader();
+  });
+
+  window.chatAPI.on('connection_rejected', (data) => {
+    state.connected = false;
+    updateHeader();
+    pushNotice('warn', `⛔ ${(data && data.reason) || 'Подключение отклонено.'}`);
+  });
+}
+
+/* ===== Палитра безопасных эмодзи ========================================= */
+
+// Только дружелюбные символы для игроков Adopt Me! Пошлые/двусмысленные
+// (🍆 🍑 💦 👅 👉👌 🍌 🍒 🌭) намеренно отсутствуют и блокируются на сервере.
+const SAFE_EMOJIS = [
+  '😀', '😂', '😅', '😊', '😍', '🥺', '😎', '😭',
+  '😱', '🤔', '🙏', '🔥', '❤️', '✨', '⭐', '💎',
+  '👑', '🎉', '✅', '❌', '⚡', '🔄', '💰', '🎁',
+  '🐶', '🐱', '🦊', '🐻', '🐼', '🦁', '🐮', '🐷',
+  '🐸', '🐵', '🦄', '🐉', '🐢', '🦉', '🐧'
+];
+
+function isEmojiPanelOpen() {
+  const panel = $('emojiPanel');
+  return Boolean(panel) && !panel.hidden;
+}
+
+function closeEmojiPanel() {
+  const panel = $('emojiPanel');
+  const button = $('btnEmoji');
+  if (!panel) return;
+  panel.hidden = true;
+  if (button) button.setAttribute('aria-expanded', 'false');
+}
+
+function toggleEmojiPanel() {
+  const panel = $('emojiPanel');
+  const button = $('btnEmoji');
+  if (!panel) return;
+  if (!panel.hidden) {
+    closeEmojiPanel();
+    return;
+  }
+  if (!panel.childElementCount) {
+    const fragment = document.createDocumentFragment();
+    for (const emoji of SAFE_EMOJIS) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'emoji-item';
+      item.textContent = emoji;
+      item.title = emoji;
+      item.dataset.emoji = emoji;
+      fragment.appendChild(item);
+    }
+    panel.appendChild(fragment);
+  }
+  panel.hidden = false;
+  if (button) button.setAttribute('aria-expanded', 'true');
+}
+
+function insertEmoji(emoji) {
+  const input = $('msgInput');
+  if (!input || typeof emoji !== 'string' || !emoji) return;
+  const start = typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length;
+  const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : input.value.length;
+  const next = input.value.slice(0, start) + emoji + input.value.slice(end);
+  // maxlength="200" режет значение сам, но курсор всё равно ставим в конец вставки.
+  input.value = next.slice(0, Number(input.maxLength) > 0 ? Number(input.maxLength) : 200);
+  const caret = Math.min(start + emoji.length, input.value.length);
+  input.focus();
+  try {
+    input.setSelectionRange(caret, caret);
+  } catch (_) {
+    /* поле не текстовое — игнорируем */
+  }
+}
+
+function bindEmojiPicker() {
+  const button = $('btnEmoji');
+  const panel = $('emojiPanel');
+  if (!button || !panel) return;
+
+  button.addEventListener('click', (event) => {
+    event.preventDefault();
+    toggleEmojiPanel();
+  });
+
+  panel.addEventListener('click', (event) => {
+    const item = event.target.closest('.emoji-item');
+    if (!item) return;
+    event.preventDefault();
+    insertEmoji(item.dataset.emoji);
+  });
+
+  document.addEventListener('click', (event) => {
+    if (panel.hidden) return;
+    if (panel.contains(event.target) || button.contains(event.target)) return;
+    closeEmojiPanel();
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && isEmojiPanelOpen()) {
+      closeEmojiPanel();
+      button.focus();
+    }
+  });
+}
+
+function bindUi() {
+  bindEmojiPicker();
+  $('btnSend').addEventListener('click', () => sendMessage());
+  $('btnCollapse').addEventListener('click', () => window.chatAPI.toggleCollapse());
+  $('btnCancelReport').addEventListener('click', closeReport);
+
+  $('btnDiscord').addEventListener('click', openDiscordInvite);
+  $('btnTrader').addEventListener('click', openTraderModal);
+  $('btnCloseTrader').addEventListener('click', closeTraderModal);
+  $('btnSettings').addEventListener('click', openSettingsModal);
+  $('btnCloseSettings').addEventListener('click', closeSettingsModal);
+  $('settingsSoundToggle').addEventListener('change', (event) => {
+    const enabled = event.target.checked === true;
+    if (window.VoxlyPetHuntUI && typeof window.VoxlyPetHuntUI.setSoundEnabled === 'function') {
+      window.VoxlyPetHuntUI.setSoundEnabled(enabled);
+    } else {
+      syncSettingsSound(enabled);
+    }
+  });
+  $('btnActivateTrader').addEventListener('click', submitTraderKey);
+  $('btnCopyReferral').addEventListener('click', copyReferralCode);
+  $('btnApplyReferral').addEventListener('click', submitReferralCode);
+  $('referralInput').addEventListener('input', (event) => {
+    event.target.value = event.target.value.toUpperCase();
+  });
+  $('referralInput').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submitReferralCode();
+    }
+  });
+  $('traderKeyInput').addEventListener('input', (event) => {
+    event.target.value = event.target.value.toUpperCase();
+  });
+  $('traderKeyInput').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submitTraderKey();
+    }
+  });
+
+  $('msgInput').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      sendMessage();
+    }
+  });
+
+  $('tabs').addEventListener('click', (event) => {
+    const tab = event.target.closest('.tab');
+    if (!tab) return;
+    switchTab(tab.dataset.tab, tab);
+  });
+
+  $('reportModal').addEventListener('click', (event) => {
+    const option = event.target.closest('.report-option');
+    if (option) submitReport(option.dataset.reason);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if ($('settingsModal').classList.contains('open')) {
+      closeSettingsModal();
+    } else if ($('traderModal').classList.contains('open')) {
+      closeTraderModal();
+    } else if ($('reportModal').classList.contains('open')) {
+      closeReport();
+    } else {
+      $('msgInput').blur();
+    }
+  });
+}
+
+async function init() {
+  state.user.hwid = window.chatAPI.getHwid();
+  // Восстанавливаем сохранённый стиль ника ДО первого join, чтобы он ушёл
+  // в auth и не «слетал» после перезапуска клиента.
+  state.frameStyle = loadFrameStyle();
+
+  try {
+    const config = await window.chatAPI.getConfig();
+    if (config && config.version) {
+      state.version = String(config.version);
+      updateHeader();
+    }
+  } catch (err) {
+    console.error('[init:config]', err);
+  }
+
+  // VIP-gated WFL trade scanner bridge.
+  window.VOXLY_TRADER = {
+    isActive: () => state.trader.isTrader === true,
+    openModal: () => openTraderModal(),
+    setHint: (text, isError) => setTraderHint(text, isError)
+  };
+  // pet-hunt-ui читает текущую вкладку, чтобы показывать панель только в трейд-чате.
+  window.VOXLY_APP_STATE = () => state;
+
+  if (window.VoxlyPetHuntUI) {
+    window.VoxlyPetHuntUI.init();
+    window.VoxlyPetHuntUI.setVip(state.trader.isTrader);
+  }
+  renderFramePicker();
+  startPlaytimeTracker();
+
+  bindUi();
+  bindAutoFade();
+  bindSocketEvents();
+  bindUpdateBanner();
+  if (window.WFLUI) {
+    window.WFLUI.init({
+      switchTab: (tab) => switchTab(tab),
+      notify: (type, text) => pushNotice(type, text)
+    });
+  }
+  updateHeader();
+  renderMessages();
+
+  window.chatAPI.onLog((data) => applyLogState(data, true));
+  window.chatAPI.onCollapsed(applyCollapsed);
+  applyCollapsed({ collapsed: false });
+
+  try {
+    const updateState = await window.chatAPI.getUpdateState();
+    if (updateState && updateState.available) applyUpdateAvailable(updateState);
+  } catch (err) {
+    console.error('[init:update]', err);
+  }
+
+  try {
+    const logState = await window.chatAPI.getLogState();
+    if (logState) applyLogState(logState, false);
+  } catch (err) {
+    console.error('[init:log]', err);
+  }
+}
+
+init();

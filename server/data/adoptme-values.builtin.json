@@ -1,0 +1,3016 @@
+{
+  "version": 1,
+  "source": "builtin",
+  "updatedAt": "2026-11-30T03:34:46.528Z",
+  "scale": "fraction; Frost Dragon regular FR = 1.0",
+  "items": [
+    {
+      "id": "shadow-dragon",
+      "name": "Shadow Dragon",
+      "category": "pet",
+      "ruNames": [
+        "шадоу",
+        "шадоу дракон",
+        "теневой дракон",
+        "тень"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 2.5634,
+          "r": 2.1352,
+          "f": 2.1352,
+          "fr": 2.1352
+        },
+        "neon": {
+          "noPot": 5.9155,
+          "r": 4.5915,
+          "f": 4.4225,
+          "fr": 4.2394
+        },
+        "mega": {
+          "noPot": 17.4648,
+          "r": 11.1831,
+          "f": 10.7324,
+          "fr": 10.338
+        }
+      }
+    },
+    {
+      "id": "bat-dragon",
+      "name": "Bat Dragon",
+      "category": "pet",
+      "ruNames": [
+        "бат",
+        "бат дракон",
+        "летучая мышь дракон"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 3.1606,
+          "r": 3.1268,
+          "f": 3.1268,
+          "fr": 3.1268
+        },
+        "neon": {
+          "noPot": 7.5493,
+          "r": 7.3239,
+          "f": 7.3521,
+          "fr": 7.2113
+        },
+        "mega": {
+          "noPot": 22.9859,
+          "r": 20.6197,
+          "f": 20.6761,
+          "fr": 20.507
+        }
+      }
+    },
+    {
+      "id": "giraffe",
+      "name": "Giraffe",
+      "category": "pet",
+      "ruNames": [
+        "жираф",
+        "жирафа"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 1.5099,
+          "r": 1.4648,
+          "f": 1.4648,
+          "fr": 1.4648
+        },
+        "neon": {
+          "noPot": 3.4507,
+          "r": 2.8873,
+          "f": 2.9155,
+          "fr": 2.8732
+        },
+        "mega": {
+          "noPot": 13.8028,
+          "r": 9.1549,
+          "f": 9.2676,
+          "fr": 8.9859
+        }
+      }
+    },
+    {
+      "id": "frost-dragon",
+      "name": "Frost Dragon",
+      "category": "pet",
+      "ruNames": [
+        "фрост",
+        "фрост дракон",
+        "ледяной дракон",
+        "лед дракон"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 1.0563,
+          "r": 1,
+          "f": 1,
+          "fr": 1
+        },
+        "neon": {
+          "noPot": 2.1127,
+          "r": 1.7887,
+          "f": 1.8028,
+          "fr": 1.7521
+        },
+        "mega": {
+          "noPot": 8.338,
+          "r": 5.2113,
+          "f": 5.2394,
+          "fr": 4.8732
+        }
+      }
+    },
+    {
+      "id": "owl",
+      "name": "Owl",
+      "category": "pet",
+      "ruNames": [
+        "сова",
+        "оул"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.7718,
+          "r": 0.7634,
+          "f": 0.7634,
+          "fr": 0.7662
+        },
+        "neon": {
+          "noPot": 1.9577,
+          "r": 1.9042,
+          "f": 1.9211,
+          "fr": 1.8817
+        },
+        "mega": {
+          "noPot": 7.3239,
+          "r": 6,
+          "f": 6.0282,
+          "fr": 5.6901
+        }
+      }
+    },
+    {
+      "id": "parrot",
+      "name": "Parrot",
+      "category": "pet",
+      "ruNames": [
+        "попугай",
+        "паррот"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.6197,
+          "r": 0.6113,
+          "f": 0.6113,
+          "fr": 0.6141
+        },
+        "neon": {
+          "noPot": 1.5352,
+          "r": 1.2535,
+          "f": 1.2535,
+          "fr": 1.2394
+        },
+        "mega": {
+          "noPot": 6.1408,
+          "r": 3.3099,
+          "f": 3.338,
+          "fr": 3.1972
+        }
+      }
+    },
+    {
+      "id": "evil-unicorn",
+      "name": "Evil Unicorn",
+      "category": "pet",
+      "ruNames": [
+        "злой единорог",
+        "ивел юникорн",
+        "злой юник"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.3775,
+          "r": 0.3746,
+          "f": 0.3746,
+          "fr": 0.3775
+        },
+        "neon": {
+          "noPot": 0.831,
+          "r": 0.6986,
+          "f": 0.7042,
+          "fr": 0.693
+        },
+        "mega": {
+          "noPot": 3.3239,
+          "r": 2.507,
+          "f": 2.5352,
+          "fr": 2.4225
+        }
+      }
+    },
+    {
+      "id": "crow",
+      "name": "Crow",
+      "category": "pet",
+      "ruNames": [
+        "ворон",
+        "кроу"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.569,
+          "r": 0.5606,
+          "f": 0.5606,
+          "fr": 0.5634
+        },
+        "neon": {
+          "noPot": 1.3944,
+          "r": 1.2732,
+          "f": 1.2732,
+          "fr": 1.262
+        },
+        "mega": {
+          "noPot": 5.5775,
+          "r": 3.9437,
+          "f": 3.9718,
+          "fr": 3.8592
+        }
+      }
+    },
+    {
+      "id": "balloon-unicorn",
+      "name": "Balloon Unicorn",
+      "category": "pet",
+      "ruNames": [
+        "шарик единорог",
+        "балун юникорн",
+        "воздушный единорог"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.5915,
+          "r": 0.5944,
+          "f": 0.5944,
+          "fr": 0.5972
+        },
+        "neon": {
+          "noPot": 2.0704,
+          "r": 2.0563,
+          "f": 2.0563,
+          "fr": 2.0563
+        },
+        "mega": {
+          "noPot": 7.0704,
+          "r": 6.7887,
+          "f": 6.7887,
+          "fr": 6.7606
+        }
+      }
+    },
+    {
+      "id": "giant-panda",
+      "name": "Giant Panda",
+      "category": "pet",
+      "ruNames": [
+        "большая панда",
+        "панда"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.5324,
+          "r": 0.5352,
+          "f": 0.5352,
+          "fr": 0.538
+        },
+        "neon": {
+          "noPot": 2.1549,
+          "r": 2.1408,
+          "f": 2.1408,
+          "fr": 2.1408
+        },
+        "mega": {
+          "noPot": 8.6761,
+          "r": 8.507,
+          "f": 8.507,
+          "fr": 8.507
+        }
+      }
+    },
+    {
+      "id": "african-wild-dog",
+      "name": "African Wild Dog",
+      "category": "pet",
+      "ruNames": [
+        "африканская дикая собака",
+        "дикая собака"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.5268,
+          "r": 0.5296,
+          "f": 0.5296,
+          "fr": 0.5324
+        },
+        "neon": {
+          "noPot": 1.9155,
+          "r": 1.9042,
+          "f": 1.9042,
+          "fr": 1.9042
+        },
+        "mega": {
+          "noPot": 6.6197,
+          "r": 6.3944,
+          "f": 6.3944,
+          "fr": 6.3662
+        }
+      }
+    },
+    {
+      "id": "haetae",
+      "name": "Haetae",
+      "category": "pet",
+      "ruNames": [
+        "хэтэ",
+        "хаэте"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.4676,
+          "r": 0.4676,
+          "f": 0.4676,
+          "fr": 0.4676
+        },
+        "neon": {
+          "noPot": 1.493,
+          "r": 1.493,
+          "f": 1.493,
+          "fr": 1.493
+        },
+        "mega": {
+          "noPot": 5.5493,
+          "r": 5.5493,
+          "f": 5.5493,
+          "fr": 5.5493
+        }
+      }
+    },
+    {
+      "id": "blazing-lion",
+      "name": "Blazing Lion",
+      "category": "pet",
+      "ruNames": [
+        "пламенный лев",
+        "блейзинг лайон"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.4394,
+          "r": 0.4423,
+          "f": 0.4423,
+          "fr": 0.4451
+        },
+        "neon": {
+          "noPot": 1.7324,
+          "r": 1.7183,
+          "f": 1.7183,
+          "fr": 1.7183
+        },
+        "mega": {
+          "noPot": 6.9577,
+          "r": 6.7042,
+          "f": 6.7042,
+          "fr": 6.6761
+        }
+      }
+    },
+    {
+      "id": "amethyst-penguin",
+      "name": "Amethyst Penguin",
+      "category": "pet",
+      "ruNames": [
+        "аметистовый пингвин",
+        "аметист пингвин"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.4451,
+          "r": 0.4479,
+          "f": 0.4479,
+          "fr": 0.4
+        },
+        "neon": {
+          "noPot": 1.8592,
+          "r": 1.8592,
+          "f": 1.8592,
+          "fr": 1.6338
+        },
+        "mega": {
+          "noPot": 7.5493,
+          "r": 7.5493,
+          "f": 7.5493,
+          "fr": 6.6479
+        }
+      }
+    },
+    {
+      "id": "hedgehog",
+      "name": "Hedgehog",
+      "category": "pet",
+      "ruNames": [
+        "ежик",
+        "ёжик",
+        "хеджхог"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.3775,
+          "r": 0.3803,
+          "f": 0.3803,
+          "fr": 0.3831
+        },
+        "neon": {
+          "noPot": 0.9155,
+          "r": 0.9014,
+          "f": 0.9014,
+          "fr": 0.9014
+        },
+        "mega": {
+          "noPot": 3.5493,
+          "r": 3.3521,
+          "f": 3.3521,
+          "fr": 3.3239
+        }
+      }
+    },
+    {
+      "id": "cryptid",
+      "name": "Cryptid",
+      "category": "pet",
+      "ruNames": [
+        "криптид"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.3549,
+          "r": 0.3577,
+          "f": 0.3577,
+          "fr": 0.3606
+        },
+        "neon": {
+          "noPot": 0.8563,
+          "r": 0.8451,
+          "f": 0.8451,
+          "fr": 0.8451
+        },
+        "mega": {
+          "noPot": 3.2958,
+          "r": 3.1831,
+          "f": 3.1831,
+          "fr": 3.1831
+        }
+      }
+    },
+    {
+      "id": "orchid-butterfly",
+      "name": "Orchid Butterfly",
+      "category": "pet",
+      "ruNames": [
+        "орхидейная бабочка",
+        "орхидея бабочка"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.3606,
+          "r": 0.3606,
+          "f": 0.3606,
+          "fr": 0.3606
+        },
+        "neon": {
+          "noPot": 1.3577,
+          "r": 1.3577,
+          "f": 1.3577,
+          "fr": 1.3577
+        },
+        "mega": {
+          "noPot": 5.4085,
+          "r": 5.4085,
+          "f": 5.4085,
+          "fr": 5.4085
+        }
+      }
+    },
+    {
+      "id": "dalmatian",
+      "name": "Dalmatian",
+      "category": "pet",
+      "ruNames": [
+        "далматинец",
+        "далматин"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.3099,
+          "r": 0.3127,
+          "f": 0.3127,
+          "fr": 0.3155
+        },
+        "neon": {
+          "noPot": 0.7268,
+          "r": 0.7155,
+          "f": 0.7155,
+          "fr": 0.7155
+        },
+        "mega": {
+          "noPot": 2.7606,
+          "r": 2.5915,
+          "f": 2.5915,
+          "fr": 2.5634
+        }
+      }
+    },
+    {
+      "id": "arctic-reindeer",
+      "name": "Arctic Reindeer",
+      "category": "pet",
+      "ruNames": [
+        "арктический олень",
+        "северный олень",
+        "арктик рейндир"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.2563,
+          "r": 0.2535,
+          "f": 0.2535,
+          "fr": 0.2563
+        },
+        "neon": {
+          "noPot": 0.5775,
+          "r": 0.5239,
+          "f": 0.5239,
+          "fr": 0.5239
+        },
+        "mega": {
+          "noPot": 2.2535,
+          "r": 1.493,
+          "f": 1.493,
+          "fr": 1.4648
+        }
+      }
+    },
+    {
+      "id": "strawberry-shortcake-bat-dragon",
+      "name": "Strawberry Shortcake Bat Dragon",
+      "category": "pet",
+      "ruNames": [
+        "клубничный бат",
+        "ссбд",
+        "клубничный дракон"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.2197,
+          "r": 0.2197,
+          "f": 0.2197,
+          "fr": 0.2197
+        },
+        "neon": {
+          "noPot": 0.4845,
+          "r": 0.4845,
+          "f": 0.4845,
+          "fr": 0.4845
+        },
+        "mega": {
+          "noPot": 1.5493,
+          "r": 1.5493,
+          "f": 1.5493,
+          "fr": 1.5493
+        }
+      }
+    },
+    {
+      "id": "chocolate-chip-bat-dragon",
+      "name": "Chocolate Chip Bat Dragon",
+      "category": "pet",
+      "ruNames": [
+        "шоколадный бат",
+        "чоколат бат",
+        "шоколадный дракон"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.2169,
+          "r": 0.2169,
+          "f": 0.2169,
+          "fr": 0.2169
+        },
+        "neon": {
+          "noPot": 0.538,
+          "r": 0.538,
+          "f": 0.538,
+          "fr": 0.538
+        },
+        "mega": {
+          "noPot": 1.7324,
+          "r": 1.7324,
+          "f": 1.7324,
+          "fr": 1.7324
+        }
+      }
+    },
+    {
+      "id": "diamond-butterfly",
+      "name": "Diamond Butterfly",
+      "category": "pet",
+      "ruNames": [
+        "алмазная бабочка",
+        "даймонд баттерфляй"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.1746,
+          "r": 0.1775,
+          "f": 0.1775,
+          "fr": 0.1803
+        },
+        "neon": {
+          "noPot": 0.7042,
+          "r": 0.6761,
+          "f": 0.6761,
+          "fr": 0.6761
+        },
+        "mega": {
+          "noPot": 2.8451,
+          "r": 2.6761,
+          "f": 2.6761,
+          "fr": 2.6479
+        }
+      }
+    },
+    {
+      "id": "mini-pig",
+      "name": "Mini Pig",
+      "category": "pet",
+      "ruNames": [
+        "мини свинка",
+        "мини пиг"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.1465,
+          "r": 0.1465,
+          "f": 0.1465,
+          "fr": 0.1465
+        },
+        "neon": {
+          "noPot": 0.4,
+          "r": 0.4,
+          "f": 0.4,
+          "fr": 0.4
+        },
+        "mega": {
+          "noPot": 1.4225,
+          "r": 1.4225,
+          "f": 1.4225,
+          "fr": 1.4225
+        }
+      }
+    },
+    {
+      "id": "hot-doggo",
+      "name": "Hot Doggo",
+      "category": "pet",
+      "ruNames": [
+        "хот догго",
+        "хот дог"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.1352,
+          "r": 0.1352,
+          "f": 0.1352,
+          "fr": 0.1352
+        },
+        "neon": {
+          "noPot": 0.3887,
+          "r": 0.3887,
+          "f": 0.3887,
+          "fr": 0.3887
+        },
+        "mega": {
+          "noPot": 1.4648,
+          "r": 1.4648,
+          "f": 1.4648,
+          "fr": 1.4648
+        }
+      }
+    },
+    {
+      "id": "undead-jousting-horse",
+      "name": "Undead Jousting Horse",
+      "category": "pet",
+      "ruNames": [
+        "зомби лошадь",
+        "нежить лошадь",
+        "лошадь рыцаря"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.1324,
+          "r": 0.1324,
+          "f": 0.1324,
+          "fr": 0.1324
+        },
+        "neon": {
+          "noPot": 0.4648,
+          "r": 0.4648,
+          "f": 0.4648,
+          "fr": 0.4648
+        },
+        "mega": {
+          "noPot": 1.831,
+          "r": 1.831,
+          "f": 1.831,
+          "fr": 1.831
+        }
+      }
+    },
+    {
+      "id": "goose",
+      "name": "Goose",
+      "category": "pet",
+      "ruNames": [
+        "гусь",
+        "гус"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.1296,
+          "r": 0.1296,
+          "f": 0.1296,
+          "fr": 0.1296
+        },
+        "neon": {
+          "noPot": 0.3211,
+          "r": 0.3211,
+          "f": 0.3211,
+          "fr": 0.3211
+        },
+        "mega": {
+          "noPot": 1.138,
+          "r": 1.138,
+          "f": 1.138,
+          "fr": 1.138
+        }
+      }
+    },
+    {
+      "id": "cow",
+      "name": "Cow",
+      "category": "pet",
+      "ruNames": [
+        "корова",
+        "ков"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.1197,
+          "r": 0.1225,
+          "f": 0.1239,
+          "fr": 0.1268
+        },
+        "neon": {
+          "noPot": 0.2704,
+          "r": 0.262,
+          "f": 0.262,
+          "fr": 0.2648
+        },
+        "mega": {
+          "noPot": 0.9718,
+          "r": 0.8113,
+          "f": 0.8113,
+          "fr": 0.8113
+        }
+      }
+    },
+    {
+      "id": "peppermint-penguin",
+      "name": "Peppermint Penguin",
+      "category": "pet",
+      "ruNames": [
+        "мятный пингвин",
+        "пепперминт"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.1225,
+          "r": 0.1225,
+          "f": 0.1225,
+          "fr": 0.1225
+        },
+        "neon": {
+          "noPot": 0.4366,
+          "r": 0.4366,
+          "f": 0.4366,
+          "fr": 0.4366
+        },
+        "mega": {
+          "noPot": 1.4507,
+          "r": 1.4507,
+          "f": 1.4507,
+          "fr": 1.4507
+        }
+      }
+    },
+    {
+      "id": "jekyll-hydra",
+      "name": "Jekyll Hydra",
+      "category": "pet",
+      "ruNames": [
+        "джекилл гидра",
+        "гидра"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.1183,
+          "r": 0.1183,
+          "f": 0.1183,
+          "fr": 0.1183
+        },
+        "neon": {
+          "noPot": 0.4282,
+          "r": 0.4282,
+          "f": 0.4282,
+          "fr": 0.4282
+        },
+        "mega": {
+          "noPot": 1.6761,
+          "r": 1.6761,
+          "f": 1.6761,
+          "fr": 1.6761
+        }
+      }
+    },
+    {
+      "id": "alpaca",
+      "name": "Alpaca",
+      "category": "pet",
+      "ruNames": [
+        "альпака"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.1141,
+          "r": 0.1141,
+          "f": 0.1141,
+          "fr": 0.1141
+        },
+        "neon": {
+          "noPot": 0.4113,
+          "r": 0.4113,
+          "f": 0.4113,
+          "fr": 0.4113
+        },
+        "mega": {
+          "noPot": 1.4789,
+          "r": 1.4789,
+          "f": 1.4789,
+          "fr": 1.4789
+        }
+      }
+    },
+    {
+      "id": "cabbit",
+      "name": "Cabbit",
+      "category": "pet",
+      "ruNames": [
+        "кэббит",
+        "каббит"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.107,
+          "r": 0.107,
+          "f": 0.107,
+          "fr": 0.107
+        },
+        "neon": {
+          "noPot": 0.3042,
+          "r": 0.3042,
+          "f": 0.3042,
+          "fr": 0.3042
+        },
+        "mega": {
+          "noPot": 1.1775,
+          "r": 1.1775,
+          "f": 1.1775,
+          "fr": 1.1775
+        }
+      }
+    },
+    {
+      "id": "fairy-bat-dragon",
+      "name": "Fairy Bat Dragon",
+      "category": "pet",
+      "ruNames": [
+        "фейри бат",
+        "фея бат"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.1056,
+          "r": 0.1056,
+          "f": 0.1056,
+          "fr": 0.1056
+        },
+        "neon": {
+          "noPot": 0.293,
+          "r": 0.293,
+          "f": 0.293,
+          "fr": 0.293
+        },
+        "mega": {
+          "noPot": 0.8451,
+          "r": 0.8451,
+          "f": 0.8451,
+          "fr": 0.8451
+        }
+      }
+    },
+    {
+      "id": "pelican",
+      "name": "Pelican",
+      "category": "pet",
+      "ruNames": [
+        "пеликан"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.1,
+          "r": 0.1,
+          "f": 0.1,
+          "fr": 0.1
+        },
+        "neon": {
+          "noPot": 0.4,
+          "r": 0.4,
+          "f": 0.4,
+          "fr": 0.4
+        },
+        "mega": {
+          "noPot": 1.6,
+          "r": 1.6,
+          "f": 1.6,
+          "fr": 1.6
+        }
+      }
+    },
+    {
+      "id": "sugar-glider",
+      "name": "Sugar Glider",
+      "category": "pet",
+      "ruNames": [
+        "сахарный поссум",
+        "сахарный планер"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0986,
+          "r": 0.0986,
+          "f": 0.0986,
+          "fr": 0.0986
+        },
+        "neon": {
+          "noPot": 0.2986,
+          "r": 0.2986,
+          "f": 0.2986,
+          "fr": 0.2986
+        },
+        "mega": {
+          "noPot": 1.1662,
+          "r": 1.1662,
+          "f": 1.1662,
+          "fr": 1.1662
+        }
+      }
+    },
+    {
+      "id": "monkey-king",
+      "name": "Monkey King",
+      "category": "pet",
+      "ruNames": [
+        "король обезьян",
+        "манки кинг"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.1944,
+          "r": 0.0944,
+          "f": 0.0944,
+          "fr": 0.0972
+        },
+        "neon": {
+          "noPot": 0.8028,
+          "r": 0.3803,
+          "f": 0.3803,
+          "fr": 0.3803
+        },
+        "mega": {
+          "noPot": 3.2676,
+          "r": 1.5493,
+          "f": 1.5493,
+          "fr": 1.5211
+        }
+      }
+    },
+    {
+      "id": "strawberry-tortle",
+      "name": "Strawberry Tortle",
+      "category": "pet",
+      "ruNames": [
+        "клубничная черепашка",
+        "клубничный туртл"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0944,
+          "r": 0.0944,
+          "f": 0.0944,
+          "fr": 0.0944
+        },
+        "neon": {
+          "noPot": 0.3775,
+          "r": 0.3775,
+          "f": 0.3775,
+          "fr": 0.3775
+        },
+        "mega": {
+          "noPot": 1.5099,
+          "r": 1.5099,
+          "f": 1.5099,
+          "fr": 1.5099
+        }
+      }
+    },
+    {
+      "id": "turtle",
+      "name": "Turtle",
+      "category": "pet",
+      "ruNames": [
+        "черепаха",
+        "туртл",
+        "череп"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0831,
+          "r": 0.0859,
+          "f": 0.0873,
+          "fr": 0.0901
+        },
+        "neon": {
+          "noPot": 0.1817,
+          "r": 0.1761,
+          "f": 0.1761,
+          "fr": 0.1789
+        },
+        "mega": {
+          "noPot": 0.6197,
+          "r": 0.3944,
+          "f": 0.3944,
+          "fr": 0.3944
+        }
+      }
+    },
+    {
+      "id": "mermicorn",
+      "name": "Mermicorn",
+      "category": "pet",
+      "ruNames": [
+        "мермикорн",
+        "морской единорог"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0901,
+          "r": 0.0901,
+          "f": 0.0901,
+          "fr": 0.0901
+        },
+        "neon": {
+          "noPot": 0.2873,
+          "r": 0.2873,
+          "f": 0.2873,
+          "fr": 0.2873
+        },
+        "mega": {
+          "noPot": 1.1408,
+          "r": 1.1408,
+          "f": 1.1408,
+          "fr": 1.1408
+        }
+      }
+    },
+    {
+      "id": "grim-dragon",
+      "name": "Grim Dragon",
+      "category": "pet",
+      "ruNames": [
+        "грим дракон",
+        "мрачный дракон"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0873,
+          "r": 0.0873,
+          "f": 0.0873,
+          "fr": 0.0873
+        },
+        "neon": {
+          "noPot": 0.2141,
+          "r": 0.2141,
+          "f": 0.2141,
+          "fr": 0.2141
+        },
+        "mega": {
+          "noPot": 0.7887,
+          "r": 0.7887,
+          "f": 0.7887,
+          "fr": 0.7887
+        }
+      }
+    },
+    {
+      "id": "siamese-cat",
+      "name": "Siamese Cat",
+      "category": "pet",
+      "ruNames": [
+        "сиамская кошка",
+        "сиам"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0817,
+          "r": 0.0817,
+          "f": 0.0817,
+          "fr": 0.0817
+        },
+        "neon": {
+          "noPot": 0.1859,
+          "r": 0.1859,
+          "f": 0.1859,
+          "fr": 0.1859
+        },
+        "mega": {
+          "noPot": 0.5127,
+          "r": 0.5127,
+          "f": 0.5127,
+          "fr": 0.5127
+        }
+      }
+    },
+    {
+      "id": "tilcayo",
+      "name": "Tilcayo",
+      "category": "pet",
+      "ruNames": [
+        "тилкайо"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0789,
+          "r": 0.0789,
+          "f": 0.0789,
+          "fr": 0.0789
+        },
+        "neon": {
+          "noPot": 0.3268,
+          "r": 0.3268,
+          "f": 0.3268,
+          "fr": 0.3268
+        },
+        "mega": {
+          "noPot": 1.3521,
+          "r": 1.3521,
+          "f": 1.3521,
+          "fr": 1.3521
+        }
+      }
+    },
+    {
+      "id": "frost-unicorn",
+      "name": "Frost Unicorn",
+      "category": "pet",
+      "ruNames": [
+        "фрост единорог",
+        "ледяной единорог"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0789,
+          "r": 0.0789,
+          "f": 0.0789,
+          "fr": 0.0789
+        },
+        "neon": {
+          "noPot": 0.2366,
+          "r": 0.2366,
+          "f": 0.2366,
+          "fr": 0.2366
+        },
+        "mega": {
+          "noPot": 0.9296,
+          "r": 0.9296,
+          "f": 0.9296,
+          "fr": 0.9296
+        }
+      }
+    },
+    {
+      "id": "unicorn",
+      "name": "Unicorn",
+      "category": "pet",
+      "ruNames": [
+        "единорог",
+        "юникорн",
+        "юни"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0039,
+          "r": 0.0048,
+          "f": 0.0054,
+          "fr": 0.0062
+        },
+        "neon": {
+          "noPot": 0.0135,
+          "r": 0.0155,
+          "f": 0.0169,
+          "fr": 0.0186
+        },
+        "mega": {
+          "noPot": 0.0423,
+          "r": 0.0462,
+          "f": 0.0496,
+          "fr": 0.0535
+        }
+      }
+    },
+    {
+      "id": "royal-mistletroll",
+      "name": "Royal Mistletroll",
+      "category": "pet",
+      "ruNames": [
+        "королевский мистлтролл",
+        "мистлтролл"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0732,
+          "r": 0.0732,
+          "f": 0.0732,
+          "fr": 0.0732
+        },
+        "neon": {
+          "noPot": 0.293,
+          "r": 0.293,
+          "f": 0.293,
+          "fr": 0.293
+        },
+        "mega": {
+          "noPot": 1.1831,
+          "r": 1.1831,
+          "f": 1.1831,
+          "fr": 1.1831
+        }
+      }
+    },
+    {
+      "id": "flamingo",
+      "name": "Flamingo",
+      "category": "pet",
+      "ruNames": [
+        "фламинго"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0845,
+          "r": 0.0845,
+          "f": 0.0845,
+          "fr": 0.0732
+        },
+        "neon": {
+          "noPot": 0.3521,
+          "r": 0.3493,
+          "f": 0.3493,
+          "fr": 0.2254
+        },
+        "mega": {
+          "noPot": 1.3239,
+          "r": 1.2676,
+          "f": 1.2676,
+          "fr": 0.8873
+        }
+      }
+    },
+    {
+      "id": "candyfloss-chick",
+      "name": "Candyfloss Chick",
+      "category": "pet",
+      "ruNames": [
+        "цыпленок сладкая вата",
+        "кэндифлосс"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0732,
+          "r": 0.0732,
+          "f": 0.0732,
+          "fr": 0.0732
+        },
+        "neon": {
+          "noPot": 0.2676,
+          "r": 0.2676,
+          "f": 0.2676,
+          "fr": 0.2676
+        },
+        "mega": {
+          "noPot": 1.0535,
+          "r": 1.0535,
+          "f": 1.0535,
+          "fr": 1.0535
+        }
+      }
+    },
+    {
+      "id": "werewolf",
+      "name": "Werewolf",
+      "category": "pet",
+      "ruNames": [
+        "оборотень",
+        "вэрвольф"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0704,
+          "r": 0.0704,
+          "f": 0.0704,
+          "fr": 0.0704
+        },
+        "neon": {
+          "noPot": 0.1915,
+          "r": 0.1915,
+          "f": 0.1915,
+          "fr": 0.1915
+        },
+        "mega": {
+          "noPot": 0.6197,
+          "r": 0.6197,
+          "f": 0.6197,
+          "fr": 0.6197
+        }
+      }
+    },
+    {
+      "id": "kangaroo",
+      "name": "Kangaroo",
+      "category": "pet",
+      "ruNames": [
+        "кенгуру",
+        "кенга"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0634,
+          "r": 0.0662,
+          "f": 0.0676,
+          "fr": 0.069
+        },
+        "neon": {
+          "noPot": 0.1352,
+          "r": 0.1324,
+          "f": 0.1324,
+          "fr": 0.1352
+        },
+        "mega": {
+          "noPot": 0.4169,
+          "r": 0.3099,
+          "f": 0.3099,
+          "fr": 0.3099
+        }
+      }
+    },
+    {
+      "id": "candicorn",
+      "name": "Candicorn",
+      "category": "pet",
+      "ruNames": [
+        "кандикорн",
+        "конфетный единорог"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0648,
+          "r": 0.0648,
+          "f": 0.0648,
+          "fr": 0.0648
+        },
+        "neon": {
+          "noPot": 0.1521,
+          "r": 0.1521,
+          "f": 0.1521,
+          "fr": 0.1521
+        },
+        "mega": {
+          "noPot": 0.4676,
+          "r": 0.4676,
+          "f": 0.4676,
+          "fr": 0.4676
+        }
+      }
+    },
+    {
+      "id": "bush-elephant",
+      "name": "Bush Elephant",
+      "category": "pet",
+      "ruNames": [
+        "кустарниковый слон",
+        "куст слон"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0648,
+          "r": 0.0648,
+          "f": 0.0648,
+          "fr": 0.0648
+        },
+        "neon": {
+          "noPot": 0.2028,
+          "r": 0.2028,
+          "f": 0.2028,
+          "fr": 0.2028
+        },
+        "mega": {
+          "noPot": 0.7831,
+          "r": 0.7831,
+          "f": 0.7831,
+          "fr": 0.7831
+        }
+      }
+    },
+    {
+      "id": "frostbite-bear",
+      "name": "Frostbite Bear",
+      "category": "pet",
+      "ruNames": [
+        "морозный медведь",
+        "фростбайт"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.062,
+          "r": 0.062,
+          "f": 0.062,
+          "fr": 0.062
+        },
+        "neon": {
+          "noPot": 0.2254,
+          "r": 0.2254,
+          "f": 0.2254,
+          "fr": 0.2254
+        },
+        "mega": {
+          "noPot": 0.8873,
+          "r": 0.8873,
+          "f": 0.8873,
+          "fr": 0.8873
+        }
+      }
+    },
+    {
+      "id": "elephant",
+      "name": "Elephant",
+      "category": "pet",
+      "ruNames": [
+        "слон"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0606,
+          "r": 0.0606,
+          "f": 0.0606,
+          "fr": 0.0606
+        },
+        "neon": {
+          "noPot": 0.1606,
+          "r": 0.1606,
+          "f": 0.1606,
+          "fr": 0.1606
+        },
+        "mega": {
+          "noPot": 0.5775,
+          "r": 0.5775,
+          "f": 0.5775,
+          "fr": 0.5775
+        }
+      }
+    },
+    {
+      "id": "albino-monkey",
+      "name": "Albino Monkey",
+      "category": "pet",
+      "ruNames": [
+        "альбинос обезьяна",
+        "белая обезьяна"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0535,
+          "r": 0.0563,
+          "f": 0.0577,
+          "fr": 0.0606
+        },
+        "neon": {
+          "noPot": 0.1915,
+          "r": 0.1606,
+          "f": 0.1606,
+          "fr": 0.1634
+        },
+        "mega": {
+          "noPot": 0.8028,
+          "r": 0.6338,
+          "f": 0.6338,
+          "fr": 0.6197
+        }
+      }
+    },
+    {
+      "id": "tortoiseshell-guinea-pig",
+      "name": "Tortoiseshell Guinea Pig",
+      "category": "pet",
+      "ruNames": [
+        "черепаховая морская свинка",
+        "морская свинка"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0563,
+          "r": 0.0563,
+          "f": 0.0563,
+          "fr": 0.0563
+        },
+        "neon": {
+          "noPot": 0.2282,
+          "r": 0.2282,
+          "f": 0.2282,
+          "fr": 0.2282
+        },
+        "mega": {
+          "noPot": 0.9296,
+          "r": 0.9296,
+          "f": 0.9296,
+          "fr": 0.9296
+        }
+      }
+    },
+    {
+      "id": "tio-de-nadal",
+      "name": "Tio De Nadal",
+      "category": "pet",
+      "ruNames": [
+        "тио де надаль"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0563,
+          "r": 0.0563,
+          "f": 0.0563,
+          "fr": 0.0563
+        },
+        "neon": {
+          "noPot": 0.2254,
+          "r": 0.2254,
+          "f": 0.2254,
+          "fr": 0.2254
+        },
+        "mega": {
+          "noPot": 0.9155,
+          "r": 0.9155,
+          "f": 0.9155,
+          "fr": 0.9155
+        }
+      }
+    },
+    {
+      "id": "border-collie",
+      "name": "Border Collie",
+      "category": "pet",
+      "ruNames": [
+        "бордер колли",
+        "колли"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0549,
+          "r": 0.0549,
+          "f": 0.0549,
+          "fr": 0.0549
+        },
+        "neon": {
+          "noPot": 0.1577,
+          "r": 0.1577,
+          "f": 0.1577,
+          "fr": 0.1577
+        },
+        "mega": {
+          "noPot": 0.6141,
+          "r": 0.6141,
+          "f": 0.6141,
+          "fr": 0.6141
+        }
+      }
+    },
+    {
+      "id": "lion",
+      "name": "Lion",
+      "category": "pet",
+      "ruNames": [
+        "лев"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0507,
+          "r": 0.0507,
+          "f": 0.0507,
+          "fr": 0.0507
+        },
+        "neon": {
+          "noPot": 0.1479,
+          "r": 0.1479,
+          "f": 0.1479,
+          "fr": 0.1479
+        },
+        "mega": {
+          "noPot": 0.5859,
+          "r": 0.5859,
+          "f": 0.5859,
+          "fr": 0.5859
+        }
+      }
+    },
+    {
+      "id": "crocodile",
+      "name": "Crocodile",
+      "category": "pet",
+      "ruNames": [
+        "крокодил",
+        "крок"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0507,
+          "r": 0.0507,
+          "f": 0.0507,
+          "fr": 0.0507
+        },
+        "neon": {
+          "noPot": 0.138,
+          "r": 0.138,
+          "f": 0.138,
+          "fr": 0.138
+        },
+        "mega": {
+          "noPot": 0.3944,
+          "r": 0.5014,
+          "f": 0.5014,
+          "fr": 0.5014
+        }
+      }
+    },
+    {
+      "id": "caterpillar",
+      "name": "Caterpillar",
+      "category": "pet",
+      "ruNames": [
+        "гусеница"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0465,
+          "r": 0.0465,
+          "f": 0.0465,
+          "fr": 0.0465
+        },
+        "neon": {
+          "noPot": 0.1775,
+          "r": 0.1775,
+          "f": 0.1775,
+          "fr": 0.1775
+        },
+        "mega": {
+          "noPot": 0.693,
+          "r": 0.693,
+          "f": 0.693,
+          "fr": 0.693
+        }
+      }
+    },
+    {
+      "id": "blue-dog",
+      "name": "Blue Dog",
+      "category": "pet",
+      "ruNames": [
+        "синяя собака",
+        "блу дог"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0465,
+          "r": 0.0465,
+          "f": 0.0465,
+          "fr": 0.0465
+        },
+        "neon": {
+          "noPot": 0.1831,
+          "r": 0.1831,
+          "f": 0.1831,
+          "fr": 0.1831
+        },
+        "mega": {
+          "noPot": 0.6901,
+          "r": 0.6901,
+          "f": 0.6901,
+          "fr": 0.6901
+        }
+      }
+    },
+    {
+      "id": "shark-puppy",
+      "name": "Shark Puppy",
+      "category": "pet",
+      "ruNames": [
+        "акуленок",
+        "акула щенок"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0437,
+          "r": 0.0437,
+          "f": 0.0437,
+          "fr": 0.0437
+        },
+        "neon": {
+          "noPot": 0.1465,
+          "r": 0.1465,
+          "f": 0.1465,
+          "fr": 0.1465
+        },
+        "mega": {
+          "noPot": 0.5183,
+          "r": 0.5183,
+          "f": 0.5183,
+          "fr": 0.5183
+        }
+      }
+    },
+    {
+      "id": "winged-tiger",
+      "name": "Winged Tiger",
+      "category": "pet",
+      "ruNames": [
+        "крылатый тигр",
+        "вингед тайгер"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0437,
+          "r": 0.0437,
+          "f": 0.0437,
+          "fr": 0.0437
+        },
+        "neon": {
+          "noPot": 0.1718,
+          "r": 0.1718,
+          "f": 0.1718,
+          "fr": 0.1718
+        },
+        "mega": {
+          "noPot": 0.6873,
+          "r": 0.6873,
+          "f": 0.6873,
+          "fr": 0.6873
+        }
+      }
+    },
+    {
+      "id": "black-chested-pheasant",
+      "name": "Black-Chested Pheasant",
+      "category": "pet",
+      "ruNames": [
+        "фазан",
+        "черногрудый фазан"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0437,
+          "r": 0.0437,
+          "f": 0.0437,
+          "fr": 0.0437
+        },
+        "neon": {
+          "noPot": 0.1746,
+          "r": 0.1746,
+          "f": 0.1746,
+          "fr": 0.1746
+        },
+        "mega": {
+          "noPot": 1.1408,
+          "r": 0.7183,
+          "f": 0.7183,
+          "fr": 0.7183
+        }
+      }
+    },
+    {
+      "id": "moonbeam-peacock",
+      "name": "Moonbeam Peacock",
+      "category": "pet",
+      "ruNames": [
+        "лунный павлин",
+        "павлин"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0408,
+          "r": 0.0408,
+          "f": 0.0408,
+          "fr": 0.0408
+        },
+        "neon": {
+          "noPot": 0.1634,
+          "r": 0.1634,
+          "f": 0.1634,
+          "fr": 0.1634
+        },
+        "mega": {
+          "noPot": 0.6648,
+          "r": 0.6648,
+          "f": 0.6648,
+          "fr": 0.6648
+        }
+      }
+    },
+    {
+      "id": "munchkin-cat",
+      "name": "Munchkin Cat",
+      "category": "pet",
+      "ruNames": [
+        "манчкин",
+        "кошка манчкин"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0408,
+          "r": 0.0408,
+          "f": 0.0408,
+          "fr": 0.0408
+        },
+        "neon": {
+          "noPot": 0.1183,
+          "r": 0.1183,
+          "f": 0.1183,
+          "fr": 0.1183
+        },
+        "mega": {
+          "noPot": 0.3211,
+          "r": 0.3211,
+          "f": 0.3211,
+          "fr": 0.3211
+        }
+      }
+    },
+    {
+      "id": "jellyfish",
+      "name": "Jellyfish",
+      "category": "pet",
+      "ruNames": [
+        "медуза",
+        "джеллифиш"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0394,
+          "r": 0.0394,
+          "f": 0.0394,
+          "fr": 0.0394
+        },
+        "neon": {
+          "noPot": 0.1282,
+          "r": 0.1282,
+          "f": 0.1282,
+          "fr": 0.1282
+        },
+        "mega": {
+          "noPot": 0.5127,
+          "r": 0.5127,
+          "f": 0.5127,
+          "fr": 0.5127
+        }
+      }
+    },
+    {
+      "id": "pig",
+      "name": "Pig",
+      "category": "pet",
+      "ruNames": [
+        "свинья",
+        "свинка",
+        "пиг"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.038,
+          "r": 0.038,
+          "f": 0.038,
+          "fr": 0.038
+        },
+        "neon": {
+          "noPot": 0.0803,
+          "r": 0.0803,
+          "f": 0.0803,
+          "fr": 0.0803
+        },
+        "mega": {
+          "noPot": 0.2535,
+          "r": 0.2535,
+          "f": 0.2535,
+          "fr": 0.2535
+        }
+      }
+    },
+    {
+      "id": "emperor-gorilla",
+      "name": "Emperor Gorilla",
+      "category": "pet",
+      "ruNames": [
+        "император горилла",
+        "горилла"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0344,
+          "r": 0.0344,
+          "f": 0.0344,
+          "fr": 0.0344
+        },
+        "neon": {
+          "noPot": 0.138,
+          "r": 0.138,
+          "f": 0.138,
+          "fr": 0.138
+        },
+        "mega": {
+          "noPot": 0.5521,
+          "r": 0.5521,
+          "f": 0.5521,
+          "fr": 0.5521
+        }
+      }
+    },
+    {
+      "id": "arctic-fox",
+      "name": "Arctic Fox",
+      "category": "pet",
+      "ruNames": [
+        "арктическая лиса",
+        "песец",
+        "арктик фокс"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0338,
+          "r": 0.0338,
+          "f": 0.0338,
+          "fr": 0.0338
+        },
+        "neon": {
+          "noPot": 0.0817,
+          "r": 0.0817,
+          "f": 0.0817,
+          "fr": 0.0817
+        },
+        "mega": {
+          "noPot": 0.3042,
+          "r": 0.3042,
+          "f": 0.3042,
+          "fr": 0.3042
+        }
+      }
+    },
+    {
+      "id": "mechapup",
+      "name": "Mechapup",
+      "category": "pet",
+      "ruNames": [
+        "мехапап",
+        "робот пес"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0338,
+          "r": 0.0338,
+          "f": 0.0338,
+          "fr": 0.0338
+        },
+        "neon": {
+          "noPot": 0.1352,
+          "r": 0.1352,
+          "f": 0.1352,
+          "fr": 0.1352
+        },
+        "mega": {
+          "noPot": 0.5408,
+          "r": 0.5408,
+          "f": 0.5408,
+          "fr": 0.5408
+        }
+      }
+    },
+    {
+      "id": "sugar-axolotl",
+      "name": "Sugar Axolotl",
+      "category": "pet",
+      "ruNames": [
+        "сахарный аксолотль",
+        "аксолотль"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0332,
+          "r": 0.0332,
+          "f": 0.0332,
+          "fr": 0.0332
+        },
+        "neon": {
+          "noPot": 0.1338,
+          "r": 0.1338,
+          "f": 0.1338,
+          "fr": 0.1338
+        },
+        "mega": {
+          "noPot": 0.5352,
+          "r": 0.5352,
+          "f": 0.5352,
+          "fr": 0.5352
+        }
+      }
+    },
+    {
+      "id": "irish-water-spaniel",
+      "name": "Irish Water Spaniel",
+      "category": "pet",
+      "ruNames": [
+        "ирландский водяной спаниель",
+        "спаниель"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0324,
+          "r": 0.0324,
+          "f": 0.0324,
+          "fr": 0.0324
+        },
+        "neon": {
+          "noPot": 0.1296,
+          "r": 0.1296,
+          "f": 0.1296,
+          "fr": 0.1296
+        },
+        "mega": {
+          "noPot": 0.5183,
+          "r": 0.5183,
+          "f": 0.5183,
+          "fr": 0.5183
+        }
+      }
+    },
+    {
+      "id": "pink-cat",
+      "name": "Pink Cat",
+      "category": "pet",
+      "ruNames": [
+        "розовая кошка",
+        "пинк кэт"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0315,
+          "r": 0.0315,
+          "f": 0.0315,
+          "fr": 0.0315
+        },
+        "neon": {
+          "noPot": 0.0986,
+          "r": 0.0986,
+          "f": 0.0986,
+          "fr": 0.0986
+        },
+        "mega": {
+          "noPot": 0.3887,
+          "r": 0.3887,
+          "f": 0.3887,
+          "fr": 0.3887
+        }
+      }
+    },
+    {
+      "id": "giant-anteater",
+      "name": "Giant Anteater",
+      "category": "pet",
+      "ruNames": [
+        "муравьед",
+        "гигантский муравьед"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0313,
+          "r": 0.0313,
+          "f": 0.0313,
+          "fr": 0.0313
+        },
+        "neon": {
+          "noPot": 0.1254,
+          "r": 0.1254,
+          "f": 0.1254,
+          "fr": 0.1254
+        },
+        "mega": {
+          "noPot": 0.5014,
+          "r": 0.5014,
+          "f": 0.5014,
+          "fr": 0.5014
+        }
+      }
+    },
+    {
+      "id": "bald-eagle",
+      "name": "Bald Eagle",
+      "category": "pet",
+      "ruNames": [
+        "белоголовый орлан",
+        "орел"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0282,
+          "r": 0.0282,
+          "f": 0.0282,
+          "fr": 0.0282
+        },
+        "neon": {
+          "noPot": 0.1127,
+          "r": 0.1127,
+          "f": 0.1127,
+          "fr": 0.1127
+        },
+        "mega": {
+          "noPot": 0.4507,
+          "r": 0.4507,
+          "f": 0.4507,
+          "fr": 0.4507
+        }
+      }
+    },
+    {
+      "id": "goat",
+      "name": "Goat",
+      "category": "pet",
+      "ruNames": [
+        "коза",
+        "козел"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0259,
+          "r": 0.0259,
+          "f": 0.0259,
+          "fr": 0.0259
+        },
+        "neon": {
+          "noPot": 0.1042,
+          "r": 0.1042,
+          "f": 0.1042,
+          "fr": 0.1042
+        },
+        "mega": {
+          "noPot": 0.4169,
+          "r": 0.4169,
+          "f": 0.4169,
+          "fr": 0.4169
+        }
+      }
+    },
+    {
+      "id": "lion-cub",
+      "name": "Lion Cub",
+      "category": "pet",
+      "ruNames": [
+        "львенок",
+        "маленький лев"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.027,
+          "r": 0.027,
+          "f": 0.027,
+          "fr": 0.027
+        },
+        "neon": {
+          "noPot": 0.107,
+          "r": 0.107,
+          "f": 0.107,
+          "fr": 0.107
+        },
+        "mega": {
+          "noPot": 0.4282,
+          "r": 0.4282,
+          "f": 0.4282,
+          "fr": 0.4282
+        }
+      }
+    },
+    {
+      "id": "honey-badger",
+      "name": "Honey Badger",
+      "category": "pet",
+      "ruNames": [
+        "медоед",
+        "хани бэджер"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0228,
+          "r": 0.0228,
+          "f": 0.0228,
+          "fr": 0.0228
+        },
+        "neon": {
+          "noPot": 0.0915,
+          "r": 0.0915,
+          "f": 0.0915,
+          "fr": 0.0915
+        },
+        "mega": {
+          "noPot": 0.3662,
+          "r": 0.3662,
+          "f": 0.3662,
+          "fr": 0.3662
+        }
+      }
+    },
+    {
+      "id": "puffin",
+      "name": "Puffin",
+      "category": "pet",
+      "ruNames": [
+        "тупик",
+        "паффин"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0225,
+          "r": 0.0225,
+          "f": 0.0225,
+          "fr": 0.0225
+        },
+        "neon": {
+          "noPot": 0.0901,
+          "r": 0.0901,
+          "f": 0.0901,
+          "fr": 0.0901
+        },
+        "mega": {
+          "noPot": 0.3606,
+          "r": 0.3606,
+          "f": 0.3606,
+          "fr": 0.3606
+        }
+      }
+    },
+    {
+      "id": "shrew",
+      "name": "Shrew",
+      "category": "pet",
+      "ruNames": [
+        "землеройка",
+        "шрю"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0211,
+          "r": 0.0211,
+          "f": 0.0211,
+          "fr": 0.0211
+        },
+        "neon": {
+          "noPot": 0.0789,
+          "r": 0.0789,
+          "f": 0.0789,
+          "fr": 0.0789
+        },
+        "mega": {
+          "noPot": 0.3155,
+          "r": 0.3155,
+          "f": 0.3155,
+          "fr": 0.3155
+        }
+      }
+    },
+    {
+      "id": "zombie-buffalo",
+      "name": "Zombie Buffalo",
+      "category": "pet",
+      "ruNames": [
+        "зомби буйвол",
+        "буффало"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0211,
+          "r": 0.0211,
+          "f": 0.0211,
+          "fr": 0.0211
+        },
+        "neon": {
+          "noPot": 0.0789,
+          "r": 0.0789,
+          "f": 0.0789,
+          "fr": 0.0789
+        },
+        "mega": {
+          "noPot": 0.3042,
+          "r": 0.3042,
+          "f": 0.3042,
+          "fr": 0.3042
+        }
+      }
+    },
+    {
+      "id": "phantom-dragon",
+      "name": "Phantom Dragon",
+      "category": "pet",
+      "ruNames": [
+        "фантом дракон",
+        "призрачный дракон"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0203,
+          "r": 0.0203,
+          "f": 0.0203,
+          "fr": 0.0203
+        },
+        "neon": {
+          "noPot": 0.0761,
+          "r": 0.0761,
+          "f": 0.0761,
+          "fr": 0.0761
+        },
+        "mega": {
+          "noPot": 0.2986,
+          "r": 0.2986,
+          "f": 0.2986,
+          "fr": 0.2986
+        }
+      }
+    },
+    {
+      "id": "groundhog",
+      "name": "Groundhog",
+      "category": "pet",
+      "ruNames": [
+        "сурок",
+        "граундхог"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0197,
+          "r": 0.0197,
+          "f": 0.0197,
+          "fr": 0.0197
+        },
+        "neon": {
+          "noPot": 0.0789,
+          "r": 0.0789,
+          "f": 0.0789,
+          "fr": 0.0789
+        },
+        "mega": {
+          "noPot": 0.3155,
+          "r": 0.3155,
+          "f": 0.3155,
+          "fr": 0.3155
+        }
+      }
+    },
+    {
+      "id": "nessie",
+      "name": "Nessie",
+      "category": "pet",
+      "ruNames": [
+        "несси",
+        "лохнесское чудовище"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0197,
+          "r": 0.0197,
+          "f": 0.0197,
+          "fr": 0.0197
+        },
+        "neon": {
+          "noPot": 0.0789,
+          "r": 0.0789,
+          "f": 0.0789,
+          "fr": 0.0789
+        },
+        "mega": {
+          "noPot": 0.3155,
+          "r": 0.3155,
+          "f": 0.3155,
+          "fr": 0.3155
+        }
+      }
+    },
+    {
+      "id": "meerkat",
+      "name": "Meerkat",
+      "category": "pet",
+      "ruNames": [
+        "сурикат",
+        "миркат"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0186,
+          "r": 0.0186,
+          "f": 0.0186,
+          "fr": 0.0186
+        },
+        "neon": {
+          "noPot": 0.0746,
+          "r": 0.0746,
+          "f": 0.0746,
+          "fr": 0.0746
+        },
+        "mega": {
+          "noPot": 0.2986,
+          "r": 0.2986,
+          "f": 0.2986,
+          "fr": 0.2986
+        }
+      }
+    },
+    {
+      "id": "polar-bear",
+      "name": "Polar Bear",
+      "category": "pet",
+      "ruNames": [
+        "полярный медведь",
+        "белый медведь"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0158,
+          "r": 0.0158,
+          "f": 0.0158,
+          "fr": 0.0158
+        },
+        "neon": {
+          "noPot": 0.0521,
+          "r": 0.0521,
+          "f": 0.0521,
+          "fr": 0.0521
+        },
+        "mega": {
+          "noPot": 0.2085,
+          "r": 0.2085,
+          "f": 0.2085,
+          "fr": 0.2085
+        }
+      }
+    },
+    {
+      "id": "brown-bear",
+      "name": "Brown Bear",
+      "category": "pet",
+      "ruNames": [
+        "бурый медведь",
+        "коричневый медведь"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0158,
+          "r": 0.0158,
+          "f": 0.0158,
+          "fr": 0.0158
+        },
+        "neon": {
+          "noPot": 0.0563,
+          "r": 0.0563,
+          "f": 0.0563,
+          "fr": 0.0563
+        },
+        "mega": {
+          "noPot": 0.2028,
+          "r": 0.2028,
+          "f": 0.2028,
+          "fr": 0.2028
+        }
+      }
+    },
+    {
+      "id": "hyena",
+      "name": "Hyena",
+      "category": "pet",
+      "ruNames": [
+        "гиена"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0141,
+          "r": 0.0141,
+          "f": 0.0141,
+          "fr": 0.0141
+        },
+        "neon": {
+          "noPot": 0.0563,
+          "r": 0.0563,
+          "f": 0.0563,
+          "fr": 0.0563
+        },
+        "mega": {
+          "noPot": 0.2254,
+          "r": 0.2254,
+          "f": 0.2254,
+          "fr": 0.2254
+        }
+      }
+    },
+    {
+      "id": "platypus",
+      "name": "Platypus",
+      "category": "pet",
+      "ruNames": [
+        "утконос"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0132,
+          "r": 0.0132,
+          "f": 0.0132,
+          "fr": 0.0132
+        },
+        "neon": {
+          "noPot": 0.0535,
+          "r": 0.0535,
+          "f": 0.0535,
+          "fr": 0.0535
+        },
+        "mega": {
+          "noPot": 0.2141,
+          "r": 0.2141,
+          "f": 0.2141,
+          "fr": 0.2141
+        }
+      }
+    },
+    {
+      "id": "swan",
+      "name": "Swan",
+      "category": "pet",
+      "ruNames": [
+        "лебедь"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0073,
+          "r": 0.0073,
+          "f": 0.0073,
+          "fr": 0.0073
+        },
+        "neon": {
+          "noPot": 0.0296,
+          "r": 0.0296,
+          "f": 0.0296,
+          "fr": 0.0296
+        },
+        "mega": {
+          "noPot": 0.1183,
+          "r": 0.1183,
+          "f": 0.1183,
+          "fr": 0.1183
+        }
+      }
+    },
+    {
+      "id": "dog",
+      "name": "Dog",
+      "category": "pet",
+      "ruNames": [
+        "собака",
+        "пес",
+        "дог"
+      ],
+      "demand": "Low",
+      "values": {
+        "regular": {
+          "noPot": 0.0017,
+          "r": 0.0017,
+          "f": 0.0017,
+          "fr": 0.0017
+        },
+        "neon": {
+          "noPot": 0.0028,
+          "r": 0.0028,
+          "f": 0.0028,
+          "fr": 0.0028
+        },
+        "mega": {
+          "noPot": 0.0042,
+          "r": 0.0042,
+          "f": 0.0042,
+          "fr": 0.0042
+        }
+      }
+    },
+    {
+      "id": "cat",
+      "name": "Cat",
+      "category": "pet",
+      "ruNames": [
+        "кошка",
+        "кот",
+        "кэт"
+      ],
+      "demand": "Low",
+      "values": {
+        "regular": {
+          "noPot": 0.0017,
+          "r": 0.0017,
+          "f": 0.0017,
+          "fr": 0.0017
+        },
+        "neon": {
+          "noPot": 0.0028,
+          "r": 0.0028,
+          "f": 0.0028,
+          "fr": 0.0028
+        },
+        "mega": {
+          "noPot": 0.0042,
+          "r": 0.0042,
+          "f": 0.0042,
+          "fr": 0.0042
+        }
+      }
+    },
+    {
+      "id": "rabbit",
+      "name": "Rabbit",
+      "category": "pet",
+      "ruNames": [
+        "кролик",
+        "заяц",
+        "рэббит"
+      ],
+      "demand": "Low",
+      "values": {
+        "regular": {
+          "noPot": 0.0017,
+          "r": 0.0017,
+          "f": 0.0017,
+          "fr": 0.0017
+        },
+        "neon": {
+          "noPot": 0.0028,
+          "r": 0.0028,
+          "f": 0.0028,
+          "fr": 0.0028
+        },
+        "mega": {
+          "noPot": 0.0056,
+          "r": 0.0056,
+          "f": 0.0056,
+          "fr": 0.0056
+        }
+      }
+    },
+    {
+      "id": "red-panda",
+      "name": "Red Panda",
+      "category": "pet",
+      "ruNames": [
+        "красная панда",
+        "ред панда"
+      ],
+      "demand": "Low",
+      "values": {
+        "regular": {
+          "noPot": 0.0018,
+          "r": 0.0018,
+          "f": 0.0018,
+          "fr": 0.0018
+        },
+        "neon": {
+          "noPot": 0.0037,
+          "r": 0.0037,
+          "f": 0.0037,
+          "fr": 0.0037
+        },
+        "mega": {
+          "noPot": 0.0085,
+          "r": 0.0085,
+          "f": 0.0085,
+          "fr": 0.0085
+        }
+      }
+    },
+    {
+      "id": "otter",
+      "name": "Otter",
+      "category": "pet",
+      "ruNames": [
+        "выдра",
+        "оттер"
+      ],
+      "demand": "Low",
+      "values": {
+        "regular": {
+          "noPot": 0.0017,
+          "r": 0.0017,
+          "f": 0.0017,
+          "fr": 0.0017
+        },
+        "neon": {
+          "noPot": 0.0028,
+          "r": 0.0028,
+          "f": 0.0028,
+          "fr": 0.0028
+        },
+        "mega": {
+          "noPot": 0.0045,
+          "r": 0.0045,
+          "f": 0.0045,
+          "fr": 0.0045
+        }
+      }
+    },
+    {
+      "id": "beaver",
+      "name": "Beaver",
+      "category": "pet",
+      "ruNames": [
+        "бобер",
+        "бобёр"
+      ],
+      "demand": "Low",
+      "values": {
+        "regular": {
+          "noPot": 0.0017,
+          "r": 0.0017,
+          "f": 0.0017,
+          "fr": 0.0017
+        },
+        "neon": {
+          "noPot": 0.0028,
+          "r": 0.0028,
+          "f": 0.0028,
+          "fr": 0.0028
+        },
+        "mega": {
+          "noPot": 0.0056,
+          "r": 0.0056,
+          "f": 0.0056,
+          "fr": 0.0056
+        }
+      }
+    },
+    {
+      "id": "bandicoot",
+      "name": "Bandicoot",
+      "category": "pet",
+      "ruNames": [
+        "бандикут"
+      ],
+      "demand": "Low",
+      "values": {
+        "regular": {
+          "noPot": 0.002,
+          "r": 0.002,
+          "f": 0.002,
+          "fr": 0.002
+        },
+        "neon": {
+          "noPot": 0.0039,
+          "r": 0.0039,
+          "f": 0.0039,
+          "fr": 0.0039
+        },
+        "mega": {
+          "noPot": 0.0113,
+          "r": 0.0113,
+          "f": 0.0113,
+          "fr": 0.0113
+        }
+      }
+    },
+    {
+      "id": "chicken",
+      "name": "Chicken",
+      "category": "pet",
+      "ruNames": [
+        "курица",
+        "цыпленок"
+      ],
+      "demand": "Medium",
+      "values": {
+        "regular": {
+          "noPot": 0.0059,
+          "r": 0.0059,
+          "f": 0.0059,
+          "fr": 0.0059
+        },
+        "neon": {
+          "noPot": 0.0225,
+          "r": 0.0225,
+          "f": 0.0225,
+          "fr": 0.0225
+        },
+        "mega": {
+          "noPot": 0.0901,
+          "r": 0.0901,
+          "f": 0.0901,
+          "fr": 0.0901
+        }
+      }
+    },
+    {
+      "id": "ride-potion",
+      "name": "Ride Potion",
+      "category": "item",
+      "ruNames": [
+        "райд зелье",
+        "зелье езды",
+        "рп"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0158,
+          "r": 0.0158,
+          "f": 0.0158,
+          "fr": 0.0158
+        },
+        "neon": {
+          "noPot": 0.0158,
+          "r": 0.0158,
+          "f": 0.0158,
+          "fr": 0.0158
+        },
+        "mega": {
+          "noPot": 0.0158,
+          "r": 0.0158,
+          "f": 0.0158,
+          "fr": 0.0158
+        }
+      }
+    },
+    {
+      "id": "fly-potion",
+      "name": "Fly Potion",
+      "category": "item",
+      "ruNames": [
+        "флай зелье",
+        "зелье полета",
+        "фп"
+      ],
+      "demand": "High",
+      "values": {
+        "regular": {
+          "noPot": 0.0263,
+          "r": 0.0263,
+          "f": 0.0263,
+          "fr": 0.0263
+        },
+        "neon": {
+          "noPot": 0.0263,
+          "r": 0.0263,
+          "f": 0.0263,
+          "fr": 0.0263
+        },
+        "mega": {
+          "noPot": 0.0263,
+          "r": 0.0263,
+          "f": 0.0263,
+          "fr": 0.0263
+        }
+      }
+    }
+  ]
+}

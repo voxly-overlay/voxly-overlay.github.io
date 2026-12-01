@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roblox RU Chat Overlay — Прототип</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background: linear-gradient(135deg, #2b5876 0%, #4e4376 100%);
+      height: 100vh;
+      overflow: hidden;
+      color: #fff;
+      user-select: none;
+    }
+
+    .game-bg-hint {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    /* Основное окно оверлея */
+    .overlay-window {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      width: 380px;
+      height: 340px;
+      background: rgba(18, 20, 26, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+      transition: opacity 0.25s ease, background 0.25s ease, height 0.3s ease;
+      overflow: hidden;
+    }
+
+    /* Режим "В игре" */
+    .overlay-window.passive-mode {
+      background: rgba(18, 20, 26, 0.35);
+      border-color: transparent;
+      box-shadow: none;
+    }
+
+    /* Свёрнутый режим */
+    .overlay-window.collapsed {
+      height: 38px;
+    }
+
+    .overlay-window.collapsed .tabs,
+    .overlay-window.collapsed .chat-messages,
+    .overlay-window.collapsed .chat-input-area,
+    .overlay-window.collapsed .report-modal {
+      display: none !important;
+    }
+
+    /* ======= ИСПРАВЛЕННАЯ ШАПКА ======= */
+    .overlay-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 8px 0 12px;
+      height: 38px;
+      background: rgba(255, 255, 255, 0.05);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px 12px 0 0;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .overlay-window.collapsed .overlay-header {
+      border-bottom: none;
+      border-radius: 12px;
+    }
+
+    .server-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #a3e635;
+      font-weight: 600;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .server-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #ddd;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      background: #a3e635;
+      border-radius: 50%;
+      box-shadow: 0 0 6px #a3e635;
+      flex-shrink: 0;
+    }
+
+    .header-controls {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+      margin-left: 8px;
+    }
+
+    .header-controls button {
+      background: rgba(255, 255, 255, 0.08);
+      border: none;
+      color: #ddd;
+      width: 28px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .header-controls button:hover {
+      background: rgba(255, 255, 255, 0.2);
+      color: #fff;
+    }
+
+    /* Вкладки чата */
+    .tabs {
+      display: flex;
+      padding: 6px 10px 0;
+      gap: 6px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+    }
+
+    .tab {
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      color: #aaa;
+      border: none;
+      background: none;
+      border-bottom: 2px solid transparent;
+      transition: 0.2s;
+    }
+
+    .tab.active {
+      color: #fff;
+      font-weight: 600;
+      border-bottom-color: #38bdf8;
+    }
+
+    /* Лента сообщений */
+    .chat-messages {
+      flex: 1;
+      padding: 10px 12px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      line-height: 1.4;
+      user-select: text;
+    }
+
+    .chat-messages::-webkit-scrollbar {
+      width: 4px;
+    }
+    .chat-messages::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+    }
+
+    .msg {
+      position: relative;
+      padding: 4px 26px 4px 6px;
+      border-radius: 6px;
+      word-wrap: break-word;
+    }
+
+    .msg:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .msg-author {
+      font-weight: 700;
+      margin-right: 5px;
+    }
+
+    .vip-tag {
+      background: linear-gradient(90deg, #f59e0b, #ef4444);
+      color: #fff;
+      font-size: 10px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+
+    .report-btn {
+      position: absolute;
+      right: 4px;
+      top: 4px;
+      background: transparent;
+      border: none;
+      color: #888;
+      cursor: pointer;
+      font-size: 12px;
+      opacity: 0;
+      transition: opacity 0.15s;
+      padding: 0;
+    }
+
+    .msg:hover .report-btn {
+      opacity: 1;
+    }
+
+    .report-btn:hover {
+      color: #ef4444;
+    }
+
+    .system-msg {
+      font-size: 11px;
+      color: #94a3b8;
+      font-style: italic;
+      padding: 2px 6px;
+    }
+
+    .warn-msg {
+      font-size: 11px;
+      color: #f87171;
+      background: rgba(239, 68, 68, 0.15);
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+
+    /* Поле ввода */
+    .chat-input-area {
+      padding: 8px 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .chat-input-area input {
+      flex: 1;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      padding: 7px 10px;
+      color: #fff;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .chat-input-area input:focus {
+      border-color: #38bdf8;
+    }
+
+    .chat-input-area button {
+      background: #0284c7;
+      border: none;
+      color: #fff;
+      padding: 0 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    .chat-input-area button:hover {
+      background: #0369a1;
+    }
+
+    /* Модальное окно жалобы */
+    .report-modal {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 17, 22, 0.95);
+      border-radius: 12px;
+      padding: 16px;
+      flex-direction: column;
+      justify-content: center;
+      gap: 10px;
+      z-index: 10;
+    }
+
+    .report-modal.open {
+      display: flex;
+    }
+
+    .report-modal h4 {
+      font-size: 14px;
+      color: #f87171;
+    }
+
+    .report-option {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #fff;
+      padding: 8px;
+      border-radius: 6px;
+      text-align: left;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .report-option:hover {
+      background: rgba(239, 68, 68, 0.25);
+      border-color: #ef4444;
+    }
+
+    .cancel-report {
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      cursor: pointer;
+      font-size: 12px;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="game-bg-hint">
+    <h2>Окно игры Roblox (Adopt Me!)</h2>
+    <p>Нажмите <b>Enter</b>, чтобы открыть ввод в оверлее</p>
+  </div>
+
+  <!-- Оверлей -->
+  <div class="overlay-window" id="overlay">
+    
+    <div class="overlay-header">
+      <div class="server-badge">
+        <span class="dot"></span>
+        <span class="server-text">Adopt Me! • Сервер #84A2 (14 чел.)</span>
+      </div>
+      <div class="header-controls">
+        <button type="button" id="btnPassive" title="Прозрачность">👁</button>
+        <button type="button" id="btnCollapse" title="Свернуть">▲</button>
+      </div>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <button type="button" class="tab active" data-tab="server">Текущий сервер</button>
+      <button type="button" class="tab" data-tab="trade">Общий Трейд-чат RU</button>
+    </div>
+
+    <div class="chat-messages" id="chatBox"></div>
+
+    <div class="chat-input-area">
+      <input type="text" id="msgInput" placeholder="Написать в чат (ссылки и мат запрещены)...">
+      <button type="button" id="btnSend">➤</button>
+    </div>
+
+    <!-- Окно отправки жалобы -->
+    <div class="report-modal" id="reportModal">
+      <h4>🚩 Пожаловаться на <span id="reportTargetUser"></span></h4>
+      <p style="font-size: 11px; color: #cbd5e1;">Сообщение: «<span id="reportTargetText"></span>»</p>
+      <button type="button" class="report-option" data-reason="Скам / попытка обмана">1. Скам / попытка обмана</button>
+      <button type="button" class="report-option" data-reason="Оскорбления / мат">2. Оскорбления / мат</button>
+      <button type="button" class="report-option" data-reason="Реклама / увод на сторонние сайты">3. Спам / попытка увода в соцсети</button>
+      <button type="button" class="cancel-report" id="btnCancelReport">Отмена</button>
+    </div>
+  </div>
+
+  <script>
+    'use strict';
+
+    const state = {
+      currentTab: 'server',
+      reportUser: '',
+      reportText: ''
+    };
+
+    // Системные сообщения удалены, оставлены только сообщения игроков
+    const messagesData = {
+      server: [
+        { type: 'user', author: 'Kira_Adopt2015', color: '#38bdf8', vip: false, text: 'Кто пойдет в семью? Могу покачать петов бесплатно!' },
+        { type: 'user', author: 'ProTrader_RU', color: '#fbbf24', vip: true, text: 'Трейжу FR Turtle на хорошие предложения, жду у подарков' }
+      ],
+      trade: [
+        { type: 'user', author: 'ShadowKing', color: '#f472b6', vip: true, text: 'Ищу 4 обычных Unicorn, даю Ride Potion + легенду' },
+        { type: 'user', author: 'Mila_Fox', color: '#4ade80', vip: false, text: 'Сколько сейчас стоит Neon Cow? Подскажите пж' }
+      ]
+    };
+
+    const linkRegex = /(https?:\/\/|www\.|\.ru|\.com|\.net|\.org|\.me|t\.me|vk\.com|vk\.ru|discord(?:\.gg)?|@[a-z0-9_]{3,})/i;
+    const badWords = ['скам', 'лох', 'дурак'];
+
+    const $ = (id) => document.getElementById(id);
+
+    function renderMessages() {
+      const box = $('chatBox');
+      const list = messagesData[state.currentTab] || [];
+      const frag = document.createDocumentFragment();
+
+      list.forEach((m) => {
+        const div = document.createElement('div');
+
+        if (m.type === 'system') {
+          div.className = 'system-msg';
+          div.textContent = m.text;
+        } else if (m.type === 'warn') {
+          div.className = 'warn-msg';
+          div.textContent = m.text;
+        } else {
+          div.className = 'msg';
+
+          if (m.vip) {
+            const vip = document.createElement('span');
+            vip.className = 'vip-tag';
+            vip.textContent = 'TRADER';
+            div.appendChild(vip);
+          }
+
+          const author = document.createElement('span');
+          author.className = 'msg-author';
+          author.style.color = m.color || '#fff';
+          author.textContent = m.author + ':';
+          div.appendChild(author);
+
+          const textSpan = document.createElement('span');
+          textSpan.textContent = ' ' + m.text;
+          div.appendChild(textSpan);
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'report-btn';
+          btn.title = 'Пожаловаться';
+          btn.textContent = '🚩';
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openReport(m.author, m.text);
+          });
+          div.appendChild(btn);
+        }
+
+        frag.appendChild(div);
+      });
+
+      box.innerHTML = '';
+      box.appendChild(frag);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function pushSystem(text) {
+      messagesData[state.currentTab].push({ type: 'system', text });
+    }
+    function pushWarn(text) {
+      messagesData[state.currentTab].push({ type: 'warn', text });
+    }
+
+    function sendMessage() {
+      const input = $('msgInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      if (linkRegex.test(text)) {
+        pushWarn('🛡 Автомодерация: Отправка ссылок, доменов и тегов (@) строго запрещена!');
+        input.value = '';
+        renderMessages();
+        return;
+      }
+
+      const lower = text.toLowerCase();
+      if (badWords.some((w) => lower.includes(w))) {
+        pushWarn('🛡 Автомодерация: Сообщение заблокировано фильтром нецензурной лексики.');
+        input.value = '';
+        renderMessages();
+        return;
+      }
+
+      messagesData[state.currentTab].push({
+        type: 'user',
+        author: 'Вы (Player_RU)',
+        color: '#a3e635',
+        vip: false,
+        text
+      });
+      input.value = '';
+      renderMessages();
+    }
+
+    function switchTab(tab, el) {
+      if (!messagesData[tab]) return;
+      state.currentTab = tab;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      const target = el || document.querySelector(`.tab[data-tab="${tab}"]`);
+      if (target) target.classList.add('active');
+      renderMessages();
+    }
+
+    function openReport(user, text) {
+      state.reportUser = user;
+      state.reportText = text;
+      $('reportTargetUser').textContent = user;
+      $('reportTargetText').textContent = text;
+      $('reportModal').classList.add('open');
+    }
+
+    function closeReport() {
+      $('reportModal').classList.remove('open');
+    }
+
+    function submitReport(reason) {
+      const user = state.reportUser;
+      closeReport();
+      pushSystem(`✅ Жалоба на ${user} (${reason}) отправлена. Сообщения игрока скрыты для вас.`);
+      renderMessages();
+    }
+
+    function togglePassiveMode() {
+      $('overlay').classList.toggle('passive-mode');
+    }
+
+    function toggleCollapse() {
+      const w = $('overlay');
+      const btn = $('btnCollapse');
+      const isCollapsed = w.classList.toggle('collapsed');
+      
+      if (isCollapsed) {
+        btn.textContent = '▼';
+        btn.title = 'Развернуть';
+      } else {
+        btn.textContent = '▲';
+        btn.title = 'Свернуть';
+      }
+    }
+
+    $('btnSend').addEventListener('click', sendMessage);
+    $('btnPassive').addEventListener('click', togglePassiveMode);
+    $('btnCollapse').addEventListener('click', toggleCollapse);
+    $('btnCancelReport').addEventListener('click', closeReport);
+
+    $('msgInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    $('tabs').addEventListener('click', (e) => {
+      const tabEl = e.target.closest('.tab');
+      if (!tabEl) return;
+      switchTab(tabEl.dataset.tab, tabEl);
+    });
+
+    $('reportModal').addEventListener('click', (e) => {
+      const opt = e.target.closest('.report-option');
+      if (opt) submitReport(opt.dataset.reason);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const ae = document.activeElement;
+      const tag = ae ? ae.tagName : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
+      if ($('reportModal').classList.contains('open')) return;
+
+      const w = $('overlay');
+      if (w.classList.contains('collapsed')) {
+        w.classList.remove('collapsed');
+        $('btnCollapse').textContent = '▲';
+        $('btnCollapse').title = 'Свернуть';
+      }
+      w.classList.remove('passive-mode');
+      $('msgInput').focus();
+    });
+
+    renderMessages();
+  </script>
+</body>
+</html>

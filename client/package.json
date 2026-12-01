@@ -1,0 +1,61 @@
+{
+  "name": "roblox-chat-overlay-client",
+  "version": "0.8.7",
+  "private": true,
+  "description": "Electron click-through overlay chat for Roblox (RU)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "test:config": "node test-config.js",
+    "build": "node build-staging.js && electron-builder --win nsis portable",
+    "test:scanner": "node test-trade-scanner.js",
+    "test": "node test-security.js && node test-trade-scanner.js && node test-trade-fixtures.js && node test-config.js && node test-overlay-ui.js && node test-autostart.js && node test-window-reconnect.js && node test-pet-hunt.js && node test-join-link.js && node test-value-mode.js",
+    "test:autostart": "node test-autostart.js",
+    "build:staging": "node build-staging.js"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.2"
+  },
+  "build": {
+    "appId": "ru.robloxchat.overlay",
+    "productName": "Roblox RU Chat Overlay",
+    "files": [
+      {
+        "from": "build-staging",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Voxly-Overlay.exe"
+    },
+    "asar": true,
+    "asarUnpack": [
+      "**/*.node",
+      "**/node_modules/sharp/**"
+    ]
+  }
+}

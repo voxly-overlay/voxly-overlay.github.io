@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src *;">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roblox RU Chat Overlay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="overlay-window" id="overlay">
+    <div class="overlay-header">
+      <div class="server-badge">
+        <span class="dot" id="statusDot"></span>
+        <span class="server-text" id="serverText">Voxly • Подключение...</span>
+      </div>
+      <div class="header-controls">
+        <button type="button" id="btnDiscord" class="discord-btn" title="Discord-сервер Voxly">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.5A18.7 18.7 0 0 0 15.8 3.2l-.3.6a14 14 0 0 1 4 1.3 13.6 13.6 0 0 0-11-.4l-.3-.9A18.7 18.7 0 0 0 3.7 4.5C.9 8.8.3 13.2.7 17.5a18.9 18.9 0 0 0 5.7 2.9l.7-1.2a12 12 0 0 1-1.9-.9l.5-.4a13.4 13.4 0 0 0 11.6 0l.5.4a12 12 0 0 1-1.9.9l.7 1.2a18.9 18.9 0 0 0 5.7-2.9c.5-5-.7-9.3-3.5-13zM8.7 14.9c-1.1 0-2-1-2-2.2s.9-2.2 2-2.2 2 1 2 2.2-.9 2.2-2 2.2zm6.6 0c-1.1 0-2-1-2-2.2s.9-2.2 2-2.2 2 1 2 2.2-.9 2.2-2 2.2z"/></svg>
+        </button>
+        <button type="button" id="btnTrader" class="trader-btn" title="Статус TRADER (VIP)">VIP</button>
+        <button type="button" id="btnSettings" class="settings-btn" title="Настройки рамки ника и звука">⚙️</button>
+        <button type="button" id="btnCollapse" title="Свернуть">▲</button>
+      </div>
+    </div>
+
+    <div class="update-banner" id="updateBanner" hidden>
+      <span class="update-text" id="updateText"></span>
+      <button type="button" class="update-action" id="updateAction">Обновить</button>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <button type="button" class="tab active" data-tab="server">Текущий сервер</button>
+      <button type="button" class="tab" data-tab="trade">Общий Трейд-чат RU</button>
+      <button type="button" class="tab tab-wfl" data-tab="wfl" title="WFL-калькулятор трейдов">
+        <svg class="wfl-tab-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8h13M17 8l-3.2-3.2M17 8l-3.2 3.2"></path>
+          <path d="M20 16H7M7 16l3.2-3.2M7 16l3.2 3.2"></path>
+        </svg>
+        <span>WFL</span>
+      </button>
+    </div>
+
+    <div class="chat-messages" id="chatBox"></div>
+
+    <div class="wfl-panel" id="wflPanel">
+      <div class="wfl-toolbar">
+        <button type="button" class="wfl-scan" id="btnScanTrade" title="Распознать предметы в открытом окне трейда (VIP)">⚡ Скан трейда</button>
+        <span class="wfl-beta" id="wflBetaBadge" title="Функция в разработке (Beta): возможны неточности при распознавании похожих петов">BETA</span>
+        <label class="wfl-auto" title="Автоматический скан каждые 1.5 с (VIP)">
+          <input type="checkbox" id="wflAutoScan">
+          <span>Авто</span>
+        </label>
+        <span class="wfl-scan-status" id="wflScanStatus"></span>
+      </div>
+      <div class="wfl-mode-bar">
+        <span class="wfl-mode-label">Value Mode</span>
+        <div class="wfl-mode-seg" id="wflValueModeSeg" role="group" aria-label="Единицы ценности">
+          <button type="button" data-mode="frost" class="active">Frost</button>
+          <button type="button" data-mode="ridepot">Ride Pot</button>
+          <button type="button" data-mode="baseless">Baseless</button>
+        </div>
+      </div>
+      <div class="wfl-verdict fair" id="wflVerdict">
+        <span class="wfl-verdict-label" id="wflVerdictLabel">FAIR</span>
+        <span class="wfl-verdict-numbers" id="wflVerdictNumbers">0 vs 0 (0)</span>
+      </div>
+      <div class="wfl-columns">
+        <section class="wfl-col">
+          <div class="wfl-col-head">
+            <span>Я отдаю</span>
+            <span class="wfl-col-total" id="wflOfferTotal">0.0</span>
+          </div>
+          <div class="wfl-chips" id="wflOfferChips"></div>
+          <button type="button" class="wfl-add" data-side="offer">+ Добавить</button>
+        </section>
+        <section class="wfl-col">
+          <div class="wfl-col-head">
+            <span>Мне дают</span>
+            <span class="wfl-col-total" id="wflWantTotal">0.0</span>
+          </div>
+          <div class="wfl-chips" id="wflWantChips"></div>
+          <button type="button" class="wfl-add" data-side="want">+ Добавить</button>
+        </section>
+      </div>
+      <button type="button" class="wfl-ask" id="btnAskTrade">Спросить в трейд-чате</button>
+    </div>
+
+    <div class="wfl-search" id="wflSearch">
+      <div class="wfl-search-head">
+        <input type="text" id="wflSearchInput" maxlength="40" autocomplete="off" placeholder="Поиск: turtle, череп...">
+        <button type="button" id="wflSearchClose" title="Закрыть">×</button>
+      </div>
+      <div class="wfl-seg-row">
+        <div class="wfl-seg" id="wflVariantSeg">
+          <button type="button" data-variant="regular" class="active">Обычный</button>
+          <button type="button" data-variant="neon">N</button>
+          <button type="button" data-variant="mega">M</button>
+        </div>
+        <div class="wfl-seg" id="wflPotionSeg">
+          <button type="button" data-potion="noPot" class="active">No Pot</button>
+          <button type="button" data-potion="r">R</button>
+          <button type="button" data-potion="f">F</button>
+          <button type="button" data-potion="fr">FR</button>
+        </div>
+      </div>
+      <div class="wfl-search-results" id="wflSearchResults"></div>
+      <div class="wfl-search-status" id="wflSearchStatus">Загрузка базы цен...</div>
+    </div>
+
+    <div class="pet-hunt" id="petHunt" hidden>
+      <div class="pet-hunt-head">
+        <span class="pet-hunt-title">🔍 Охота за петом VIP</span>
+        <span class="pet-hunt-vip" id="petHuntVip" title="Доступно со статусом TRADER (VIP)">VIP</span>
+        <label class="pet-hunt-sound" id="petHuntSoundWrap" title="Звуковой сигнал при совпадении">
+          <input type="checkbox" id="petHuntSound" checked>
+          <span>🔔</span>
+        </label>
+        <button type="button" class="pet-hunt-add" id="btnPetHuntAdd" title="Добавить предмет слежения">+</button>
+      </div>
+      <div class="pet-hunt-chips" id="petHuntChips"></div>
+      <div class="pet-hunt-search" id="petHuntSearch" hidden>
+        <input type="text" id="petHuntSearchInput" maxlength="40" autocomplete="off" placeholder="Поиск: cow, корова...">
+        <button type="button" id="petHuntSearchClose" title="Закрыть">×</button>
+        <div class="pet-hunt-results" id="petHuntResults"></div>
+        <div class="pet-hunt-status" id="petHuntStatus"></div>
+      </div>
+    </div>
+
+    <div class="chat-input-area">
+      <div class="emoji-wrap">
+        <button type="button" id="btnEmoji" class="emoji-btn" title="Безопасные эмодзи" aria-haspopup="true" aria-expanded="false" aria-controls="emojiPanel">😊</button>
+        <div class="emoji-panel" id="emojiPanel" role="dialog" aria-label="Палитра эмодзи" hidden></div>
+      </div>
+      <input type="text" id="msgInput" maxlength="200" autocomplete="off" placeholder="Написать в чат (ссылки и мат запрещены)...">
+      <button type="button" id="btnSend">➤</button>
+    </div>
+
+    <div class="trader-modal" id="traderModal">
+      <div class="trader-modal-head">
+        <h4><span class="trader-head-tag">TRADER</span> Подписка</h4>
+        <button type="button" id="btnCloseTrader" class="trader-close" title="Закрыть">×</button>
+      </div>
+
+      <div class="trader-benefits" id="traderBenefits">
+        <p class="trader-benefits-title">Что даёт статус TRADER:</p>
+        <ul>
+          <li>Золотой ник и тег <b>TRADER</b> в чате</li>
+          <li>Привязка к вашему ПК — статус сохраняется после перезапуска</li>
+          <li>Авто-сканер трейдов во вкладке WFL</li>
+        </ul>
+      </div>
+
+      <div class="trader-activate-block" id="traderActivateBlock">
+        <label class="trader-label" for="traderKeyInput">Ключ активации</label>
+        <input type="text" id="traderKeyInput" maxlength="24" autocomplete="off" spellcheck="false" placeholder="VOXLY-XXXX-XXXX-XXXX">
+        <button type="button" id="btnActivateTrader">Активировать</button>
+        <div class="trader-hint" id="traderHint"></div>
+      </div>
+
+      <div class="trader-active-block" id="traderActiveBlock" hidden>
+        <div class="trader-active-row">
+          <span>Статус</span>
+          <strong class="trader-active-value">TRADER ✓</strong>
+        </div>
+        <div class="trader-active-row">
+          <span>Подписка до</span>
+          <strong id="traderExpires">—</strong>
+        </div>
+        <div class="trader-active-row">
+          <span>Осталось</span>
+          <strong id="traderDaysLeft">—</strong>
+        </div>
+        <div class="trader-active-row trader-scanner">
+          <span>Авто-сканер трейдов</span>
+          <strong>Активен (Beta — в разработке)</strong>
+        </div>
+      </div>
+
+      <div class="trader-benefits trader-benefits-extra">
+        <p class="trader-benefits-title">Ещё в статусе TRADER:</p>
+        <ul>
+          <li>🔍 Охота за петом — до 3 петов со звуковым сигналом</li>
+          <li>🎨 4 премиум-рамки ника (золото, неон, мега-перелив, алмаз)</li>
+        </ul>
+      </div>
+
+      <div class="referral-block" id="referralBlock">
+        <p class="referral-title">🎁 Пригласи друзей — получи VIP бесплатно</p>
+        <div class="referral-code-row">
+          <span class="referral-code" id="referralCode">VOX-······</span>
+          <button type="button" class="referral-copy" id="btnCopyReferral">Скопировать</button>
+        </div>
+        <div class="referral-progress">
+          <div class="referral-bar"><div class="referral-bar-fill" id="referralBarFill"></div></div>
+          <span class="referral-progress-text" id="referralProgressText">Приглашено: 0 / 3 друзей → Награда: +24 ч. VIP</span>
+        </div>
+        <p class="referral-sub" id="referralSub">Квалифицировано: 0</p>
+        <div class="referral-apply">
+          <input type="text" id="referralInput" maxlength="10" autocomplete="off" spellcheck="false" placeholder="Ввести код друга (+12 ч. VIP после 15 мин в игре)">
+          <button type="button" id="btnApplyReferral">Применить</button>
+        </div>
+        <div class="referral-hint" id="referralHint"></div>
+      </div>
+    </div>
+
+    <div class="settings-modal" id="settingsModal">
+      <div class="trader-modal-head">
+        <h4>⚙️ Настройки профиля</h4>
+        <button type="button" id="btnCloseSettings" class="trader-close" title="Закрыть">×</button>
+      </div>
+
+      <div class="frame-picker" id="framePicker">
+        <label class="trader-label">Цвет ника и стиль сообщений</label>
+        <div class="frame-preview" id="framePreview">
+          <div class="frame-preview__row">
+            <span class="frame-badge" id="framePreviewBadge">Мой ник</span>
+            <span class="frame-preview__text" id="framePreviewText">привет, куплю неона</span>
+          </div>
+          <span class="frame-preview__note" id="framePreviewNote">только цвет ника</span>
+        </div>
+        <div class="frame-grid" id="frameGrid"></div>
+        <div class="frame-hint" id="frameHint"></div>
+      </div>
+
+      <div class="settings-row">
+        <label class="settings-switch-label" for="settingsSoundToggle">
+          <span class="settings-row-title">🔔 Звук уведомлений Охоты за петом</span>
+          <span class="settings-row-sub">Сигнал при совпадении пета в трейд-чате</span>
+        </label>
+        <input type="checkbox" id="settingsSoundToggle" class="settings-switch">
+      </div>
+    </div>
+
+    <div class="report-modal" id="reportModal">
+      <h4>🚩 Пожаловаться на <span id="reportTargetUser"></span></h4>
+      <p class="report-preview">Сообщение: «<span id="reportTargetText"></span>»</p>
+      <button type="button" class="report-option" data-reason="Скам / попытка обмана">1. Скам / попытка обмана</button>
+      <button type="button" class="report-option" data-reason="Оскорбления / мат">2. Оскорбления / мат</button>
+      <button type="button" class="report-option" data-reason="Реклама / увод на сторонние сайты">3. Спам / попытка увода в соцсети</button>
+      <button type="button" class="cancel-report" id="btnCancelReport">Отмена</button>
+    </div>
+  </div>
+
+  <script src="wfl-core.js"></script>
+  <script src="wfl-ui.js"></script>
+  <script src="pet-hunt-core.js"></script>
+  <script src="pet-hunt-ui.js"></script>
+  <script src="join-link.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

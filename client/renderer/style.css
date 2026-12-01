@@ -1,0 +1,2137 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: #fff;
+  user-select: none;
+}
+
+/* Основное окно оверлея — заполняет прозрачное Electron-окно.
+   Бездействие: полупрозрачный фон, чтобы не мешать обзору игры. */
+.overlay-window {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 16, 22, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: none;
+  transition: background 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+  overflow: hidden;
+}
+
+/* Активное состояние: курсор в окне, ввод текста, клик или новое сообщение */
+.overlay-window.dense {
+  background: rgba(14, 16, 22, 0.90);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* Свёрнутый режим */
+.overlay-window.collapsed {
+  bottom: auto;
+  height: 38px;
+}
+
+.overlay-window.collapsed .tabs,
+.overlay-window.collapsed .chat-messages,
+.overlay-window.collapsed .chat-input-area,
+.overlay-window.collapsed .wfl-panel,
+.overlay-window.collapsed .trader-modal,
+.overlay-window.collapsed .report-modal,
+.overlay-window.collapsed .update-banner {
+  display: none !important;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Шапка */
+.overlay-header {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 10px;
+  height: 38px;
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px 12px 0 0;
+  font-size: 12px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+.overlay-header,
+.tabs,
+.chat-messages,
+.chat-messages *,
+.chat-input-area input {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.overlay-window.collapsed .overlay-header {
+  border-bottom: none;
+  border-radius: 12px;
+}
+
+/* Плашка авто-обновления: появляется только когда на сервере новая версия */
+.update-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: 4px 10px;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.28), rgba(239, 68, 68, 0.28));
+  border-bottom: 1px solid rgba(251, 191, 36, 0.4);
+  font-size: 10.5px;
+  color: #fde68a;
+}
+
+.update-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.update-banner.error .update-text {
+  color: #fecaca;
+}
+
+.update-action {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff7ed;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.update-action:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.update-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.server-badge {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #a3e635;
+  font-weight: 600;
+  min-width: 0;
+  flex: 1;
+}
+
+/* Voxly v0.7.5 • Сервер: N | Онлайн: N — одна строка рядом с VIP/⚙️/▲ */
+.server-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #f1f5f9;
+  font-size: 10.5px;
+  line-height: 1;
+  letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  background: #a3e635;
+  border-radius: 50%;
+  box-shadow: 0 0 6px #a3e635;
+  flex-shrink: 0;
+}
+
+.dot.offline {
+  background: #64748b;
+  box-shadow: none;
+}
+
+.header-controls {
+  display: flex;
+  gap: 3px;
+  flex-shrink: 0;
+  margin-left: 6px;
+  -webkit-app-region: no-drag;
+}
+
+.header-controls button {
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  color: #ddd;
+  width: 28px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.15s, color 0.15s;
+  -webkit-app-region: no-drag;
+}
+
+.header-controls button:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+/* Компактная кнопка Discord в шапке: 24x24, не ломает 380 px строку */
+.header-controls .discord-btn {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: #5865f2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(88, 101, 242, 0.3);
+}
+
+.header-controls .discord-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: #ffffff;
+  display: block;
+}
+
+.header-controls .discord-btn:hover {
+  background: #4752c4;
+  color: #fff;
+  filter: brightness(1.05);
+}
+
+/* Компактная кнопка сворачивания ▲ — 24 px, вся шапка держится в 380 px */
+.header-controls #btnCollapse {
+  width: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+
+/* Компактная кнопка VIP в шапке (фирменный статус TRADER) */
+.header-controls .trader-btn {
+  width: auto;
+  min-width: 34px;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.25);
+}
+
+.header-controls .trader-btn:hover {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  filter: brightness(1.1);
+  color: #fff;
+}
+
+.header-controls .trader-btn.active {
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55), 0 2px 10px rgba(239, 68, 68, 0.35);
+}
+
+/* Компактная кнопка настроек ⚙️ в шапке — в стиле кнопки сворачивания */
+.header-controls .settings-btn {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.header-controls .settings-btn:hover {
+  filter: brightness(1.15);
+}
+
+/* Тонкий тёмный скроллбар во всём приложении (вместо белой полосы Windows) */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Вкладки */
+.tabs {
+  display: flex;
+  padding: 6px 10px 0;
+  gap: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.tab {
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  color: #cbd5e1;
+  border: none;
+  background: none;
+  border-bottom: 2px solid transparent;
+  transition: 0.2s;
+}
+
+.tab.active {
+  color: #fff;
+  font-weight: 600;
+  border-bottom-color: #38bdf8;
+}
+
+/* Лента сообщений */
+.chat-messages {
+  flex: 1;
+  padding: 10px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #f8fafc;
+  user-select: text;
+}
+
+.chat-messages::-webkit-scrollbar {
+  width: 4px;
+}
+
+.chat-messages::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+}
+
+.msg {
+  position: relative;
+  padding: 2px 24px 2px 6px;
+  line-height: 1.25;
+  border-radius: 6px;
+  color: #f8fafc;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.msg:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.msg-author {
+  font-weight: 700;
+  margin-right: 5px;
+}
+
+/* 0.8.5: ник кликабельный — клик копирует ник Roblox. */
+.msg-author.author-copyable {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 2px;
+  transition: text-decoration-color 0.15s ease;
+}
+
+.msg-author.author-copyable:hover {
+  text-decoration-color: currentColor;
+}
+
+/* 0.8.5: зелёная пилюля «Go» — переход на сервер автора (только VIP). */
+.go-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 5px;
+  padding: 0 6px;
+  height: 15px;
+  background: #16a34a;
+  border: 1px solid #22c55e;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  vertical-align: middle;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.go-btn:hover {
+  background: #22c55e;
+}
+
+.go-btn:active {
+  transform: scale(0.94);
+}
+
+/* 0.8.5: тост «Ник … скопирован!» — живёт поверх окна, клики не ловит. */
+.overlay-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 54px;
+  transform: translate(-50%, 6px);
+  max-width: calc(100% - 24px);
+  padding: 5px 10px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid #22c55e;
+  border-radius: 7px;
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 40;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.overlay-toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.trader-tag {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.msg-author.trader-author {
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.report-btn {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  background: transparent;
+  border: none;
+  color: #888;
+  cursor: pointer;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.15s;
+  padding: 0;
+}
+
+.msg:hover .report-btn {
+  opacity: 1;
+}
+
+.report-btn:hover {
+  color: #ef4444;
+}
+
+.system-msg {
+  font-size: 11px;
+  color: #94a3b8;
+  font-style: italic;
+  padding: 2px 6px;
+}
+
+.warn-msg {
+  font-size: 11px;
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.15);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.empty-state {
+  margin: auto;
+  color: #64748b;
+  font-size: 12px;
+  font-style: italic;
+}
+
+/* Поле ввода */
+.chat-input-area {
+  padding: 6px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.chat-input-area input {
+  flex: 1;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #fff;
+  font-size: 13px;
+  outline: none;
+  user-select: text;
+}
+
+.chat-input-area input:focus {
+  border-color: #38bdf8;
+}
+
+.chat-input-area button {
+  background: #0284c7;
+  border: none;
+  color: #fff;
+  padding: 0 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.chat-input-area button:hover {
+  background: #0369a1;
+}
+
+/* Палитра безопасных эмодзи */
+.emoji-wrap {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+}
+
+.chat-input-area .emoji-btn {
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  padding: 0 8px;
+  font-size: 15px;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.chat-input-area .emoji-btn:hover,
+.chat-input-area .emoji-btn[aria-expanded="true"] {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: #38bdf8;
+}
+
+.emoji-panel {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  width: 252px;
+  max-height: 188px;
+  overflow-y: auto;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  background: rgba(15, 17, 22, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  user-select: none;
+}
+
+.emoji-panel[hidden] {
+  display: none;
+}
+
+.emoji-panel::-webkit-scrollbar {
+  width: 6px;
+}
+
+.emoji-panel::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+}
+
+.chat-input-area .emoji-item {
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 3px 0;
+  font-size: 17px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.chat-input-area .emoji-item:hover {
+  background: rgba(56, 189, 248, 0.22);
+  transform: scale(1.12);
+}
+
+/* Модальное окно жалобы */
+.report-modal {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 17, 22, 0.95);
+  border-radius: 12px;
+  padding: 16px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  z-index: 10;
+}
+
+.report-modal.open {
+  display: flex;
+}
+
+.report-modal h4 {
+  font-size: 14px;
+  color: #f87171;
+}
+
+.report-preview {
+  font-size: 11px;
+  color: #cbd5e1;
+  overflow-wrap: anywhere;
+}
+
+.report-option {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #fff;
+  padding: 8px;
+  border-radius: 6px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.report-option:hover {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: #ef4444;
+}
+
+.cancel-report {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+/* Модальное окно подписки TRADER */
+.trader-modal {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: rgba(12, 14, 20, 0.97);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 12px;
+  padding: 12px 14px;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 11;
+  overflow-y: auto;
+}
+
+.trader-modal.open {
+  display: flex;
+}
+
+/* Модальное окно настроек профиля (⚙️) */
+.settings-modal {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: rgba(12, 14, 20, 0.97);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 12px;
+  padding: 12px 14px;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 12;
+  overflow-y: auto;
+}
+
+.settings-modal.open {
+  display: flex;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+}
+
+.settings-switch-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.settings-row-title {
+  font-size: 11px;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.settings-row-sub {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.settings-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 34px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: rgba(148, 163, 184, 0.3);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.settings-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  transition: transform 0.15s, background 0.15s;
+}
+
+.settings-switch:checked {
+  background: rgba(56, 189, 248, 0.55);
+  border-color: #38bdf8;
+}
+
+.settings-switch:checked::after {
+  transform: translateX(16px);
+  background: #fff;
+}
+
+.trader-benefits-extra {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 6px;
+}
+
+.trader-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trader-modal-head h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.trader-head-tag {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.trader-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.trader-close:hover {
+  color: #fff;
+}
+
+.trader-benefits {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.trader-benefits-title {
+  color: #fbbf24;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.trader-benefits ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.trader-benefits li {
+  padding-left: 12px;
+  position: relative;
+  line-height: 1.35;
+}
+
+.trader-benefits li::before {
+  content: '•';
+  position: absolute;
+  left: 2px;
+  color: #f59e0b;
+}
+
+.trader-benefits b {
+  color: #fbbf24;
+}
+
+.trader-activate-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trader-label {
+  font-size: 10px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+#traderKeyInput {
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  color: #fff;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 1px;
+  outline: none;
+  padding: 7px 9px;
+  user-select: text;
+}
+
+#traderKeyInput:focus {
+  border-color: #f59e0b;
+}
+
+#btnActivateTrader {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  border: none;
+  border-radius: 7px;
+  color: #fff;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px;
+}
+
+#btnActivateTrader:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.trader-hint {
+  font-size: 11px;
+  min-height: 14px;
+  color: #94a3b8;
+}
+
+.trader-hint.error {
+  color: #fca5a5;
+}
+
+.trader-hint.ok {
+  color: #86efac;
+}
+
+.trader-active-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trader-active-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.trader-active-row strong {
+  color: #f8fafc;
+  font-size: 12px;
+  text-align: right;
+}
+
+.trader-active-row strong.trader-active-value,
+.trader-active-value {
+  color: #fbbf24;
+}
+
+.trader-scanner strong {
+  color: #86efac;
+  font-size: 11px;
+}
+
+/* ========================================================================== */
+/* WFL tab                                                                    */
+/* ========================================================================== */
+
+.tab-wfl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.wfl-tab-icon {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wfl-panel {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.wfl-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+}
+
+/* ===== 0.8.6: Value Mode (Frost | Ride Pot | Baseless) ==================== */
+
+.wfl-mode-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+}
+
+.wfl-mode-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.wfl-mode-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.wfl-mode-seg button {
+  padding: 1px 9px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 14px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.wfl-mode-seg button:hover {
+  color: #e2e8f0;
+}
+
+.wfl-mode-seg button.active[data-mode="frost"] {
+  background: linear-gradient(90deg, #0ea5e9, #38bdf8);
+  color: #06202e;
+}
+
+.wfl-mode-seg button.active[data-mode="ridepot"] {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+  color: #2b1a00;
+}
+
+.wfl-mode-seg button.active[data-mode="baseless"] {
+  background: linear-gradient(90deg, #7c3aed, #a855f7);
+  color: #f5f3ff;
+}
+
+.wfl-scan {
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff7ed;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  border-radius: 5px;
+  background: linear-gradient(90deg, #b45309, #dc2626);
+  cursor: pointer;
+}
+
+.wfl-scan:hover {
+  filter: brightness(1.12);
+}
+
+.wfl-scan:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.wfl-beta {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 14px;
+  padding: 0 4px;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  line-height: 1;
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  border-radius: 4px;
+  background: rgba(251, 191, 36, 0.14);
+  cursor: help;
+  user-select: none;
+}
+
+.wfl-auto {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #cbd5e1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.wfl-auto input {
+  width: 11px;
+  height: 11px;
+  margin: 0;
+  accent-color: #f59e0b;
+  cursor: pointer;
+}
+
+.wfl-scan-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 9px;
+  color: #64748b;
+}
+
+.wfl-scan-status.warn {
+  color: #fbbf24;
+}
+
+.overlay-window.wfl-mode .wfl-panel {
+  display: flex;
+}
+
+.overlay-window.wfl-mode .chat-messages,
+.overlay-window.wfl-mode .chat-input-area {
+  display: none;
+}
+
+.wfl-verdict {
+  flex-shrink: 0;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.wfl-verdict-label {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #cbd5e1;
+}
+
+.wfl-verdict-numbers {
+  font-size: 11px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
+
+.wfl-verdict.win {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+.wfl-verdict.win .wfl-verdict-label {
+  color: #4ade80;
+}
+
+.wfl-verdict.big-win {
+  background: rgba(34, 197, 94, 0.28);
+  border-color: rgba(74, 222, 128, 0.9);
+}
+
+.wfl-verdict.big-win .wfl-verdict-label {
+  color: #22e06a;
+  text-shadow: 0 0 10px rgba(34, 224, 106, 0.55);
+}
+
+.wfl-verdict.fair {
+  background: rgba(234, 179, 8, 0.12);
+  border-color: rgba(234, 179, 8, 0.4);
+}
+
+.wfl-verdict.fair .wfl-verdict-label {
+  color: #facc15;
+}
+
+.wfl-verdict.lose {
+  background: rgba(251, 146, 60, 0.14);
+  border-color: rgba(251, 146, 60, 0.5);
+}
+
+.wfl-verdict.lose .wfl-verdict-label {
+  color: #fb923c;
+}
+
+.wfl-verdict.big-lose {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: rgba(248, 113, 113, 0.9);
+}
+
+.wfl-verdict.big-lose .wfl-verdict-label {
+  color: #ff3b3b;
+  text-shadow: 0 0 10px rgba(255, 59, 59, 0.55);
+}
+
+.wfl-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.wfl-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.wfl-col-head {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.wfl-col-total {
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+}
+
+.wfl-chips {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wfl-chips::-webkit-scrollbar {
+  width: 3px;
+}
+
+.wfl-chips::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 3px;
+}
+
+.wfl-empty {
+  margin: auto;
+  color: #64748b;
+  font-size: 9px;
+  font-style: italic;
+}
+
+.wfl-chip {
+  flex-shrink: 0;
+  min-height: 17px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 3px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.32);
+  font-size: 10px;
+}
+
+/* Adopt Me! modifier badges: bright square glyphs with a bold white letter. */
+.wfl-tag {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: #0ea5e9;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.2px;
+}
+
+.wfl-tag-m {
+  background: linear-gradient(135deg, #9333ea, #c026d3);
+}
+
+.wfl-tag-n {
+  background: #65a30d;
+}
+
+.wfl-tag-f {
+  background: #0284c7;
+}
+
+.wfl-tag-r {
+  background: #db2777;
+}
+
+.wfl-chip-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #f1f5f9;
+}
+
+.wfl-chip-price {
+  flex-shrink: 0;
+  color: #a3e635;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wfl-chip-del {
+  flex-shrink: 0;
+  padding: 0 1px;
+  border: none;
+  background: none;
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wfl-chip-del:hover {
+  color: #f87171;
+}
+
+.wfl-add {
+  flex-shrink: 0;
+  height: 22px;
+  border: 1px dashed rgba(56, 189, 248, 0.45);
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.wfl-add:hover {
+  background: rgba(56, 189, 248, 0.2);
+}
+
+.wfl-ask {
+  flex-shrink: 0;
+  height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: #0284c7;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wfl-ask:hover {
+  background: #0369a1;
+}
+
+.wfl-ask:disabled {
+  background: #334155;
+  color: #94a3b8;
+  cursor: default;
+}
+
+/* Quick search popup */
+.wfl-search {
+  display: none;
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 75px;
+  bottom: 8px;
+  z-index: 30;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 10px;
+  background: rgba(15, 17, 22, 0.98);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+.wfl-search.open {
+  display: flex;
+}
+
+.wfl-search-head {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wfl-search-head input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 12px;
+  outline: none;
+  user-select: text;
+}
+
+.wfl-search-head input:focus {
+  border-color: #38bdf8;
+}
+
+.wfl-search-head button {
+  flex-shrink: 0;
+  width: 28px;
+  border: none;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wfl-search-head button:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.wfl-seg-row {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wfl-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.wfl-seg button {
+  flex: 1;
+  padding: 3px 2px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.wfl-seg button.active {
+  background: #0284c7;
+  color: #fff;
+  font-weight: 700;
+}
+
+/* Bright Adopt Me! colours on the modifier selectors, same palette as the
+   badges inside pet chips. */
+.wfl-seg button[data-variant="neon"] {
+  color: #a3e635;
+}
+
+.wfl-seg button[data-variant="mega"] {
+  color: #d8b4fe;
+}
+
+.wfl-seg button[data-potion="f"] {
+  color: #7dd3fc;
+}
+
+.wfl-seg button[data-potion="r"] {
+  color: #f9a8d4;
+}
+
+.wfl-seg button[data-potion="fr"] {
+  color: #f0abfc;
+}
+
+.wfl-seg button[data-variant="neon"].active {
+  background: #65a30d;
+  color: #fff;
+}
+
+.wfl-seg button[data-variant="mega"].active {
+  background: linear-gradient(135deg, #9333ea, #c026d3);
+  color: #fff;
+}
+
+.wfl-seg button[data-potion="f"].active {
+  background: #0284c7;
+  color: #fff;
+}
+
+.wfl-seg button[data-potion="r"].active {
+  background: #db2777;
+  color: #fff;
+}
+
+.wfl-seg button[data-potion="fr"].active {
+  background: linear-gradient(90deg, #0284c7 0 50%, #db2777 50% 100%);
+  color: #fff;
+}
+
+.wfl-seg button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.wfl-search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wfl-search-results::-webkit-scrollbar {
+  width: 3px;
+}
+
+.wfl-search-results::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 3px;
+}
+
+.wfl-result {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2e8f0;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wfl-result:hover {
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.wfl-result-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wfl-result-alias {
+  flex-shrink: 0;
+  max-width: 74px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #64748b;
+  font-size: 9px;
+}
+
+.wfl-result-price {
+  flex-shrink: 0;
+  color: #a3e635;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wfl-result-plus {
+  flex-shrink: 0;
+  color: #38bdf8;
+  font-weight: 800;
+}
+
+.wfl-search-empty {
+  margin: auto;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.wfl-search-status {
+  flex-shrink: 0;
+  color: #64748b;
+  font-size: 9px;
+  text-align: center;
+}
+
+/* ===== 0.8.2: цвет ника (все) и стиль сообщений (VIP) ==================== */
+
+/*
+ * Бесплатные стили меняют ТОЛЬКО цвет текста ника — без фона пузыря и без
+ * цветной левой полоски. Цвет применяется к .author-styled внутри .frame-*,
+ * чтобы правила не задевали текст самого сообщения.
+ */
+/* 0.8.4: «Стандарт» — нейтральный светло-серый ник (розовый только у rose). */
+.msg.frame-default .author-styled { color: #f1f5f9; }
+
+.msg.frame-sky .author-styled { color: #38bdf8; }
+
+.msg.frame-emerald .author-styled { color: #34d399; }
+
+.msg.frame-rose .author-styled { color: #fb7185; }
+
+/* VIP-стили: цвет ника + мягкий фон всего пузыря + левая полоска. */
+.msg.frame-vip_gold {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.20), rgba(239, 68, 68, 0.07));
+  border-left: 2px solid #f59e0b;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.28);
+  padding-left: 7px;
+}
+
+.msg.frame-vip_gold .author-styled { color: #fbbf24; }
+
+.msg.frame-vip_neon {
+  background: linear-gradient(90deg, rgba(163, 230, 53, 0.17), rgba(163, 230, 53, 0.05));
+  border-left: 2px solid #a3e635;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(163, 230, 53, 0.30);
+  padding-left: 7px;
+}
+
+.msg.frame-vip_neon .author-styled { color: #bef264; }
+
+.msg.frame-vip_mega {
+  background: linear-gradient(90deg, rgba(217, 70, 239, 0.20), rgba(59, 130, 246, 0.12));
+  border-left: 2px solid #d946ef;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(217, 70, 239, 0.28);
+  animation: voxly-mega 2.5s linear infinite;
+  padding-left: 7px;
+}
+
+.msg.frame-vip_mega .author-styled { color: #e879f9; }
+
+@keyframes voxly-mega {
+  0% { border-left-color: #d946ef; }
+  50% { border-left-color: #3b82f6; }
+  100% { border-left-color: #d946ef; }
+}
+
+.msg.frame-vip_diamond {
+  background: linear-gradient(90deg, rgba(103, 232, 249, 0.18), rgba(255, 255, 255, 0.06));
+  border-left: 2px solid #67e8f9;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(103, 232, 249, 0.35);
+  padding-left: 7px;
+}
+
+.msg.frame-vip_diamond .author-styled { color: #67e8f9; }
+
+/* Наведение не должно «съедать» фон VIP-пузыря. */
+.msg.frame-vip_gold:hover,
+.msg.frame-vip_neon:hover,
+.msg.frame-vip_mega:hover,
+.msg.frame-vip_diamond:hover {
+  filter: brightness(1.12);
+}
+
+/* Превью и пикер в модалке VIP */
+.frame-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+}
+
+.frame-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 7px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.frame-preview__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.frame-preview__text {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.frame-preview__note {
+  font-size: 9.5px;
+  color: #94a3b8;
+  letter-spacing: 0.2px;
+}
+
+/* Превью «пузыря» — повторяет фон VIP-стиля сообщения. */
+.frame-preview.has-bubble.frame-preview,
+.frame-preview.has-bubble {
+  border-radius: 8px;
+}
+
+.frame-preview.has-bubble { border-color: transparent; }
+
+.frame-preview.has-bubble:has(.frame-badge.frame-vip_gold) {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.20), rgba(239, 68, 68, 0.07));
+  border-left: 2px solid #f59e0b;
+}
+
+.frame-preview.has-bubble:has(.frame-badge.frame-vip_neon) {
+  background: linear-gradient(90deg, rgba(163, 230, 53, 0.17), rgba(163, 230, 53, 0.05));
+  border-left: 2px solid #a3e635;
+}
+
+.frame-preview.has-bubble:has(.frame-badge.frame-vip_mega) {
+  background: linear-gradient(90deg, rgba(217, 70, 239, 0.20), rgba(59, 130, 246, 0.12));
+  border-left: 2px solid #d946ef;
+}
+
+.frame-preview.has-bubble:has(.frame-badge.frame-vip_diamond) {
+  background: linear-gradient(90deg, rgba(103, 232, 249, 0.18), rgba(255, 255, 255, 0.06));
+  border-left: 2px solid #67e8f9;
+}
+
+/* Бесплатные стили в превью меняют только цвет ника. */
+.frame-badge.author-styled.frame-sky { color: #38bdf8; border-color: rgba(56, 189, 248, 0.55); }
+.frame-badge.author-styled.frame-emerald { color: #34d399; border-color: rgba(52, 211, 153, 0.55); }
+.frame-badge.author-styled.frame-rose { color: #fb7185; border-color: rgba(251, 113, 133, 0.55); }
+
+.frame-badge {
+  font-weight: 700;
+  font-size: 12px;
+  color: #f8fafc;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.frame-badge.frame-sky { border-color: #38bdf8; color: #38bdf8; }
+.frame-badge.frame-emerald { border-color: #34d399; color: #34d399; }
+.frame-badge.frame-rose { border-color: #fb7185; color: #fb7185; }
+
+.frame-badge.frame-vip_gold {
+  border-color: #f59e0b;
+  color: #fbbf24;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.25), rgba(239, 68, 68, 0.15));
+}
+
+.frame-badge.frame-vip_neon { border-color: #a3e635; color: #a3e635; }
+
+.frame-badge.frame-vip_mega {
+  border-color: #d946ef;
+  color: #e879f9;
+  background: linear-gradient(90deg, rgba(217, 70, 239, 0.25), rgba(59, 130, 246, 0.2));
+}
+
+.frame-badge.frame-vip_diamond {
+  border-color: #67e8f9;
+  color: #67e8f9;
+  background: linear-gradient(90deg, rgba(103, 232, 249, 0.25), rgba(255, 255, 255, 0.08));
+}
+
+.frame-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.frame-option {
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  color: #e2e8f0;
+  cursor: pointer;
+  font-size: 10px;
+  padding: 5px 6px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.frame-option__name {
+  font-weight: 600;
+}
+
+.frame-option--vip {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.10), rgba(0, 0, 0, 0.4));
+}
+
+.frame-option__tag {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #111;
+  background: linear-gradient(90deg, #fbbf24, #f59e0b);
+  border-radius: 3px;
+  padding: 0 3px;
+  flex-shrink: 0;
+}
+
+/* Цвет названия стиля в списке совпадает с цветом ника в чате. */
+.frame-option.frame-sky .frame-option__name { color: #38bdf8; }
+.frame-option.frame-emerald .frame-option__name { color: #34d399; }
+.frame-option.frame-rose .frame-option__name { color: #fb7185; }
+.frame-option.frame-vip_gold .frame-option__name { color: #fbbf24; }
+.frame-option.frame-vip_neon .frame-option__name { color: #bef264; }
+.frame-option.frame-vip_mega .frame-option__name { color: #e879f9; }
+.frame-option.frame-vip_diamond .frame-option__name { color: #67e8f9; }
+
+.frame-option:hover { border-color: rgba(255, 255, 255, 0.3); }
+
+.frame-option.active {
+  border-color: #f59e0b;
+  color: #fff;
+  background: rgba(245, 158, 11, 0.15);
+}
+
+.frame-option.locked { opacity: 0.55; cursor: help; }
+
+.frame-hint {
+  font-size: 10px;
+  color: #94a3b8;
+  min-height: 13px;
+}
+
+.frame-hint.error { color: #f87171; }
+
+/* ===== 0.8.0: охота за петом ============================================= */
+
+.pet-hunt {
+  flex-shrink: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(15, 23, 42, 0.5);
+  padding: 4px 8px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pet-hunt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pet-hunt-title {
+  color: #fbbf24;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pet-hunt-vip {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 4px;
+  color: #94a3b8;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+}
+
+.pet-hunt-vip.active {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  color: #fff;
+}
+
+.pet-hunt-sound {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  margin-left: auto;
+}
+
+.pet-hunt-sound input { display: none; }
+.pet-hunt-sound span { font-size: 12px; }
+.pet-hunt-sound input:not(:checked) + span { filter: grayscale(1); opacity: 0.5; }
+
+.pet-hunt-add {
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  border-radius: 5px;
+  color: #fbbf24;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 7px;
+}
+
+.pet-hunt-add:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* 0.8.6: компактная панель — кнопка «+» и 🔔 у не-VIP не блокируются,
+   а показывают тост «Доступно со статусом TRADER (VIP)». */
+.pet-hunt-add.locked,
+.pet-hunt-sound.locked {
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.pet-hunt-add.locked:hover,
+.pet-hunt-sound.locked:hover {
+  opacity: 0.8;
+}
+
+.pet-hunt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.pet-hunt-chip {
+  align-items: center;
+  background: rgba(251, 191, 36, 0.15);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 5px;
+  color: #fde68a;
+  display: flex;
+  font-size: 10px;
+  gap: 3px;
+  padding: 1px 4px;
+}
+
+.pet-hunt-chip.locked { opacity: 0.5; }
+
+.pet-hunt-chip-remove {
+  background: transparent;
+  border: none;
+  color: #fbbf24;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 0;
+}
+
+.pet-hunt-empty { color: #64748b; font-size: 10px; }
+
+.pet-hunt-search {
+  background: rgba(2, 6, 23, 0.97);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+}
+
+.pet-hunt-search input {
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  color: #fff;
+  font-size: 11px;
+  outline: none;
+  padding: 5px 7px;
+}
+
+.pet-hunt-search button {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.pet-hunt-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.pet-hunt-result {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #e2e8f0;
+  cursor: pointer;
+  display: flex;
+  font-size: 10px;
+  justify-content: space-between;
+  padding: 4px 6px;
+  text-align: left;
+}
+
+.pet-hunt-result:hover { border-color: rgba(251, 191, 36, 0.5); }
+.pet-hunt-result-name { font-weight: 600; }
+.pet-hunt-result-ru { color: #94a3b8; font-size: 9px; }
+
+.pet-hunt-status { color: #64748b; font-size: 9px; }
+
+/* Подсветка найденного сообщения */
+.msg.pet-hunt-hit {
+  background: rgba(52, 211, 153, 0.14);
+  border-left: 2px solid #34d399;
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.4);
+}
+
+.pet-hunt-badge {
+  background: linear-gradient(90deg, #f59e0b, #d97706);
+  border-radius: 4px;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  margin-left: 5px;
+  padding: 1px 5px;
+  vertical-align: middle;
+}
+
+/* ===== 0.8.0: реферальная система ======================================== */
+
+.referral-block {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.referral-title {
+  color: #34d399;
+  font-size: 11px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.referral-code-row {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.referral-code {
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px dashed rgba(52, 211, 153, 0.5);
+  border-radius: 6px;
+  color: #34d399;
+  flex: 1;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 1px;
+  padding: 5px 8px;
+  text-align: center;
+}
+
+.referral-copy {
+  background: rgba(52, 211, 153, 0.15);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  border-radius: 6px;
+  color: #34d399;
+  cursor: pointer;
+  font-size: 10px;
+  padding: 5px 8px;
+}
+
+.referral-copy:hover { background: rgba(52, 211, 153, 0.25); }
+
+.referral-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.referral-bar {
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 4px;
+  height: 6px;
+  overflow: hidden;
+}
+
+.referral-bar-fill {
+  background: linear-gradient(90deg, #34d399, #10b981);
+  height: 100%;
+  transition: width 0.3s;
+  width: 0;
+}
+
+.referral-progress-text {
+  color: #cbd5e1;
+  font-size: 10px;
+}
+
+.referral-sub {
+  color: #64748b;
+  font-size: 9px;
+  margin: 0;
+}
+
+.referral-apply {
+  display: flex;
+  gap: 5px;
+}
+
+.referral-apply input {
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  color: #fff;
+  flex: 1;
+  font-size: 11px;
+  outline: none;
+  padding: 5px 7px;
+}
+
+.referral-apply button {
+  background: rgba(52, 211, 153, 0.15);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  border-radius: 6px;
+  color: #34d399;
+  cursor: pointer;
+  font-size: 10px;
+  padding: 5px 8px;
+}
+
+.referral-apply button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.referral-hint {
+  font-size: 10px;
+  min-height: 13px;
+  color: #94a3b8;
+}
+
+.referral-hint.error { color: #f87171; }

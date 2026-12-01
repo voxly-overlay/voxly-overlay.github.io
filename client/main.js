@@ -1,0 +1,916 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  Tray,
+  nativeImage,
+  screen,
+  desktopCapturer,
+  shell,
+} = require('electron');
+const { startLogWatcher } = require('./logWatcher');
+const { startWindowTracker } = require('./windowTracker');
+const { MIN_WIDTH: MIN_GAME_WIDTH, MIN_HEIGHT: MIN_GAME_HEIGHT } = require('./winRules');
+const { SERVER_URL } = require('./config');
+const tradeScanner = require('./tradeScanner');
+const { createIconIndexClient } = require('./iconIndexClient');
+const updater = require('./updater');
+const autostart = require('./autostart');
+
+const ADOPT_ME_PLACE_ID = '920587237';
+const OVERLAY_WIDTH = 380;
+const OVERLAY_HEIGHT = 350;
+// WFL needs the full 9-slot columns without scrolling: 350 -> 425 (0.7.4).
+// 0.8.6: +22 px for the Value Mode row (Frost | Ride Pot | Baseless) -> 447.
+const WFL_OVERLAY_HEIGHT = 447;
+const OFFSET_X = 14;
+const OFFSET_Y = 62;
+const COLLAPSED_HEIGHT = 38;
+const UPDATE_BANNER_HEIGHT = 29;
+const TRACK_INTERVAL_MS = 25;
+const POSITION_EPSILON = 2;
+const UPDATE_CHECK_DELAY_MS = 3000;
+const UPDATE_CHECK_TIMEOUT_MS = 15000;
+const UPDATE_POLL_INTERVAL_MS = 30 * 60 * 1000;
+const UPDATE_QUIT_DELAY_MS = 400;
+const IGNORE_FOCUS_FOR_TESTS = process.env.ROBLOX_CHAT_IGNORE_FOCUS === '1';
+// 0.8.7: продакшен-сборка по умолчанию закрыта от инспектора. Флаг
+// ROBLOX_CHAT_DEVTOOLS=1 оставляет инструменты разработчика даже в упаковке.
+const DEVTOOLS_ALLOWED = process.env.ROBLOX_CHAT_DEVTOOLS === '1';
+
+const BLOCKED_KEY_CODES = new Set([
+  'F12',
+  'Ctrl+Shift+I',
+  'Ctrl+Shift+J',
+  'Ctrl+Shift+C',
+  'Ctrl+U',
+]);
+let mainWindow = null;
+let tray = null;
+let autostartEnabled = false;
+let logWatcher = null;
+let windowTracker = null;
+let iconClient = null;
+
+let logState = null;
+let robloxState = { found: false };
+let overlayVisible = false;
+let overlayAllowed = false;
+let collapsed = false;
+let wflExpanded = false;
+let updateBannerVisible = false;
+
+let updateInfo = null;
+let updateInFlight = false;
+let updateTimer = null;
+let updatePollTimer = null;
+
+function send(e, t) {
+  mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(e, t);
+}
+function isDevToolsLocked(e, t) {
+  return e === !0 && t !== !0;
+}
+function isBlockedDevtoolsShortcut(e) {
+  if (!e || typeof e != 'object') return !1;
+  if (String(e.key || '') === 'F12' || String(e.code || '') === 'F12') return !0;
+  if (!(e.control === !0 || e.meta === !0) || e.alt === !0) return !1;
+  const o = e.shift === !0,
+    s = String(e.key || '').toLowerCase(),
+    r = String(e.code || ''),
+    i = /^[a-z]$/.test(s) ? s : r.startsWith('Key') ? r.slice(3).toLowerCase() : '';
+  return !!((o && (i === 'i' || i === 'j' || i === 'c')) || (!o && i === 'u'));
+}
+function applyBrowserHardening(e, { enabled: t } = {}) {
+  if (!e || (typeof e.isDestroyed == 'function' && e.isDestroyed())) return null;
+  const o = e.webContents;
+  return !o || t !== !0
+    ? null
+    : (o.on('before-input-event', (s, r) => {
+        isBlockedDevtoolsShortcut(r) && s.preventDefault();
+      }),
+      o.on('devtools-opened', () => {
+        o.closeDevTools();
+      }),
+      o.setWindowOpenHandler(() => ({
+        action: 'deny',
+      })),
+      o.on('will-navigate', (s, r) => {
+        const i = o.getURL();
+        r !== i && s.preventDefault();
+      }),
+      o.on('context-menu', (s) => {
+        s && typeof s.preventDefault == 'function' && s.preventDefault();
+      }),
+      {
+        enabled: !0,
+        blockedKeys: [...BLOCKED_KEY_CODES],
+      });
+}
+function hardenWebPreferences(e, t) {
+  return t
+    ? {
+        ...e,
+        devTools: !1,
+      }
+    : e;
+}
+function resolvePortableTarget() {
+  const e = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (!e) return null;
+  try {
+    return fs.existsSync(e) ? e : null;
+  } catch {
+    return null;
+  }
+}
+function canSelfInstall() {
+  return app.isPackaged && !!resolvePortableTarget();
+}
+function getUpdateState() {
+  return {
+    available: !!updateInfo,
+    version: updateInfo ? updateInfo.version : null,
+    size: updateInfo ? updateInfo.size : 0,
+    notes: updateInfo ? updateInfo.notes : '',
+  };
+}
+async function checkForUpdates() {
+  if (updateInFlight) return getUpdateState();
+  const e = await updater.checkForUpdate({
+    serverUrl: SERVER_URL,
+    currentVersion: app.getVersion(),
+    timeoutMs: UPDATE_CHECK_TIMEOUT_MS,
+  });
+  return e.ok
+    ? e.available
+      ? ((updateInfo = {
+          version: e.version,
+          downloadUrl: e.downloadUrl,
+          size: e.size,
+          sha256: e.sha256 || null,
+          notes: e.notes,
+          fileName: e.fileName,
+        }),
+        console.log(`[updater] доступна версия ${e.version} (текущая ${app.getVersion()})`),
+        send('update_available', {
+          version: e.version,
+          size: e.size,
+          notes: e.notes,
+        }),
+        getUpdateState())
+      : ((updateInfo = null), getUpdateState())
+    : (console.error('[updater] проверка не удалась:', e.reason), getUpdateState());
+}
+async function installUpdate() {
+  if (!updateInfo)
+    return {
+      ok: !1,
+      code: 'NO_UPDATE',
+      reason: 'Обновление не найдено.',
+    };
+  if (updateInFlight)
+    return {
+      ok: !1,
+      code: 'BUSY',
+      reason: 'Обновление уже загружается.',
+    };
+  updateInFlight = !0;
+  const e = updateInfo.version;
+  try {
+    const t = updater.prepareDownloadDir(),
+      o = updater.normalizeUpdateFileName(updateInfo.fileName || updater.defaultFileName()),
+      s = path.join(t, path.basename(o));
+    send('update_progress', {
+      version: e,
+      percent: 0,
+    });
+    const r = await updater.downloadUpdate({
+      serverUrl: SERVER_URL,
+      downloadUrl: updateInfo.downloadUrl,
+      destPath: s,
+      expectedSize: updateInfo.size,
+      expectedSha256: updateInfo.sha256,
+      onProgress: (w) =>
+        send('update_progress', {
+          version: e,
+          percent: w,
+        }),
+    });
+    if (!r.ok) {
+      updater.removeFileQuietly(s);
+      try {
+        fs.rmSync(t, {
+          recursive: !0,
+          force: !0,
+        });
+      } catch {}
+      return (
+        console.error(`[updater] обновление отклонено (${r.code}): ${r.reason}`),
+        send('update_error', {
+          version: e,
+          reason: r.reason,
+          code: r.code || null,
+        }),
+        r
+      );
+    }
+    console.log(
+      `[updater] скачано ${r.size} байт (sha256 ${r.sha256 ? r.sha256.slice(0, 12) + '…' : 'не задан'}): ${r.path}`,
+    );
+    const i = await updater.verifyDownloadedFile(r.path, updateInfo.sha256);
+    if (!i.ok) {
+      updater.removeFileQuietly(r.path);
+      try {
+        fs.rmSync(t, {
+          recursive: !0,
+          force: !0,
+        });
+      } catch {}
+      return (
+        console.error(`[updater] проверка целостности не пройдена: ${i.reason}`),
+        send('update_error', {
+          version: e,
+          reason: i.reason,
+          code: i.code || null,
+        }),
+        i
+      );
+    }
+    if (!canSelfInstall())
+      return (
+        shell.showItemInFolder(r.path),
+        console.log('[updater] обновление скачано, папка открыта (fallback).'),
+        {
+          ok: !0,
+          fallback: !0,
+          path: r.path,
+          dir: t,
+          version: e,
+        }
+      );
+    const f = updater.launchUpdateScript({
+      downloadedPath: r.path,
+      targetPath: resolvePortableTarget(),
+      pid: process.pid,
+    });
+    return f.ok
+      ? (console.log(`[updater] установка через ${f.scriptPath} (скрытая обёртка ${f.vbsPath})`),
+        send('update_progress', {
+          version: e,
+          percent: 100,
+          message: 'Установка обновления и перезапуск...',
+        }),
+        setTimeout(() => app.quit(), UPDATE_QUIT_DELAY_MS),
+        {
+          ok: !0,
+          restarting: !0,
+          version: e,
+        })
+      : (send('update_error', {
+          version: e,
+          reason: f.reason,
+        }),
+        f);
+  } catch (t) {
+    console.error('[updater] установка не удалась:', t);
+    const o = `Ошибка обновления: ${t.message}`;
+    return (
+      send('update_error', {
+        version: e,
+        reason: o,
+      }),
+      {
+        ok: !1,
+        code: 'UPDATE_FAILED',
+        reason: o,
+      }
+    );
+  } finally {
+    updateInFlight = !1;
+  }
+}
+function isAdoptMeActive() {
+  return !!(
+    logState &&
+    logState.inGame === !0 &&
+    String(logState.placeId || '') === ADOPT_ME_PLACE_ID &&
+    logState.jobId
+  );
+}
+function isRobloxReady() {
+  const e = robloxState;
+  return !!(
+    e &&
+    e.found &&
+    e.visible &&
+    !e.minimized &&
+    Number(e.width) >= MIN_GAME_WIDTH &&
+    Number(e.height) >= MIN_GAME_HEIGHT
+  );
+}
+function overlayHeight() {
+  if (collapsed) return COLLAPSED_HEIGHT;
+  if (!wflExpanded) return OVERLAY_HEIGHT;
+  return WFL_OVERLAY_HEIGHT + (updateBannerVisible ? UPDATE_BANNER_HEIGHT : 0);
+}
+function getRobloxClientDipPoint() {
+  if (!isRobloxReady()) return null;
+  const e = {
+    x: Number(robloxState.left),
+    y: Number(robloxState.top),
+  };
+  return typeof screen.screenToDipPoint == 'function' ? screen.screenToDipPoint(e) : e;
+}
+const MAX_CAPTURE_WIDTH = 1600;
+function imageToRgbBitmap(e) {
+  const t = e.getSize(),
+    o = e.toBitmap(),
+    s = new Uint8Array(t.width * t.height * 3);
+  for (let r = 0, i = 0; r < s.length; r += 3, i += 4)
+    ((s[r] = o[i + 2]), (s[r + 1] = o[i + 1]), (s[r + 2] = o[i]));
+  return {
+    width: t.width,
+    height: t.height,
+    data: s,
+  };
+}
+async function captureRobloxClient() {
+  if (!isRobloxReady())
+    return {
+      ok: !1,
+      code: 'NO_ROBLOX',
+      reason: 'Окно Roblox не найдено или свёрнуто.',
+    };
+  const e = screen.getDisplayNearestPoint({
+      x: Math.round(Number(robloxState.left) || 0),
+      y: Math.round(Number(robloxState.top) || 0),
+    }),
+    t = Number(e.scaleFactor) || 1,
+    o = Math.max(1, Math.round(e.bounds.width * t)),
+    s = Math.max(1, Math.round(e.bounds.height * t)),
+    r = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: {
+        width: o,
+        height: s,
+      },
+      fetchWindowIcons: !1,
+    });
+  if (!r || !r.length)
+    return {
+      ok: !1,
+      code: 'NO_SCREEN_SOURCE',
+      reason: 'Не удалось захватить экран.',
+    };
+  let i = r.find((I) => String(I.display_id) === String(e.id));
+  i || (i = r[0]);
+  const f = i.thumbnail;
+  if (!f || f.isEmpty())
+    return {
+      ok: !1,
+      code: 'EMPTY_CAPTURE',
+      reason: 'Пустой снимок экрана.',
+    };
+  const w = f.getSize(),
+    _e = Number(robloxState.left) - Math.round(e.bounds.x * t),
+    Ae = Number(robloxState.top) - Math.round(e.bounds.y * t),
+    se = w.width / o,
+    ae = w.height / s,
+    y = {
+      x: Math.max(0, Math.round(_e * se)),
+      y: Math.max(0, Math.round(Ae * ae)),
+      width: Math.round(Number(robloxState.width) * se),
+      height: Math.round(Number(robloxState.height) * ae),
+    };
+  if (
+    ((y.width = Math.min(y.width, w.width - y.x)),
+    (y.height = Math.min(y.height, w.height - y.y)),
+    y.width < 120 || y.height < 120)
+  )
+    return {
+      ok: !1,
+      code: 'BAD_CROP',
+      reason: 'Клиентская область Roblox вне экрана.',
+    };
+  let E = f.crop(y);
+  const V = E.getSize();
+  if (V.width > MAX_CAPTURE_WIDTH) {
+    const I = MAX_CAPTURE_WIDTH / V.width;
+    E = E.resize({
+      width: MAX_CAPTURE_WIDTH,
+      height: Math.max(1, Math.round(V.height * I)),
+      quality: 'good',
+    });
+  }
+  if (process.env.ROBLOX_CHAT_SCAN_DEBUG === '1')
+    try {
+      fs.writeFileSync(path.join(app.getPath('userData'), 'scan-debug.png'), E.toPNG());
+    } catch (I) {
+      console.error('[scan:debug]', I.message);
+    }
+  const $ = imageToRgbBitmap(E);
+  return {
+    ok: !0,
+    bitmap: $,
+    width: $.width,
+    height: $.height,
+  };
+}
+function computeOverlayPosition() {
+  const e = getRobloxClientDipPoint();
+  if (!e) return null;
+  const t = Math.round(e.x) + OFFSET_X,
+    o = Math.round(e.y) + OFFSET_Y,
+    r = screen.getDisplayNearestPoint({
+      x: Math.round(e.x),
+      y: Math.round(e.y),
+    }).workArea,
+    i = Math.max(r.x, r.x + r.width - OVERLAY_WIDTH),
+    f = Math.max(r.y, r.y + r.height - overlayHeight());
+  return {
+    x: Math.min(Math.max(t, r.x), i),
+    y: Math.min(Math.max(o, r.y), f),
+  };
+}
+function setOverlayPosition(e, t) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const o = mainWindow.getBounds(),
+    s = overlayHeight(),
+    r = o.width === OVERLAY_WIDTH && o.height === s,
+    i = Math.abs(o.x - e) < POSITION_EPSILON && Math.abs(o.y - t) < POSITION_EPSILON;
+  (r && i) ||
+    mainWindow.setBounds(
+      {
+        x: e,
+        y: t,
+        width: OVERLAY_WIDTH,
+        height: s,
+      },
+      !1,
+    );
+}
+function setOverlayExpanded(expanded) {
+  const next = Boolean(expanded);
+  if (wflExpanded !== next) {
+    wflExpanded = next;
+    applyOverlayHeight();
+  }
+}
+function applyOverlayHeight() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const e = mainWindow.getBounds();
+  mainWindow.setBounds(
+    {
+      x: e.x,
+      y: e.y,
+      width: OVERLAY_WIDTH,
+      height: overlayHeight(),
+    },
+    !1,
+  );
+  const t = computeOverlayPosition();
+  (t && setOverlayPosition(t.x, t.y), sendCollapsedState());
+}
+function sendCollapsedState() {
+  send('overlay:collapsed', {
+    collapsed: collapsed,
+    width: OVERLAY_WIDTH,
+    height: overlayHeight(),
+  });
+}
+function toggleCollapse() {
+  if (!mainWindow || mainWindow.isDestroyed() || !overlayVisible) return;
+  collapsed = !collapsed;
+  const e = mainWindow.getBounds();
+  mainWindow.setBounds(
+    {
+      x: e.x,
+      y: e.y,
+      width: OVERLAY_WIDTH,
+      height: overlayHeight(),
+    },
+    !1,
+  );
+  const t = computeOverlayPosition();
+  (t && setOverlayPosition(t.x, t.y), sendCollapsedState(), updateTrayMenu());
+}
+function updateOverlayVisibility() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const e = isAdoptMeActive(),
+    t = isRobloxReady(),
+    o = mainWindow.isFocused(),
+    s = t && !!(IGNORE_FOCUS_FOR_TESTS || robloxState.focused || o || robloxState.helperForeground);
+  if (((overlayAllowed = e && t), overlayAllowed && s)) {
+    const i = computeOverlayPosition();
+    (i && setOverlayPosition(i.x, i.y),
+      overlayVisible ||
+        ((overlayVisible = !0),
+        mainWindow.showInactive(),
+        sendCollapsedState(),
+        send('overlay:visible', {
+          visible: !0,
+          adoptMe: !0,
+        })));
+  } else
+    overlayVisible &&
+      ((overlayVisible = !1),
+      mainWindow.hide(),
+      send('overlay:visible', {
+        visible: !1,
+        adoptMe: e,
+      }));
+  updateTrayMenu();
+}
+function autostartTarget() {
+  return autostart.resolveTargetExecutable(process.env, process.execPath);
+}
+function autostartStartupDir() {
+  return path.join(
+    app.getPath('appData'),
+    'Microsoft',
+    'Windows',
+    'Start Menu',
+    'Programs',
+    'Startup',
+  );
+}
+function refreshAutostartState() {
+  const e = autostartTarget();
+  return (
+    (autostartEnabled = !!e && autostart.isEnabled(autostartStartupDir(), e)),
+    autostartEnabled
+  );
+}
+function autostartAvailable() {
+  return process.platform !== 'win32' || !app.isPackaged ? !1 : !!autostartTarget();
+}
+function toggleAutostart() {
+  if (!autostartAvailable()) return;
+  const e = autostartTarget(),
+    t = !autostartEnabled,
+    o = autostart.setEnabled(app.getPath('userData'), autostartStartupDir(), t, e);
+  (o.ok || console.error('[autostart] переключение не удалось:', o.error),
+    refreshAutostartState(),
+    updateTrayMenu());
+}
+function initAutostart() {
+  if (!autostartAvailable()) return;
+  const e = autostartTarget();
+  try {
+    const t = autostart.applyFirstRunDefault(app.getPath('userData'), autostartStartupDir(), e);
+    t &&
+      t.enabled &&
+      t.changed &&
+      t.ok &&
+      console.log('[autostart] автозапуск включён/обновлён:', e);
+  } catch (t) {
+    console.error('[autostart] первичная настройка не удалась:', t && t.message ? t.message : t);
+  }
+  refreshAutostartState();
+}
+function updateTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  const e = isAdoptMeActive(),
+    t = isRobloxReady();
+  let o = 'Adopt Me! не запущен';
+  e && overlayVisible
+    ? (o = 'Adopt Me! — оверлей на экране')
+    : e && t
+      ? (o = 'Adopt Me! — ожидание фокуса Roblox')
+      : e && (o = 'Adopt Me! — окно Roblox не найдено');
+  const s = t
+      ? `Roblox client: ${robloxState.width}×${robloxState.height} @ ${robloxState.left},${robloxState.top}`
+      : 'Roblox: не найден или свернут',
+    r = Menu.buildFromTemplate([
+      {
+        label: o,
+        enabled: !1,
+      },
+      {
+        label: s,
+        enabled: !1,
+      },
+      {
+        type: 'separator',
+      },
+      {
+        label: collapsed ? 'Развернуть чат' : 'Свернуть чат',
+        enabled: overlayVisible,
+        click: () => toggleCollapse(),
+      },
+      {
+        label: 'Запускать вместе с Windows',
+        type: 'checkbox',
+        checked: autostartEnabled,
+        enabled: autostartAvailable(),
+        click: () => toggleAutostart(),
+      },
+      {
+        type: 'separator',
+      },
+      {
+        label: 'Выход',
+        click: () => app.quit(),
+      },
+    ]);
+  tray.setContextMenu(r);
+}
+function createTray() {
+  const e = path.join(__dirname, 'assets', 'tray-icon.png');
+  let t = nativeImage.createFromPath(e);
+  if (t.isEmpty()) {
+    const o = path.join(__dirname, 'assets', 'tray.png');
+    t = nativeImage.createFromPath(o);
+  }
+  (t.isEmpty() &&
+    (t = nativeImage.createFromDataURL(
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    )),
+    (tray = new Tray(t)),
+    tray.setToolTip('Roblox RU Chat Overlay'),
+    tray.on('double-click', () => {
+      overlayVisible && toggleCollapse();
+    }),
+    updateTrayMenu());
+}
+function createWindow() {
+  Menu.setApplicationMenu(null);
+  const e = isDevToolsLocked(app.isPackaged, DEVTOOLS_ALLOWED);
+  ((mainWindow = new BrowserWindow({
+    width: OVERLAY_WIDTH,
+    height: OVERLAY_HEIGHT,
+    x: 16,
+    y: 16,
+    frame: !1,
+    thickFrame: !1,
+    transparent: !0,
+    resizable: !1,
+    skipTaskbar: !1,
+    alwaysOnTop: !0,
+    show: !1,
+    hasShadow: !1,
+    backgroundColor: '#00000000',
+    webPreferences: hardenWebPreferences(
+      {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: !0,
+        nodeIntegration: !1,
+        sandbox: !1,
+        backgroundThrottling: !1,
+      },
+      e,
+    ),
+  })),
+    e &&
+      (applyBrowserHardening(mainWindow, {
+        enabled: !0,
+      }),
+      console.log('[security] DevTools заблокированы (packaged build)')));
+  const t = path.join(__dirname, 'assets', 'icon.png');
+  (fs.existsSync(t) && mainWindow.setIcon(t),
+    mainWindow.setAlwaysOnTop(!0, 'screen-saver'),
+    mainWindow.setMinimumSize(1, 1),
+    mainWindow.setVisibleOnAllWorkspaces(!0, {
+      visibleOnFullScreen: !0,
+    }),
+    mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html')),
+    mainWindow.once('ready-to-show', () => {
+      (mainWindow.hide(),
+        sendCollapsedState(),
+        send('overlay:visible', {
+          visible: !1,
+          adoptMe: !1,
+        }));
+    }),
+    mainWindow.webContents.on('did-finish-load', () => {
+      (send('log:update', logState || (logWatcher ? logWatcher.getState() : null)),
+        sendCollapsedState(),
+        send('overlay:visible', {
+          visible: overlayVisible,
+          adoptMe: isAdoptMeActive(),
+        }));
+    }),
+    mainWindow.on('blur', () => {
+      setTimeout(() => updateOverlayVisibility(), 50);
+    }),
+    mainWindow.on('closed', () => {
+      mainWindow = null;
+    }));
+}
+app.on('second-instance', () => {
+  mainWindow && !mainWindow.isDestroyed() && updateOverlayVisibility();
+});
+const et = app.requestSingleInstanceLock();
+(et
+  ? app.whenReady().then(() => {
+      try {
+        const e = updater.cleanupStaleUpdates();
+        e && console.log(`[updater] очищено временных файлов прошлых запусков: ${e}`);
+      } catch (e) {
+        console.error('[updater] очистка временных файлов не удалась:', e.message);
+      }
+      (createWindow(),
+        initAutostart(),
+        createTray(),
+        (iconClient = createIconIndexClient({
+          serverUrl: SERVER_URL,
+          cacheFile: path.join(app.getPath('userData'), 'icon-hashes.json'),
+        })),
+        (logWatcher = startLogWatcher({
+          intervalMs: 3e3,
+          onUpdate: (e) => {
+            ((logState = e), send('log:update', e), updateOverlayVisibility());
+          },
+        })),
+        (windowTracker = startWindowTracker({
+          intervalMs: TRACK_INTERVAL_MS,
+          onUpdate: (e) => {
+            ((robloxState = e), updateOverlayVisibility());
+          },
+          onLog: (e) => {
+            /error|exception|failed/i.test(e) && console.error('[windowTracker]', e.slice(0, 300));
+          },
+        })),
+        (updateTimer = setTimeout(() => {
+          ((updateTimer = null),
+            checkForUpdates().catch((e) => console.error('[updater]', e)),
+            updatePollTimer ||
+              ((updatePollTimer = setInterval(() => {
+                checkForUpdates().catch((e) => console.error('[updater:poll]', e));
+              }, UPDATE_POLL_INTERVAL_MS)),
+              typeof updatePollTimer.unref == 'function' && updatePollTimer.unref()));
+        }, UPDATE_CHECK_DELAY_MS)));
+    })
+  : app.quit(),
+  ipcMain.on('overlay:toggle-collapse', () => toggleCollapse()),
+  ipcMain.on('set-window-height', (e, t) => {
+    if (!t || typeof t != 'object' || typeof t.wfl != 'boolean') return;
+    const o = (t.banner === !0) !== updateBannerVisible;
+    ((updateBannerVisible = t.banner === !0),
+      wflExpanded !== t.wfl ? setOverlayExpanded(t.wfl) : o && applyOverlayHeight());
+  }),
+  ipcMain.handle('app:get-config', () => ({
+    serverUrl: SERVER_URL,
+    platform: process.platform,
+    version: app.getVersion(),
+    adoptMePlaceId: ADOPT_ME_PLACE_ID,
+    discordInvite: (() => {
+      try {
+        const { getDiscordInvite: e } = require('./config');
+        return (typeof e == 'function' && e()) || re;
+      } catch {
+        return re;
+      }
+    })(),
+  })));
+const re = 'https://discord.gg/CzxHVRduwF';
+ipcMain.handle('app:open-discord', async () => {
+  let e = re;
+  try {
+    const { getDiscordInvite: t } = require('./config');
+    typeof t == 'function' && (e = t() || e);
+  } catch (t) {
+    console.error('[open-discord] config lookup failed:', t.message);
+  }
+  try {
+    return (
+      await shell.openExternal(e),
+      {
+        ok: !0,
+        url: e,
+      }
+    );
+  } catch (t) {
+    return (
+      console.error('[open-discord] failed:', t.message),
+      {
+        ok: !1,
+        error: t.message,
+      }
+    );
+  }
+});
+
+// 0.8.5: быстрый переход на сервер Roblox кнопкой «Go». Ссылку собирает
+// главный процесс из уже провалидированных placeId/jobId: рендерер не может
+// подсунуть произвольный URL в shell.openExternal.
+ipcMain.handle('app:join-server', async (_event, payload) => {
+  const placeId = String(payload && payload.placeId != null ? payload.placeId : '').trim();
+  const jobId = String(payload && payload.jobId != null ? payload.jobId : '').trim();
+  if (!/^\d{1,20}$/.test(placeId)) {
+    return { ok: false, code: 'BAD_PLACE_ID', reason: 'Некорректный placeId.' };
+  }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId)) {
+    return { ok: false, code: 'BAD_JOB_ID', reason: 'Некорректный jobId сервера Roblox.' };
+  }
+  // prettier-ignore
+  const url = 'roblox://placeId=' + encodeURIComponent(placeId) + '&gameInstanceId=' + encodeURIComponent(jobId);
+  try {
+    await shell.openExternal(url);
+    return { ok: true, url };
+  } catch (err) {
+    console.error('[join-server] failed:', err.message);
+    return { ok: false, code: 'OPEN_FAILED', error: err.message };
+  }
+});
+
+ipcMain.handle('update:check', () => checkForUpdates());
+ipcMain.handle('update:get-state', () => getUpdateState());
+ipcMain.handle('update:install', () => installUpdate());
+
+ipcMain.handle('log:get-state', () => logState || (logWatcher ? logWatcher.getState() : null));
+let scanInFlight = false;
+
+ipcMain.handle('scan:trade', async () => {
+  if (scanInFlight)
+    return {
+      ok: !1,
+      code: 'BUSY',
+      reason: 'Сканер уже выполняет снимок.',
+    };
+  scanInFlight = true;
+  try {
+    const e = await captureRobloxClient();
+    if (!e.ok) return e;
+    if (!iconClient) {
+      const s = path.join(app.getPath('userData'), 'icon-hashes.json');
+      iconClient = createIconIndexClient({
+        serverUrl: SERVER_URL,
+        cacheFile: s,
+      });
+    }
+    const t = await iconClient.getEntries();
+    if (!t.ok || !t.entries.length)
+      return {
+        ok: !1,
+        code: 'ICON_INDEX_UNAVAILABLE',
+        reason: t.error
+          ? `База иконок недоступна: ${t.error}`
+          : 'База иконок пуста. Дождитесь индексации на сервере.',
+      };
+    const o = tradeScanner.scan(e.bitmap, t.entries);
+    return {
+      ok: !0,
+      open: o.open,
+      reason: o.reason,
+      offer: o.offer,
+      want: o.want,
+      unmatched: o.unmatched,
+      emptySlots: o.emptySlots,
+      image: {
+        width: e.width,
+        height: e.height,
+      },
+      index: {
+        count: t.entries.length,
+        stale: t.stale === !0,
+        updatedAt: t.updatedAt || null,
+      },
+      capturedAt: new Date().toISOString(),
+    };
+  } catch (e) {
+    return (
+      console.error('[scan:trade]', e),
+      {
+        ok: !1,
+        code: 'SCAN_FAILED',
+        reason: `Ошибка сканера: ${e.message}`,
+      }
+    );
+  } finally {
+    scanInFlight = false;
+  }
+});
+
+app.on('will-quit', () => {
+  if (updateTimer) {
+    clearTimeout(updateTimer);
+    updateTimer = null;
+  }
+  if (updatePollTimer) {
+    clearInterval(updatePollTimer);
+    updatePollTimer = null;
+  }
+  if (logWatcher) logWatcher.stop();
+  if (windowTracker) windowTracker.stop();
+  if (tray && !tray.isDestroyed()) tray.destroy();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+// 0.8.7: функции продакшен-защиты экспортируются для unit-тестов
+// (test-security.js проверяет их без запуска Electron).
+module.exports = {
+  isDevToolsLocked,
+  isBlockedDevtoolsShortcut,
+  applyBrowserHardening,
+  hardenWebPreferences,
+};

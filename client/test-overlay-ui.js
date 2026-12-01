@@ -1,0 +1,137 @@
+'use strict';
+
+// 0.7.4 overlay UI regressions:
+//  1. overlay pinned to the left edge (14, 62) instead of the trade window;
+//  2. WFL tab requests a 425 px window (350 px for chat, 38 px collapsed);
+//  3. Adopt Me! badge palette for M/N/F/R in chips and selectors;
+//  4. F and R rendered as two separate mini-badges.
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+const mainJs = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+const preloadJs = fs.readFileSync(path.join(__dirname, 'preload.js'), 'utf8');
+const appJs = fs.readFileSync(path.join(__dirname, 'renderer', 'app.js'), 'utf8');
+const wflUiJs = fs.readFileSync(path.join(__dirname, 'renderer', 'wfl-ui.js'), 'utf8');
+const css = fs.readFileSync(path.join(__dirname, 'renderer', 'style.css'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, 'renderer', 'index.html'), 'utf8');
+
+function assertMatch(source, pattern, message) {
+  assert.ok(pattern.test(source), message);
+}
+
+assertMatch(mainJs, /const OFFSET_X = 14;/, 'overlay must sit at offsetX = 14');
+assertMatch(mainJs, /const OFFSET_Y = 62;/, 'overlay must sit at offsetY = 62');
+assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 447;/, 'WFL height must be 447 px (425 + 22 for the Value Mode row)');
+assertMatch(mainJs, /function setOverlayExpanded\(expanded\)/, 'main must resize on WFL toggle');
+assertMatch(mainJs, /ipcMain\.on\('set-window-height'/, 'main must handle set-window-height');
+assertMatch(mainJs, /if \(collapsed\) return COLLAPSED_HEIGHT;/, 'collapsed height stays 38 px');
+
+assertMatch(preloadJs, /setWindowHeight: \(wfl, banner\) => ipcRenderer\.send\('set-window-height'/, 'preload must expose setWindowHeight with the banner flag');
+assertMatch(appJs, /function syncWindowHeight\(\)/, 'renderer must centralise the window-height IPC');
+assertMatch(appJs, /setWindowHeight\(state\.currentTab === 'wfl', updateBannerShown\(\)\)/, 'tab switch must drive the window height');
+assertMatch(mainJs, /UPDATE_BANNER_HEIGHT = 29;/, 'the WFL window must grow by the visible banner');
+
+assertMatch(css, /\.wfl-tag-m \{\s*background: linear-gradient\(135deg, #9333ea, #c026d3\);/, 'M badge must be purple');
+assertMatch(css, /\.wfl-tag-n \{\s*background: #65a30d;/, 'N badge must be lime');
+assertMatch(css, /\.wfl-tag-f \{\s*background: #0284c7;/, 'F badge must be blue');
+assertMatch(css, /\.wfl-tag-r \{\s*background: #db2777;/, 'R badge must be pink');
+assertMatch(css, /\.wfl-seg button\[data-potion="fr"\]\.active/, 'FR selector must combine F and R colours');
+assertMatch(css, /min-height: 17px;/, 'WFL chips must be compact enough for nine slots');
+
+assertMatch(wflUiJs, /'wfl-tag wfl-tag-f', 'F'/, 'F must be its own badge');
+assertMatch(wflUiJs, /'wfl-tag wfl-tag-r', 'R'/, 'R must be its own badge');
+assert.ok(!/wfl-tag-pot/.test(wflUiJs), 'the merged FR badge must be gone');
+
+// 0.7.5: the header carries the app version, the per-room count and the
+// app-wide online count on one line next to VIP / collapse.
+assertMatch(appJs, /Voxly v\$\{state\.version\} • Сервер: \$\{roomCount\} \| Онлайн: \$\{totalOnline\}/, 'header must show version, room count and total online');
+assertMatch(appJs, /const totalOnline = Math\.max\(roomCount, Number\(state\.totalOnline\) \|\| 0\);/, 'total online must never drop below the room count');
+assertMatch(appJs, /totalOnline: 1,/, 'state must track the app-wide online count');
+assertMatch(appJs, /state\.totalOnline = Number\(data\.totalOnline\)/, 'online_count must carry totalOnline');
+assertMatch(appJs, /on\('joined', \(data\) => \{\s*if \(data && Number\(data\.totalOnline\) > 0\) state\.totalOnline/, 'joined must carry totalOnline');
+assertMatch(appJs, /function appVersion\(\)/, 'renderer must resolve the app version');
+assertMatch(appJs, /await window\.chatAPI\.getConfig\(\)[\s\S]{0,160}state\.version = String\(config\.version\)/, 'init must refine the version from app:get-config');
+assertMatch(css, /\.server-text \{[^}]*font-size: 10\.5px;/, 'the header line must use the compact 10.5 px size (fits 380 px with the ⚙️ button)');
+assertMatch(css, /\.server-text \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/, 'the header line must stay one clipped row');
+assertMatch(css, /\.overlay-header \{[^}]*flex-wrap: nowrap;/, 'the header must never wrap');
+
+// 0.8.1: ⚙️ settings button in the header, frame picker + pet-hunt sound in its own modal.
+assertMatch(html, /id="btnSettings"[^>]*title="Настройки рамки ника и звука"/, 'header must carry the ⚙️ settings button');
+assertMatch(css, /\.header-controls #btnCollapse \{[^}]*width: 24px;/, 'collapse button must stay 24 px so the header fits 380 px');
+assertMatch(html, /id="settingsModal"/, 'renderer must ship the ⚙️ settings modal');
+assertMatch(html, /id="settingsSoundToggle"/, 'settings modal must expose the pet-hunt sound switch');
+const settingsModalHtml = html.slice(html.indexOf('id="settingsModal"'), html.indexOf('id="reportModal"'));
+assertMatch(settingsModalHtml, /id="frameGrid"/, 'frame picker must live in the settings modal');
+assertMatch(settingsModalHtml, /id="framePreviewBadge"/, 'frame picker preview must live in the settings modal');
+assertMatch(settingsModalHtml, /Настройки профиля/, 'settings modal must be titled');
+assertMatch(appJs, /function openSettingsModal\(\)/, 'renderer must open the settings modal');
+assertMatch(appJs, /function syncSettingsModal\(\)/, 'settings modal must sync with trader/sound state');
+assertMatch(html, /<\/div>\s*<div class="report-modal" id="reportModal">/, 'settings modal must sit before the report modal');
+assertMatch(css, /^::\-webkit\-scrollbar \{[^}]*width: 4px;/m, 'global 4 px scrollbar');
+assertMatch(css, /::\-webkit\-scrollbar\-thumb \{[^}]*rgba\(148, 163, 184, 0\.3\)/, 'dark translucent scrollbar thumb');
+const traderModalHtml = html.slice(html.indexOf('id="traderModal"'), html.indexOf('id="settingsModal"'));
+assert.ok(!/frame-grid|framePreviewBadge/.test(traderModalHtml), 'VIP modal must not contain the frame picker any more');
+assertMatch(traderModalHtml, /referralBlock/, 'VIP modal must keep the referral block');
+assertMatch(traderModalHtml, /traderKeyInput/, 'VIP modal must keep the key input');
+
+// 0.8.2: свободные стили — только цвет ника; VIP — ник + фон пузыря.
+assertMatch(appJs, /const FRAME_STORAGE_KEY = 'voxly:frame-style';/, 'frame style must persist in localStorage');
+assertMatch(appJs, /state\.frameStyle = loadFrameStyle\(\);/, 'saved frame style must load before the first join');
+assertMatch(appJs, /saveFrameStyle\(next\);/, 'picking a style must persist it');
+assertMatch(appJs, /author\.classList\.add\('author-styled'\)/, 'styled nicks must use the CSS class, not an inline colour');
+assert.ok(
+  !/if \(message\.isTrader\) \{\s*author\.classList\.add\('trader-author'\);\s*author\.style\.color = '#fbbf24';/.test(
+    appJs.slice(appJs.indexOf("const author = document.createElement('span')"))
+  ) || appJs.indexOf("if (frame !== 'default')") > 0,
+  'styled frame must win over the inline trader colour'
+);
+assertMatch(appJs, /id: 'sky', label: 'Небесный', vip: false, bubble: false/, 'free styles must be nick-colour only');
+assertMatch(appJs, /id: 'vip_gold', label: 'Королевское золото', vip: true, bubble: true/, 'VIP styles must carry the bubble');
+assertMatch(html, /Цвет ника и стиль сообщений/, 'the settings block must be renamed');
+assertMatch(html, /id="framePreviewText"/, 'preview must show a sample message text');
+assertMatch(html, /id="framePreviewNote"/, 'preview must explain what the style changes');
+
+// Бесплатные стили не должны рисовать фон/полоску.
+for (const free of ['sky', 'emerald', 'rose']) {
+  const rule = new RegExp(`\\.msg\\.frame-${free} \\{[^}]*\\}`);
+  assert.ok(!rule.test(css), `.msg.frame-${free} must not paint a bubble background`);
+  assertMatch(css, new RegExp(`\\.msg\\.frame-${free} \\.author-styled \\{ color:`), `${free} must colour the nick only`);
+}
+for (const vip of ['vip_gold', 'vip_neon', 'vip_mega', 'vip_diamond']) {
+  assertMatch(css, new RegExp(`\\.msg\\.frame-${vip} \\{[^}]*background:`), `${vip} must paint the message bubble`);
+  assertMatch(css, new RegExp(`\\.msg\\.frame-${vip} \\.author-styled \\{ color:`), `${vip} must colour the nick too`);
+}
+console.log('[test] header version + server/online counters OK');
+console.log('[test] 0.8.1 settings modal + ⚙️ button + scrollbar OK');
+console.log('[test] 0.8.2 nick colour vs VIP bubble + persisted style OK');
+
+// ===== 0.8.4: «Стандарт» = нейтральный ник, розовый только у rose ==========
+// Баг: при default ник брался из серверной палитры (message.color) → розовый.
+assert.ok(
+  !/author\.style\.color = message\.color/.test(appJs),
+  '0.8.4: the default style must not take the random server palette colour'
+);
+assertMatch(
+  appJs,
+  /const DEFAULT_AUTHOR_COLOR = '#f1f5f9';/,
+  '0.8.4: the neutral default nick colour is #f1f5f9'
+);
+assertMatch(
+  appJs,
+  /author\.style\.color = DEFAULT_AUTHOR_COLOR;/,
+  '0.8.4: the default branch uses the neutral colour'
+);
+assertMatch(
+  css,
+  /\.msg\.frame-default \.author-styled \{ color: #f1f5f9; \}/,
+  '0.8.4: CSS also enforces #f1f5f9 for the default style'
+);
+// Розовый обязан остаться только у rose.
+assertMatch(css, /\.msg\.frame-rose \.author-styled \{ color: #fb7185; \}/, 'rose keeps the pink nick');
+const pinkUsers = css.split('\n').filter((line) => /\.msg\.frame-(?!rose)[a-z_]+ \.author-styled/.test(line) && /#fb7185|#f472b6/i.test(line));
+assert.deepStrictEqual(pinkUsers, [], 'pink nick colour is exclusive to the rose style');
+console.log('[test] 0.8.4 default nick is neutral #f1f5f9, pink only for rose OK');
+
+console.log('[test] overlay offsets, dynamic WFL height and M/N/F/R badges OK');

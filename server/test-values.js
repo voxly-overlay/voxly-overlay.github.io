@@ -1,0 +1,360 @@
+'use strict';
+
+// Tests for /api/values and the WFL trade calculator.
+
+const assert = require('assert');
+const http = require('http');
+const { spawn } = require('child_process');
+const valuesService = require('./valuesService');
+const WFL = require('../client/renderer/wfl-core');
+
+const PORT = 3108;
+const URL = `http://localhost:${PORT}`;
+
+function waitForServer(timeoutMs = 10000) {
+  const started = Date.now();
+  return new Promise((resolve, reject) => {
+    const tick = () => {
+      const req = http.get(`${URL}/health`, (res) => {
+        res.resume();
+        if (res.statusCode === 200) return resolve();
+        retry();
+      });
+      req.on('error', retry);
+    };
+    const retry = () => {
+      if (Date.now() - started > timeoutMs) return reject(new Error('server did not start'));
+      setTimeout(tick, 250);
+    };
+    tick();
+  });
+}
+
+function getJson(pathname) {
+  return new Promise((resolve, reject) => {
+    http.get(`${URL}${pathname}`, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`));
+        try {
+          resolve(JSON.parse(body));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }).on('error', reject);
+  });
+}
+
+function testParser() {
+  const records = [];
+  for (let i = 0; i < 120; i += 1) {
+    records.push({
+      id: `id-${i}`,
+      name: i === 0 ? 'Frost Dragon' : `Test Pet ${i}`,
+      regularValue: '1.9',
+      npRegularValue: '2.0',
+      neonValue: '4.0',
+      npNeonValue: '4.2',
+      megaValue: '10.0',
+      npMegaValue: '11.0',
+      rValue: '1.9',
+      fValue: '1.9',
+      nrValue: '4.1',
+      nfValue: '3.9',
+      mrValue: '10.2',
+      mfValue: '9.8',
+      regularDemand: 'High'
+    });
+  }
+  const flight = `18:["$","main",null,{"pets":${JSON.stringify(records)}}]`;
+  const html = `<script>self.__next_f.push([1,${JSON.stringify(flight)}])</script>`;
+  const parsed = valuesService.parseAmvggHtml(html);
+  assert.strictEqual(parsed.length, 120);
+  assert.strictEqual(parsed[0].name, 'Frost Dragon');
+
+  const scaled = valuesService.buildValuesFromRecord(parsed[0], 1 / 1.9);
+  assert.strictEqual(scaled.regular.fr, 1);
+  assert.strictEqual(scaled.regular.noPot, 1.0526);
+  assert.strictEqual(scaled.neon.noPot, 2.2105);
+  assert.strictEqual(scaled.mega.fr, 5.2632);
+  console.log('[test] amvgg parser + native Frost scale OK');
+}
+
+function testCategoryParsing() {
+  const records = [
+    { id: 'egg-1', name: 'Safari Egg', value: '1.55', demand: 'Medium' },
+    { id: 'pot-1', name: 'Ride-A-Pet Potion', value: '0.007', demand: 'Medium' },
+    { id: 'food-1', name: 'Chocolate', value: '0.02', demand: 'Low' },
+    { id: 'gift-1', name: 'Golden Gift', value: '0.15', demand: 'Medium' }
+  ];
+  const flight = `1:["$","main",null,{"items":${JSON.stringify(records)}}]`;
+  const html = `<script>self.__next_f.push([1,${JSON.stringify(flight)}])</script>`;
+  const parsed = valuesService.parseAmvggItemsHtml(html);
+  assert.strictEqual(parsed.length, 4);
+  assert.strictEqual(parsed[0].name, 'Safari Egg');
+
+  const resolveFood = (name) => (/potion/i.test(name) ? 'potion' : 'food');
+  const eggs = valuesService.convertListItems([records[0]], 'egg', new Map());
+  assert.strictEqual(eggs[0].category, 'egg');
+  assert.strictEqual(eggs[0].values.regular.fr, 1.55);
+  assert.strictEqual(eggs[0].values.mega.noPot, 1.55);
+
+  const food = valuesService.convertListItems(records.slice(1, 3), 'food', new Map(), resolveFood);
+  assert.deepStrictEqual(food.map((item) => item.category), ['potion', 'food']);
+  assert.strictEqual(food[0].values.regular.fr, 0.007);
+
+  const gifts = valuesService.convertListItems([records[3]], 'gift', new Map());
+  assert.strictEqual(gifts[0].category, 'gift');
+
+  const merged = valuesService.mergeCategoryItems([{ name: 'Golden Gift', values: {} }], gifts);
+  assert.strictEqual(merged.length, 1, 'duplicate names must not be merged twice');
+  const previous = valuesService.previousCategoryItems(
+    [{ name: 'Chocolate', category: 'food' }, { name: 'Heart Potion', category: 'potion' }, { name: 'Cow', category: 'pet' }],
+    { category: 'food' }
+  );
+  assert.strictEqual(previous.length, 2, 'food fallback must keep food and potion items only');
+  console.log('[test] amvgg eggs/food/gifts parser + categories OK');
+}
+
+function testCoreMath() {
+  const items = [
+    { id: 'turtle', name: 'Turtle', category: 'pet', values: { regular: { noPot: 8, r: 8.5, f: 8.8, fr: 9 }, neon: { noPot: 18, r: 19, f: 20, fr: 21 }, mega: { noPot: 50, r: 52, f: 54, fr: 56 } } },
+    { id: 'unicorn', name: 'Unicorn', category: 'pet', values: { regular: { noPot: 6, r: 6.5, f: 7, fr: 7.5 }, neon: { noPot: 15, r: 16, f: 17, fr: 18 }, mega: { noPot: 40, r: 42, f: 44, fr: 46 } } },
+    { id: 'ride-potion', name: 'Ride Potion', category: 'item', values: { regular: { noPot: 1.5, r: 1.5, f: 1.5, fr: 1.5 } } }
+  ];
+  const index = new Map(items.map((item) => [item.id, item]));
+
+  assert.strictEqual(WFL.itemValue(items[0], 'neon', 'fr'), 21);
+  assert.strictEqual(WFL.itemValue(items[0], 'unknown', 'unknown'), 9);
+  assert.strictEqual(WFL.itemValue(items[2], 'mega', 'noPot'), 1.5);
+
+  const fair = WFL.evaluate([
+    { itemId: 'turtle', variant: 'regular', potion: 'fr' },
+    { itemId: 'ride-potion', variant: 'regular', potion: 'fr' }
+  ], [
+    { itemId: 'unicorn', variant: 'neon', potion: 'fr' }
+  ], index);
+  assert.strictEqual(fair.give, 10.5);
+  assert.strictEqual(fair.receive, 18);
+  assert.strictEqual(fair.diff, 7.5);
+  assert.ok(Math.abs(fair.diffPercent - 41.6667) < 0.0001);
+  assert.strictEqual(fair.verdict, 'BIG WIN');
+
+  assert.strictEqual(WFL.formatValue(0.0901), '0.0901');
+  assert.strictEqual(WFL.formatValue(1.25), '1.25');
+  assert.strictEqual(WFL.formatValue(0.005), '0.005');
+  assert.strictEqual(WFL.formatValue(1), '1');
+  assert.strictEqual(WFL.formatValue(0), '0');
+
+  // Five-step AMVGG verdict: FAIR ±2%, WIN/LOSE up to ±15%, BIG beyond.
+  assert.strictEqual(WFL.verdictFor(0), 'FAIR');
+  assert.strictEqual(WFL.verdictFor(1.99), 'FAIR');
+  assert.strictEqual(WFL.verdictFor(2), 'FAIR');
+  assert.strictEqual(WFL.verdictFor(2.01), 'WIN');
+  assert.strictEqual(WFL.verdictFor(15), 'WIN');
+  assert.strictEqual(WFL.verdictFor(15.01), 'BIG WIN');
+  assert.strictEqual(WFL.verdictFor(-1.99), 'FAIR');
+  assert.strictEqual(WFL.verdictFor(-2), 'FAIR');
+  assert.strictEqual(WFL.verdictFor(-2.01), 'LOSE');
+  assert.strictEqual(WFL.verdictFor(-15), 'LOSE');
+  assert.strictEqual(WFL.verdictFor(-15.01), 'BIG LOSE');
+  assert.strictEqual(WFL.diffPercentFor(0, 0), 0);
+
+  const message = WFL.buildTradeMessage(
+    ['FR Turtle'],
+    ['NFR Unicorn', 'R Potion'],
+    'FAIR'
+  );
+  assert.strictEqual(
+    message,
+    'WFL: Отдаю [FR Turtle] -> Мне дают [NFR Unicorn + R Potion] (Оценка: FAIR) — как вам трейд?'
+  );
+
+  const long = WFL.buildTradeMessage(
+    Array.from({ length: 8 }, (_, i) => `FR Very Long Pet Name ${i}`),
+    Array.from({ length: 8 }, (_, i) => `MFR Another Long Pet ${i}`),
+    'WIN'
+  );
+  assert.ok(long.length <= WFL.MAX_MESSAGE_LENGTH, `message too long: ${long.length}`);
+
+  console.log('[test] WFL math + thresholds + message OK');
+}
+
+function testBuiltInSearch() {
+  const payload = valuesService.getBuiltInValues();
+  assert.strictEqual(payload.items.length, 100, 'built-in fallback must contain exactly 100 items');
+
+  const required = ['Shadow Dragon', 'Bat Dragon', 'Giraffe', 'Frost Dragon', 'Owl', 'Parrot', 'Evil Unicorn', 'Crow', 'Turtle', 'Kangaroo', 'Cow', 'Arctic Reindeer', 'Strawberry Shortcake Bat Dragon', 'Chocolate Chip Bat Dragon', 'Unicorn', 'Ride Potion', 'Fly Potion'];
+  const names = new Set(payload.items.map((item) => item.name));
+  for (const name of required) assert.ok(names.has(name), `missing built-in item: ${name}`);
+
+  const byName = new Map(payload.items.map((item) => [item.name, item]));
+  for (const name of required) {
+    const item = byName.get(name);
+    assert.ok(item.ruNames.length > 0, `${name} must have Russian synonyms`);
+    for (const variant of WFL.VARIANTS) {
+      assert.ok(item.values[variant], `${name} is missing ${variant} values`);
+      for (const potion of WFL.POTIONS) {
+        assert.ok(Number.isFinite(item.values[variant][potion]), `${name} ${variant}/${potion} is invalid`);
+      }
+    }
+  }
+
+  assert.strictEqual(byName.get('Frost Dragon').values.regular.fr, 1);
+  assert.ok(Math.abs(byName.get('Turtle').values.regular.fr - 0.0901) < 0.0001, 'built-in Turtle must match AMVGG Frost scale (0.0901)');
+
+  const cow = WFL.searchItems(payload.items, 'ков');
+  assert.ok(cow.some((item) => item.name === 'Cow'), 'RU search "ков" must find Cow');
+  const turtleRu = WFL.searchItems(payload.items, 'череп');
+  assert.ok(turtleRu.some((item) => item.name === 'Turtle'), 'RU search "череп" must find Turtle');
+  const turtleEn = WFL.searchItems(payload.items, 'turt');
+  assert.ok(turtleEn.some((item) => item.name === 'Turtle'), 'EN search "turt" must find Turtle');
+  const frostRu = WFL.searchItems(payload.items, 'ледяной дракон');
+  assert.ok(frostRu.some((item) => item.name === 'Frost Dragon'), 'RU search must find Frost Dragon');
+  const potionRu = WFL.searchItems(payload.items, 'райд зелье');
+  assert.ok(potionRu.some((item) => item.name === 'Ride Potion'), 'RU search must find Ride Potion');
+
+  console.log(`[test] built-in DB: ${payload.items.length} items, RU/EN search OK`);
+}
+
+/**
+ * 0.7.7: автогенерация ruNames для ВСЕЙ базы (не только топ-100).
+ * Проверяем реальный файл adoptme-values.json и поведение поиска WFL.
+ */
+function testGeneratedRuNames() {
+  const ru = require('./ruNames');
+  const payload = valuesService.getValues();
+  assert.ok(Array.isArray(payload.items) && payload.items.length >= 900, 'live DB must hold 900+ items');
+
+  const missing = payload.items.filter((item) => !Array.isArray(item.ruNames) || item.ruNames.length === 0);
+  assert.strictEqual(missing.length, 0, `every item needs ruNames, missing: ${missing.slice(0, 5).map((i) => i.name).join(', ')}`);
+
+  // Словарь действительно большой и содержит требуемые слова.
+  const dictSize = Object.keys(ru.GAME_WORDS).length;
+  assert.ok(dictSize >= 80, `dictionary must have 80+ entries, got ${dictSize}`);
+  for (const token of ['egg', 'crystal', 'potion', 'ride', 'fly', 'dragon', 'bat', 'shadow', 'frost', 'box', 'gift', 'diamond', 'golden', 'royal', 'retired', 'pet', 'unicorn', 'griffin', 'panda', 'cow', 'turtle']) {
+    assert.ok(ru.GAME_WORDS[token], `dictionary is missing "${token}"`);
+  }
+
+  // Транслитерация: смысл и звучание.
+  const crystal = ru.generateRuNames('Crystal Egg');
+  assert.ok(crystal.includes('кристальное яйцо'), 'meaning tag missing');
+  assert.ok(crystal.includes('кристал эгг') || crystal.includes('кристал егг'), 'transliteration tag missing');
+
+  const crystalItem = payload.items.find((item) => item.name === 'Crystal Egg');
+  assert.ok(crystalItem, 'Crystal Egg must exist in the live DB');
+  assert.strictEqual(crystalItem.category, 'egg');
+
+  for (const query of ['кристал', 'яйцо', 'кристальное', 'кристал эгг', 'эгг']) {
+    const hits = WFL.searchItems(payload.items, query, 400).map((item) => item.name);
+    assert.ok(hits.includes('Crystal Egg'), `query "${query}" must find Crystal Egg, got: ${hits.slice(0, 6).join(', ')}`);
+  }
+
+  const ridePotion = payload.items.find((item) => item.name === 'Ride-A-Pet Potion');
+  assert.ok(ridePotion, 'Ride-A-Pet Potion must exist in the live DB');
+  for (const query of ['райд', 'зелье', 'райд зелье', 'поушен']) {
+    const hits = WFL.searchItems(payload.items, query, 400).map((item) => item.name);
+    assert.ok(hits.includes('Ride-A-Pet Potion'), `query "${query}" must find Ride-A-Pet Potion, got: ${hits.slice(0, 6).join(', ')}`);
+  }
+
+  // Подарки и зелья тоже ищутся по-русски (это были «невидимые» категории).
+  const giftHits = WFL.searchItems(payload.items, 'подарок', 400).map((item) => item.category);
+  assert.ok(giftHits.includes('gift'), 'RU "подарок" must return gift items');
+
+  // Ручные теги топ-100 не потеряны.
+  const cow = payload.items.find((item) => item.name === 'Cow');
+  assert.ok(cow.ruNames.includes('корова'), 'manual Cow tag must survive');
+  assert.ok(WFL.searchItems(payload.items, 'ков', 10).some((item) => item.name === 'Cow'));
+
+  // applyRuNames идемпотентен — повторный прогон ничего не меняет.
+  const once = ru.applyRuNames(payload);
+  const twice = ru.applyRuNames(once.payload);
+  assert.strictEqual(twice.changed, 0, 'applyRuNames must be idempotent');
+
+  // Каждый ruName — нормализован (нижний регистр, без «ё»), без дублей.
+  for (const item of payload.items) {
+    const set = new Set(item.ruNames);
+    assert.strictEqual(set.size, item.ruNames.length, `duplicate ruNames on ${item.name}`);
+    for (const tag of item.ruNames) {
+      assert.strictEqual(tag, tag.toLowerCase(), `tag not lowercase on ${item.name}: ${tag}`);
+      assert.ok(!tag.includes('ё'), `tag must use "е" not "ё" on ${item.name}: ${tag}`);
+    }
+  }
+
+  console.log(`[test] generated RU names: ${payload.items.length} items, dictionary ${dictSize} words, RU/EN search OK`);
+}
+
+async function testApi() {
+  const payload = await getJson('/api/values');
+  assert.ok(Array.isArray(payload.items) && payload.items.length >= 100);
+  assert.ok(payload.updatedAt);
+  assert.ok(payload.source);
+
+  const cow = payload.items.find((item) => item.name === 'Cow');
+  assert.ok(cow);
+  assert.ok(cow.ruNames.includes('корова'));
+  assert.ok(cow.values.regular.fr > 0);
+  const turtle = payload.items.find((item) => item.name === 'Turtle');
+  assert.ok(turtle, 'API must expose Turtle');
+  assert.ok(Math.abs(turtle.values.regular.fr - 0.0901) < 0.0001, `Turtle regular FR must be 0.0901, got ${turtle.values.regular.fr}`);
+  assert.strictEqual(turtle.values.regular.noPot, 0.0831);
+  assert.ok(String(payload.scale).includes('Frost Dragon regular FR = 1.0'), `unexpected scale: ${payload.scale}`);
+  assert.ok(payload.items.some((item) => item.name === 'Ride Potion'), 'API must expose merged Ride Potion');
+  assert.ok(payload.items.some((item) => item.name === 'Fly Potion'), 'API must expose merged Fly Potion');
+
+  for (const name of ['Ride-A-Pet Potion', 'Fly-A-Pet Potion', 'Safari Egg', 'Golden Gift', 'Water Walking Potion']) {
+    const item = payload.items.find((candidate) => candidate.name === name);
+    assert.ok(item, `API must expose ${name}`);
+    assert.ok(item.values.regular.fr > 0, `${name} must have a positive Frost-scale value`);
+  }
+
+  const categories = payload.categories || {};
+  assert.ok(categories.pet >= 100, `pet category missing: ${JSON.stringify(categories)}`);
+  assert.ok(categories.egg >= 20, `egg category missing: ${JSON.stringify(categories)}`);
+  assert.ok(categories.food >= 10, `food category missing: ${JSON.stringify(categories)}`);
+  assert.ok(categories.potion >= 5, `potion category missing: ${JSON.stringify(categories)}`);
+  assert.ok(categories.gift >= 10, `gift category missing: ${JSON.stringify(categories)}`);
+  const safari = payload.items.find((item) => item.name === 'Safari Egg');
+  assert.strictEqual(safari.category, 'egg');
+  const ridePow = payload.items.find((item) => item.name === 'Ride-A-Pet Potion');
+  assert.strictEqual(ridePow.category, 'potion');
+
+  const response = await getJson('/health');
+  assert.strictEqual(response.ok, true);
+  console.log(`[test] GET /api/values: ${payload.items.length} items OK`);
+}
+
+async function main() {
+  testParser();
+  testCategoryParsing();
+  testCoreMath();
+  testBuiltInSearch();
+
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: __dirname,
+    env: { ...process.env, PORT: String(PORT), VALUES_DISABLE_REMOTE: '1' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  let output = '';
+  child.stdout.on('data', (d) => { output += d.toString(); });
+  child.stderr.on('data', (d) => { output += d.toString(); });
+
+  try {
+    testGeneratedRuNames();
+    await waitForServer();
+    await testApi();
+    console.log('[test] ALL VALUES TESTS PASSED');
+  } catch (err) {
+    console.error('[test] FAILED:', err.message);
+    console.error('[test] server output:\n' + output);
+    process.exitCode = 1;
+  } finally {
+    child.kill('SIGTERM');
+  }
+}
+
+main();

@@ -1,0 +1,571 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const TOKEN_KEY = 'voxly:admin-token';
+const POLL_MS = 8000;
+
+const state = {
+  token: sessionStorage.getItem(TOKEN_KEY) || '',
+  keys: [],
+  stats: null,
+  updates: null,
+  referrals: null,
+  query: '',
+  generated: [],
+  pollTimer: null
+};
+
+/* ===== Helpers ============================================================ */
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function formatBytes(bytes) {
+  const size = Number(bytes) || 0;
+  if (size <= 0) return '—';
+  if (size < 1024) return `${size} Б`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} КБ`;
+  return `${(size / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
+function formatDate(iso) {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return `${pad2(date.getDate())}.${pad2(date.getMonth() + 1)}.${String(date.getFullYear()).slice(2)}`;
+}
+
+function statusInfo(record) {
+  if (record.status === 'revoked') return { cls: 'revoked', label: 'Отозван' };
+  if (record.status === 'new') return { cls: 'new', label: 'Новый' };
+  if (record.status === 'expired') return { cls: 'expired', label: 'Истёк' };
+  return { cls: 'active', label: `Активен до ${formatDate(record.expiresAt)}` };
+}
+
+let toastTimer = null;
+function showToast(text) {
+  const toast = $('toast');
+  toast.textContent = text;
+  toast.hidden = false;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.hidden = true;
+    toastTimer = null;
+  }, 2600);
+}
+
+function copyViaTextarea(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.top = '-1000px';
+  area.style.left = '-1000px';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+
+  let copied = false;
+  try {
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, text.length);
+    copied = document.execCommand('copy');
+  } catch (err) {
+    console.error('[admin:copy]', err);
+  } finally {
+    area.remove();
+  }
+  return copied;
+}
+
+async function copyText(text) {
+  // execCommand первым: на http://localhost Clipboard API может быть заблокирован браузером.
+  if (copyViaTextarea(text)) return true;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (err) {
+    console.error('[admin:clipboard]', err);
+    return false;
+  }
+}
+
+function flashCopied(button, restoreLabel) {
+  if (!button) return;
+  const original = restoreLabel || button.textContent;
+  button.textContent = 'Скопировано ✓';
+  button.classList.add('copied');
+  button.disabled = true;
+  setTimeout(() => {
+    button.textContent = original;
+    button.classList.remove('copied');
+    button.disabled = false;
+  }, 1600);
+}
+
+/* ===== API ================================================================ */
+
+async function api(path, options = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (state.token) headers.Authorization = `Bearer ${state.token}`;
+
+  const response = await fetch(path, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+
+  if (response.status === 401) {
+    setToken('');
+    showLogin('Сессия истекла — войдите заново.');
+    throw new Error('unauthorized');
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch (_) {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const reason = (payload && payload.reason) || `Ошибка запроса (${response.status})`;
+    throw new Error(reason);
+  }
+  return payload;
+}
+
+/* ===== Auth =============================================================== */
+
+function setToken(token) {
+  state.token = token || '';
+  if (state.token) sessionStorage.setItem(TOKEN_KEY, state.token);
+  else sessionStorage.removeItem(TOKEN_KEY);
+}
+
+function showLogin(message) {
+  stopPolling();
+  $('dashboard').hidden = true;
+  $('loginView').hidden = false;
+  const error = $('loginError');
+  if (message) {
+    error.textContent = message;
+    error.hidden = false;
+  } else {
+    error.hidden = true;
+  }
+  $('passwordInput').focus();
+}
+
+function showDashboard() {
+  $('loginView').hidden = true;
+  $('dashboard').hidden = false;
+  startPolling();
+}
+
+async function handleLogin(event) {
+  event.preventDefault();
+  const password = $('passwordInput').value;
+  if (!password) return;
+
+  const button = $('btnLogin');
+  button.disabled = true;
+  $('loginError').hidden = true;
+
+  try {
+    const response = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password })
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) {
+      throw new Error((payload && payload.reason) || 'Неверный пароль.');
+    }
+    setToken(payload.token);
+    $('passwordInput').value = '';
+    showDashboard();
+    await refresh();
+  } catch (err) {
+    const error = $('loginError');
+    error.textContent = err.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function handleLogout() {
+  try {
+    await api('/api/admin/logout', { method: 'POST' });
+  } catch (_) {
+    // Сессия могла уже истечь — выходим локально в любом случае.
+  }
+  setToken('');
+  showLogin('');
+}
+
+/* ===== Rendering ========================================================== */
+
+function renderStats() {
+  const stats = state.stats;
+  if (!stats) return;
+  $('statOnline').textContent = String(stats.online);
+  $('statTraders').textContent = String(stats.activeTraders);
+  $('statTradersSub').textContent = `из ${stats.traders.active} активных ключей`;
+  $('statTotalKeys').textContent = String(stats.totalKeys);
+  $('statKeysSub').textContent =
+    `новых ${stats.traders.newKeys}, истёкших ${stats.traders.expired}, отозванных ${stats.traders.revoked}`;
+  $('statReports').textContent = String(stats.sessionReports);
+  $('statReportsSub').textContent = `за последние 15 мин: ${stats.reportsLast15Min}`;
+
+  const referrals = stats.referrals || {};
+  const statReferrals = $('statReferrals');
+  if (statReferrals) statReferrals.textContent = String(referrals.invited || 0);
+  const statReferralsSub = $('statReferralsSub');
+  if (statReferralsSub) {
+    statReferralsSub.textContent = `квалифицировано: ${referrals.qualified || 0} из ${referrals.invited || 0}`;
+  }
+}
+
+function renderReferrals() {
+  const body = $('referralsBody');
+  if (!body) return;
+  const data = state.referrals || { stats: {}, rows: [] };
+  const stats = data.stats || {};
+  const totals = $('referralTotals');
+  if (totals) {
+    totals.textContent = `Приглашено: ${stats.invited || 0} · квалифицировано: ${stats.qualified || 0} · наград +24ч: ${stats.rewardBlocks || 0}`;
+  }
+
+  body.textContent = '';
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  const empty = $('referralsEmpty');
+  if (empty) empty.hidden = rows.length > 0;
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    tr.appendChild(el('td', 'mono', row.invitee || '—'));
+    tr.appendChild(el('td', 'mono', row.inviter || '—'));
+    tr.appendChild(el('td', 'mono', row.inviterCode || '—'));
+    const minutes = Math.floor((Number(row.playSeconds) || 0) / 60);
+    tr.appendChild(el('td', '', `${minutes} мин`));
+    tr.appendChild(el('td', '', row.qualified ? 'Квалифицирован' : 'В игре'));
+    body.appendChild(tr);
+  }
+}
+
+function renderUpdates() {
+  const info = state.updates;
+  const version = $('updateVersion');
+  const file = $('updateFile');
+  const source = $('updateSource');
+  const dir = $('updatesDir');
+  const list = $('updateFiles');
+
+  if (!info) {
+    version.textContent = '—';
+    file.textContent = 'Данные об обновлениях недоступны.';
+    source.textContent = '';
+    list.textContent = '';
+    return;
+  }
+
+  version.textContent = info.version ? `v${info.version}` : '—';
+  if (info.fileName) {
+    file.textContent = `${info.fileName} · ${formatBytes(info.size)}`;
+    file.title = info.updatedAt
+      ? `Файл от ${new Date(info.updatedAt).toLocaleString('ru-RU')}`
+      : info.fileName;
+  } else {
+    file.textContent = 'Файла пока нет — положите собранный *.exe в папку обновлений.';
+    file.title = '';
+  }
+  source.textContent = info.source === 'latest.json'
+    ? 'метаданные latest.json'
+    : info.source === 'scan'
+      ? 'авто-скан папки'
+      : info.source === 'package.json'
+        ? 'версия из client/package.json'
+        : '';
+  dir.textContent = info.updatesPath || 'server/updates/';
+
+  list.textContent = '';
+  const files = Array.isArray(info.files) ? info.files : [];
+  if (files.length <= 1) return;
+  for (const entry of files) {
+    const item = document.createElement('li');
+    item.appendChild(el('span', '', `v${entry.version}`));
+    item.appendChild(el('span', 'mono', entry.fileName));
+    item.appendChild(el('span', 'dim', formatBytes(entry.size)));
+    list.appendChild(item);
+  }
+}
+
+function filteredKeys() {
+  const query = state.query.trim().toLowerCase();
+  if (!query) return state.keys;
+  return state.keys.filter((record) => {
+    const key = record.key.toLowerCase();
+    const name = (record.boundUsername || '').toLowerCase();
+    const hwid = (record.boundHwid || '').toLowerCase();
+    return key.includes(query) || name.includes(query) || hwid.includes(query);
+  });
+}
+
+function renderKeys() {
+  const body = $('keysBody');
+  const rows = filteredKeys();
+  body.textContent = '';
+
+  const empty = $('keysEmpty');
+  if (!rows.length) {
+    empty.hidden = false;
+    empty.textContent = state.keys.length
+      ? 'Ничего не найдено по запросу.'
+      : 'Ключей пока нет — сгенерируйте первую партию.';
+    return;
+  }
+  empty.hidden = true;
+
+  const fragment = document.createDocumentFragment();
+
+  for (const record of rows) {
+    const tr = document.createElement('tr');
+
+    // Ключ + копирование
+    const keyTd = document.createElement('td');
+    const keyCell = el('div', 'key-cell', record.key);
+    const copyBtn = el('button', 'icon-btn', 'Копировать');
+    copyBtn.type = 'button';
+    copyBtn.dataset.copy = record.key;
+    keyCell.appendChild(copyBtn);
+    keyTd.appendChild(keyCell);
+    tr.appendChild(keyTd);
+
+    // Статус
+    const statusTd = document.createElement('td');
+    const info = statusInfo(record);
+    statusTd.appendChild(el('span', `badge ${info.cls}`, info.label));
+    tr.appendChild(statusTd);
+
+    // Ник
+    const nameTd = document.createElement('td');
+    nameTd.textContent = record.boundUsername || '—';
+    if (!record.boundUsername) nameTd.className = 'dim';
+    tr.appendChild(nameTd);
+
+    // HWID
+    const hwidTd = document.createElement('td');
+    const hwid = record.boundHwid || '';
+    hwidTd.appendChild(el('span', 'mono', hwid ? `${hwid.slice(0, 12)}…` : '—'));
+    if (hwid) hwidTd.title = hwid;
+    tr.appendChild(hwidTd);
+
+    // Срок
+    const expiryTd = document.createElement('td');
+    if (record.status === 'active') {
+      expiryTd.textContent = `${record.daysLeft} дн. из ${record.days}`;
+    } else {
+      expiryTd.textContent = `${record.days} дн.`;
+      expiryTd.className = 'dim';
+    }
+    tr.appendChild(expiryTd);
+
+    // Действие
+    const actionTd = document.createElement('td');
+    const revokeBtn = el('button', 'revoke-btn', 'Отозвать (Бан ключа)');
+    revokeBtn.type = 'button';
+    revokeBtn.dataset.revoke = record.key;
+    revokeBtn.disabled = record.revoked === true;
+    actionTd.appendChild(revokeBtn);
+    tr.appendChild(actionTd);
+
+    fragment.appendChild(tr);
+  }
+
+  body.appendChild(fragment);
+}
+
+function renderGenerated() {
+  const panel = $('generatedPanel');
+  const list = $('generatedList');
+  list.textContent = '';
+
+  if (!state.generated.length) {
+    panel.hidden = true;
+    return;
+  }
+
+  panel.hidden = false;
+  $('generatedTitle').textContent = `Новые ключи (${state.generated.length} шт.)`;
+
+  for (const record of state.generated) {
+    const item = document.createElement('li');
+    item.appendChild(el('span', '', record.key));
+    const copyBtn = el('button', 'icon-btn', 'Копировать');
+    copyBtn.type = 'button';
+    copyBtn.dataset.copy = record.key;
+    item.appendChild(copyBtn);
+    list.appendChild(item);
+  }
+}
+
+/* ===== Actions ============================================================ */
+
+async function refresh() {
+  try {
+    const [stats, keys, updates, referrals] = await Promise.all([
+      api('/api/admin/stats'),
+      api('/api/admin/keys'),
+      api('/api/admin/updates').catch(() => null),
+      api('/api/admin/referrals').catch(() => null)
+    ]);
+    state.stats = stats;
+    state.keys = keys.keys || [];
+    state.updates = updates;
+    state.referrals = referrals;
+    if (keys.stats) state.stats.traders = keys.stats;
+    renderStats();
+    renderKeys();
+    renderUpdates();
+    renderReferrals();
+    $('serverPill').classList.remove('offline');
+    $('serverPillText').textContent = 'Сервер онлайн';
+  } catch (err) {
+    if (err.message === 'unauthorized') return;
+    $('serverPill').classList.add('offline');
+    $('serverPillText').textContent = 'Нет связи с сервером';
+    console.error('[admin:refresh]', err.message);
+  }
+}
+
+async function handleRefreshUpdates() {
+  const button = $('btnRefreshUpdates');
+  button.disabled = true;
+  try {
+    const info = await api('/api/admin/updates/refresh', { method: 'POST' });
+    state.updates = info;
+    renderUpdates();
+    showToast(info.version ? `Актуальная версия: v${info.version}` : 'Файлы обновлений не найдены.');
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function handleGenerate() {
+  const days = Number($('daysSelect').value);
+  const count = Number($('countSelect').value);
+  const button = $('btnGenerate');
+  button.disabled = true;
+
+  try {
+    const result = await api('/api/admin/keys', { method: 'POST', body: { days, count } });
+    state.generated = result.keys || [];
+    renderGenerated();
+    showToast(`Сгенерировано ${state.generated.length} ключ(ей) на ${days} дн.`);
+    await refresh();
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function handleRevoke(key) {
+  const ok = window.confirm(`Отозвать ключ ${key}? Подписка перестанет работать сразу.`);
+  if (!ok) return;
+
+  try {
+    await api(`/api/admin/keys/${encodeURIComponent(key)}/revoke`, { method: 'POST' });
+    showToast(`Ключ ${key} отозван.`);
+    await refresh();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function handleTableClick(event) {
+  const copyButton = event.target.closest('[data-copy]');
+  if (copyButton) {
+    const copied = await copyText(copyButton.dataset.copy);
+    if (copied) {
+      flashCopied(copyButton, 'Копировать');
+      showToast('Ключ скопирован в буфер обмена.');
+    } else {
+      showToast('Не удалось скопировать ключ.');
+    }
+    return;
+  }
+
+  const revokeButton = event.target.closest('[data-revoke]');
+  if (revokeButton && !revokeButton.disabled) {
+    await handleRevoke(revokeButton.dataset.revoke);
+  }
+}
+
+async function handleCopyAll() {
+  const text = state.generated.map((record) => record.key).join('\n');
+  const copied = await copyText(text);
+  if (copied) flashCopied($('btnCopyAll'), 'Копировать все');
+  showToast(copied ? 'Все ключи скопированы.' : 'Не удалось скопировать ключи.');
+}
+
+/* ===== Polling ============================================================ */
+
+function startPolling() {
+  stopPolling();
+  state.pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && state.token) refresh();
+  }, POLL_MS);
+}
+
+function stopPolling() {
+  if (state.pollTimer) {
+    clearInterval(state.pollTimer);
+    state.pollTimer = null;
+  }
+}
+
+/* ===== Init =============================================================== */
+
+function bindUi() {
+  $('loginForm').addEventListener('submit', handleLogin);
+  $('btnLogout').addEventListener('click', handleLogout);
+  $('btnGenerate').addEventListener('click', handleGenerate);
+  $('btnCopyAll').addEventListener('click', handleCopyAll);
+  $('keysBody').addEventListener('click', handleTableClick);
+  $('btnRefreshUpdates').addEventListener('click', handleRefreshUpdates);
+
+  $('searchInput').addEventListener('input', (event) => {
+    state.query = event.target.value;
+    renderKeys();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.token) refresh();
+  });
+}
+
+async function init() {
+  bindUi();
+
+  if (!state.token) {
+    showLogin('');
+    return;
+  }
+
+  showDashboard();
+  await refresh();
+}
+
+init();

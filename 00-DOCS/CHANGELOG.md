@@ -1,0 +1,1395 @@
+## 2026-12-01 — v0.8.6: компактная «Охота за петом» и Value Mode в WFL
+
+### 1. Что изменено
+
+1. **Панель «🔍 Охота за петом VIP» стала компактной (по фидбэку бета-тестера).** В трейд-чате панель занимала лишнюю высоту: строка «🔒 Доступно со статусом TRADER (VIP)» выводилась **дважды** — отдельным блоком `.pet-hunt-lock` и текстом пустого списка чипсов. Блок удалён из разметки вместе с обработчиком, теперь панель — **одна строка**: `🔍 Охота за петом VIP` + бейдж `VIP` + 🔔 + `+`.
+2. **Гейт для не-`TRADER (VIP)`.** Клик по `+` или по колокольчику больше **не открывает** форму добавления и не вызывает VIP-модалку — показывается аккуратный тост **`🔒 Доступно со статусом TRADER (VIP)`** (тот же `.overlay-toast`, что у копирования ника; фолбэки — `chatAPI.notify`, затем статусная строка). Кнопка `+` перестала быть `disabled`: иначе клик не доходил бы до обработчика и подсказку нельзя было бы показать. Клик по `<label>`-колокольчику приходит дважды (label + вложенный checkbox), поэтому тост дедуплицируется окном 250 мс.
+3. **Value Mode во вкладке WFL (как на AMVGG).** Под тулбаром — сегментированная пилюля **`Frost | Ride Pot | Baseless`**, выбор хранится в `localStorage['voxly:value-mode']` (по умолчанию `Frost`). База `adoptme-values.json` держит очки в шкале AMVGG (`Frost Dragon regular FR = 1.0`), поэтому режим меняет **только отображение**:
+   - **`Frost`** — `value / frostValue` (Frost Dragon = `1`), до 4 знаков: `Turtle` → `0.0901`;
+   - **`Ride Pot`** — `value / ridePotionValue`, где `Ride-A-Pet Potion` = `0.007` из нашей базы, 2 знака: `Turtle` → `12.87`, Frost Dragon → `142.86`;
+   - **`Baseless`** — исходные очки AMVGG целыми: `Math.round(value * 100)`, `Turtle` → `9`, Frost Dragon → `100`.
+4. **Пересчёт мгновенный и не ломает вердикт.** Режим перерисовывает цены всех чипсов в слотах, цены в попапе поиска, итоги обеих сторон («Я отдаю» / «Мне дают») и строку вердикта (там появился ярлык единиц). `BIG WIN / WIN / FAIR / LOSE / BIG LOSE` считаются по `diffPercent = (receive - give) / max(give, receive)`, а он инвариантен к общему делителю — вердикт одинаков во всех трёх режимах. Неизвестное значение в `localStorage` откатывается на `Frost`; пустая база не даёт `NaN`/`Infinity` (фолбэки `1` и `0.007`).
+5. **Вёрстка.** Высота окна WFL поднята `425 → 447 px` (+22 px под ряд Value Mode), с плашкой обновления — `476 px`; иначе девять слотов в колонках начали бы прокручиваться. Чат по-прежнему `350 px`.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (smoke, values, trader, icon-index, updater, referral, join-link).
+- `cd client && npm test` — зелёные (trade-scanner, fixtures, config, overlay-ui, autostart, window-reconnect, pet-hunt, join-link + новый `test-value-mode.js`).
+- **Новый `client/test-value-mode.js`**: коэффициенты из живой базы (`frostValue = 1`, `ridePotionValue = 0.007`), все три режима на `Turtle`/`Frost Dragon`, формат (`0.0901` / `12.87` / `142.86` / `9` / `100`), Baseless без дробей, `normalizeMode` регистронезависим и откатывается на `frost`, фолбэки пустой базы, Map-индекс (`{ values() }`), **инвариантность вердикта** во всех трёх единицах, наличие пилюли в `index.html`, ключ `voxly:value-mode`, отсутствие `.pet-hunt-lock` в разметке и стилях, ровно одна строка заголовка, отсутствие дублей «Доступно со статусом TRADER (VIP)», тост вместо формы у не-VIP, `window.__voxlyToast` в `app.js`, новая высота WFL `447`.
+- **jsdom-смоук (19/20 проверок)** на реальном `index.html` + renderer-скриптах: клики по пилюле пересчитывают цифры (`0.0901` → `12.87` → `9` → `1`), режим пишется в `localStorage`; у не-VIP клик по `+` даёт ровно один тост и **не открывает** `#petHuntSearch`, клик по 🔔 — второй тост; у VIP форма открывается без тостов. Единственный не прошедший пункт — артефакт мока `localStorage` в самом смоуке (переопределение сработало после загрузки скриптов), в коде запись идёт через `try/catch` и проверена юнит-тестом.
+- Побочная починка: в `server/scripts/deploy-github.js` отсутствовала константа `MAX_ASSET_BYTES` — скрипт падал на заливке asset с `MAX_ASSET_BYTES is not defined`. Добавлен защитный лимит `512 МБ`.
+
+### 3. Сборка
+
+- `cd client && npm run build` → `dist/Voxly-Overlay.exe` (**81 810 427 байт**, заголовок `MZ`, `FileVersion = 0.8.6`, sha256 `62f030fe8054553905be3dc4d95d156f53677708425077d865866b8a111e010d`).
+- Копия с тем же хешем: `server/updates/Voxly-Overlay.exe`; `latest.json` → `0.8.6`, `fileName: Voxly-Overlay.exe`, `size: 81810427`. Живой сервер (port 3000) после `POST /api/admin/updates/refresh` отдаёт `/api/version` = `0.8.6` и `size 81810427`; `updateService.getLatest()` совпадает с ответом HTTP — процесс не старый, перезапуск не потребовался.
+- `node server/scripts/deploy-github.js --skip-site` — релиз `v0.8.6` создан (не draft, не prerelease), asset `Voxly-Overlay.exe` загружен (**81 810 427 байт**, состояние `uploaded`). Вечная ссылка `releases/latest/download/Voxly-Overlay.exe` → `302` → `v0.8.6`; контрольная загрузка файла дала те же **81 810 427 байт** и **тот же sha256**, что и локальная сборка.
+- Сайт не менялся (ссылки без версий), публикация только релиза (`--skip-site`).
+
+## 2026-12-01 — v0.8.5: копирование ника в 1 клик и «Go» на сервер (VIP)
+
+### 1. Что изменено
+
+1. **Ник в 1 клик (все пользователи).** Имя отправителя в обоих чатах («Текущий сервер» и «Общий Трейд-чат RU») стало кликабельным: `cursor: pointer`, лёгкое подчёркивание при наведении (`text-decoration-color: transparent` → `currentColor`), подсказка `Нажми, чтобы скопировать ник Roblox`. Клик копирует **точный** ник через `navigator.clipboard.writeText()` (fallback — скрытая `<textarea>` + `execCommand('copy')`) и показывает тост **`Ник ${username} скопирован!`** (`.overlay-toast`: зелёная рамка `#22c55e`, `pointer-events: none`, автоскрытие через 1.8 с).
+2. **Зелёная кнопка `Go` — только `TRADER (VIP)`.** В общем трейд-чате у **чужих** сообщений с валидным `jobId` рендерится компактная пилюля `Go` (`.go-btn`: `background #16a34a`, рамка `#22c55e`, высота 15 px, `title="Телепортироваться на сервер этого игрока"`). У бесплатных пользователей кнопка **не создаётся вовсе**, у своих сообщений — тоже.
+3. **Сервер прикрепляет адрес.** `server/server.js` в `chat_message` добавляет блок `join: { placeId, jobId }`: `placeId` — только цифры (по умолчанию `920587237`, Adopt Me!), `jobId` — UUID текущего сервера Roblox из сокета или пустая строка. Из клиентского payload эти поля **не принимаются** — источник истины только состояние сокета.
+4. **Валидация.** Новый модуль `server/joinLink.js` и его клиентский двойник `client/renderer/join-link.js` (UMD, `window.VoxlyJoin`): `placeId` = `/^\d{1,20}$/`, `jobId` = UUID `8-4-4-4-12`; `buildJoinUrl()` собирает `roblox://placeId=…&gameInstanceId=…` (или `null`); `canRenderGo({ jobId, isVip, isOwn })` — единственное место, решающее видимость кнопки.
+5. **IPC `app:join-server`.** Главный процесс (`client/main.js`) повторно валидирует оба поля и только затем вызывает `shell.openExternal('roblox://placeId=…&gameInstanceId=…')`; произвольный URL из рендерера в протокол попасть не может. Мост — `preload.js: chatAPI.joinServer(placeId, jobId)`.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — `SERVER_EXIT=0` (smoke, values, trader, icon-index, updater, referral + новый `test-join-link.js`).
+- `cd client && npm test` — `CLIENT_EXIT=0` (trade-scanner, fixtures, config, overlay-ui, autostart, window-reconnect, pet-hunt + новый `test-join-link.js`).
+- `server/test-join-link.js` (6 проверок): цифровой placeId, UUID jobId, нормализация, `roblox://`-ссылка, привязка `join`-блока в `server.js`, отсутствие `payload.join`.
+- `client/test-join-link.js` (19 проверок): валидация placeId/jobId (включая инъекции `roblox://…`, `<script>`, лишние символы), `buildJoinUrl` и совпадение клиент/сервер на матрице входов, скрытие `Go` для не-VIP и для своих сообщений, наличие `canRenderGo` в рендере, IPC-цепочка `preload → main → shell.openExternal`, CSS `.go-btn`/`.overlay-toast`/`.author-copyable`, точный текст тоста.
+
+### 3. Сборка
+
+- `cd client && npm run build` → `dist/Voxly-Overlay.exe` (**81 807 972 байта**, заголовок `MZ`, `FileVersion = 0.8.5`, sha256 `b360750f724a695132904aa63986107317effe7961709405ddfa09385ea84b81`). `renderer/join-link.js` внутри asar.
+- Копия с тем же хешем: `server/updates/Voxly-Overlay.exe`; `latest.json` → `0.8.5`, `size: 81807972`. Живой сервер (port 3000) после `POST /api/admin/updates/refresh` отдаёт `/api/version` = `0.8.5` (+ публичный туннель), `/updates/Voxly-Overlay.exe` → `200`, `Content-Length: 81807972`.
+- `node server/scripts/deploy-github.js --skip-site` — релиз `v0.8.5` создан, asset загружен; `releases/latest/download/Voxly-Overlay.exe` отдаёт актуальный билд (сайт не менялся).
+
+## 2026-12-01 — v0.8.4: ник в стиле «Стандарт» больше не розовый
+
+### 1. Что изменено
+
+1. **Баг из живого теста:** при выбранном стиле **`Стандарт` (`default`)** и по умолчанию у новых пользователей ник в чате выглядел **розовым**.
+
+2. **Причина.** В `client/renderer/app.js` ветка `default` ставила `author.style.color = message.color || '#fff'`, а `message.color` приходил с сервера из палитры `COLORS = ['#38bdf8', '#fbbf24', '#f472b6', …]` (`server/server.js:74`) — «случайный цвет ника» ещё с ранних версий. Розовый `#f472b6` в этой палитре был третьим, поэтому часть пользователей (и все, кому выпало именно он) видела розовый ник даже при «Стандарте».
+
+3. **Исправление (точечное, только клиент).**
+   - `client/renderer/app.js`: добавлена константа `DEFAULT_AUTHOR_COLOR = '#f1f5f9'`; ветка `default` теперь `author.style.color = DEFAULT_AUTHOR_COLOR`. Серверная палитра для ника больше **не используется** (`message.color` в рендере не читается).
+   - `client/renderer/style.css`: добавлено правило `.msg.frame-default .author-styled { color: #f1f5f9; }` — цвет задаётся и через CSS, а не только инлайном, поэтому не зависит от порядка применения классов.
+   - Розовый остался **только** у явно выбранного стиля `rose`: `.msg.frame-rose .author-styled { color: #fb7185; }`.
+   - Цвет ника трейдера (`#fbbf24`) и VIP-стили не тронуты. **Рамка в окне превью настроек не менялась** — правка касается только цвета текста ника в ленте чата.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 node test-{smoke,values,trader,icon-index,updater,referral}.js` — все зелёные.
+- `cd client && npm test` — `CLIENT_EXIT=0`: trade-scanner, fixtures, config, overlay-ui, autostart, window-reconnect, pet-hunt.
+- В `client/test-overlay-ui.js` добавлен блок регрессий 0.8.4:
+  - в `app.js` **нет** `author.style.color = message.color` (никакой палитры);
+  - есть `const DEFAULT_AUTHOR_COLOR = '#f1f5f9'` и ветка `default` использует её;
+  - в CSS есть `.msg.frame-default .author-styled { color: #f1f5f9; }`;
+  - `rose` по-прежнему `#fb7185`;
+  - отдельная проверка, что **розовый не встречается ни в одном стиле, кроме `rose`** (скан всех правил `.msg.frame-* .author-styled`).
+
+### 3. Сборка
+
+- `cd client && npm run build` → `dist/Voxly-Overlay.exe` (**81 805 783 байт**, заголовок `MZ`, `FileVersion = 0.8.4`, sha256 `37c0a7fcbde51db03d9405029cdfdff7a500ff183a8eb9db4c540baba20ccdad`).
+- Копия с тем же хешем: `server/updates/Voxly-Overlay.exe`; `latest.json` → `0.8.4`, `size: 81805783`. Живой сервер (port 3000) после `POST /api/admin/updates/refresh` отдаёт `/api/version` = `0.8.4`; `/updates/Voxly-Overlay.exe` → `200`, `Content-Length: 81805783`.
+- `node server/scripts/deploy-github.js --skip-site` — релиз `v0.8.4` создан, asset загружен; вечная ссылка `releases/latest/download/Voxly-Overlay.exe` → `302 → 302 → 200`, **81 805 783 байт** (сайт не менялся, публикация с `--skip-site`).
+
+## 2026-12-01 — v0.8.3: авто-обновление больше не валит Windows-окно «Не удаётся найти Voxly-Overlay.exe»
+
+### 1. Что изменено
+
+1. **Ошибка из живого теста (другой ПК): после авто-обновления Windows показывал `Не удаётся найти "Voxly-Overlay.exe"`.** Разбор показал **три** причины, а не одну.
+
+2. **Причина №1 — `.bat` записывался с LF-переводами строк.** `writeUpdateScript()` вызывал `fs.writeFileSync(scriptPath, script)` и на Windows не конвертировал переводы, хотя строка-генератор собирается через `join('\r\n')` и после `fs.readFileSync` выглядела «правильной». `cmd.exe` с LF-переводами путает `:метки` и `goto`: поток исполнения перескакивал через ветки, доходил до `start` и запускал **имя файла без папки** из чужой рабочей директории — отсюда системное окно. Теперь оба файла пишутся с принудительной нормализацией `script.replace(/\r?\n/g, '\r\n')`, а тест проверяет отсутствие одиночных `\n` в готовом файле.
+
+3. **Причина №2 — недостижимая ветка повтора копирования.** `if errorlevel 1 goto copy_retry` при успешном `copy` **проваливался** на следующую строку, а та вела прямо в метку `:copy_retry`, из-за чего «успешное» копирование шло в цикл повторов и заканчивалось веткой отказа. Переписано на отдельные `goto` после каждой проверки.
+
+4. **Причина №3 — `if exist` истинно и для каталога.** `copy /Y "%SRC%" "%DST%"` в случае, когда по пути цели лежит каталог, кладёт файл **внутрь** и возвращает код 0; проверка `if exist "%DST%"` это принимала за успех. Теперь сначала `if exist "%DST%\*" goto copy_retry`, и только потом `if exist "%DST%" goto copied`.
+
+5. **Новая безопасная схема замены (`client/updater.js::buildUpdateScript`).**
+   - ожидание завершения лаунчера до **10 с** (по умолчанию `waitSeconds = 10`), `taskkill /F /PID` на **5-й секунде** (`killAfterSeconds = 5`);
+   - `copy /Y` — **5 попыток** с паузой 1 с (`copyAttempts = 5`), после каждой проверка, что цель существует и является файлом;
+   - при блокировке (антивирус держит файл) — `move /Y "%DST%" "%OLD%"` (Windows разрешает переименовать даже запущенный `.exe`), затем ещё один цикл копирования;
+   - если не помогло и это — **запасной запуск** `start "" /D "%~dp0" "%SRC%"` прямо из временной папки, с записью в лог и `exit /b 2`: пользователь никогда не остаётся без программы;
+   - успешный билд запускается строго `start "" /D "%TARGET_DIR%" "%TARGET_EXE%"`;
+   - **старый `.exe` не удаляется заранее** — ни `del "%DST%"`, ни `del "%SRC%"` до запуска больше нет в скрипте.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — smoke, values, trader, icon-index, updater, referral: все зелёные.
+- `cd client && npm test` — trade-scanner, fixtures, config, overlay-ui, autostart, window-reconnect, pet-hunt: все `ALL TESTS PASSED`.
+- `server/test-updater.js` расширен до **реального прогона сгенерированного `.bat`** через `cmd.exe` (обе команды `start` подменяются на запись в файл, чтобы не запускать exe):
+  - **обычная замена** — целевой файл перезаписан новым билдом, стартует именно он, `/D` указывает на его папку, ветка temp не тронута;
+  - **ловушка** (по пути цели лежит каталог) — `started.txt` не создаётся, срабатывает `run_from_temp`, а скачанный файл сохраняется;
+  - проверки текста скрипта: CRLF без одиночных `\n`, 5 попыток, `if exist "%DST%\*"`, `move /Y`, `start "" /D`, отсутствие `del "%DST%"`/`del "%SRC%"` и старой ветки `exit /b 1`.
+- В ходе написания тестов найдены и исправлены ошибки в самих тестах: ловушка создавала только родительский каталог, и `/D "%~dp0"` оканчивается обратным слэшем — проверка пути сделана устойчивой.
+
+### 3. Сборка
+
+- `cd client && npm run build` → `dist/Voxly-Overlay.exe` (**81 805 562 байт**, заголовок `MZ`, `FileVersion/ProductVersion = 0.8.3`, sha256 `13b1cb3b9f05abde5500cd7df3a8655cd1b9d24e47ded421ae7c7f2bd95a7e42`).
+- Копия с тем же хешем: `server/updates/Voxly-Overlay.exe`; `server/updates/latest.json` → `0.8.3` + `Voxly-Overlay.exe` + `size: 81805562`. Живой сервер (port 3000) после `POST /api/admin/updates/refresh` отдаёт `/api/version` с `0.8.3` и тем же размером; `/updates/Voxly-Overlay.exe` → `200`, `Content-Length: 81805562`.
+- `node server/scripts/deploy-github.js --skip-site` — релиз `v0.8.3` создан, asset загружен; вечная ссылка `releases/latest/download/Voxly-Overlay.exe` → `302 → 302 → 200`, `Content-Length: 81805562`.
+
+## 2026-12-01 — v0.8.2: стиль ника больше не слетает, «цвет ника» отделён от «пузыря TRADER»
+
+### 1. Что изменено
+
+1. **Ошибка из живого теста №1: второе сообщение приходило без стиля.** Причина была двойная. (а) `state.frameStyle` жил только в памяти рендерера — при перезагрузке окна, сбое сокета или пересоздании рендерера он сбрасывался на `default`, и следующий `join`/`chat_message` уходил с пустым стилем. (б) `renderMessages()` для трейдеров жёстко ставил `author.style.color = '#fbbf24'` **раньше**, чем применялся класс стиля, поэтому инлайн-цвет перебивал CSS выбранного оформления, и визуально «стиль пропадал» уже на втором сообщении.
+
+2. **`client/renderer/app.js` — стиль теперь постоянный.** Добавлены `FRAME_STORAGE_KEY = 'voxly:frame-style'`, `loadFrameStyle()` и `saveFrameStyle(id)`; `init()` восстанавливает стиль **до первого join**, `applyFrameStyle()` пишет его в `localStorage` и в auth сокета, `applyFrameStatus()` (ответ на `frame_style`/`set_frame_style`) тоже сохраняет и обновляет auth. Стиль дублируется в каждый `chat_message` (`sendMessage()` уже отправлял `frameStyle`, но теперь он всегда актуален) и переживает переключение вкладок, системные предупреждения анти-спама и переподключение.
+
+3. **Цвет ника больше не перебивается инлайном.** Вместо `author.style.color` для стилизованных сообщений ставится класс `author-styled`, и цвет задаёт CSS конкретного стиля. Приоритет: выбранный стиль → золотой ник трейдера → случайный цвет игрока.
+
+4. **Чёткое разделение: обычным — только цвет, TRADER — ник + пузырь.** Настройка в окне **`⚙️ Настройки профиля`** переименована в **«Цвет ника и стиль сообщений»**. Бесплатные стили (`default`, `sky` Небесный, `emerald` Изумрудный, `rose` Розовый) меняют **только цвет текста ника** — у них убраны фон и левая полоска. VIP-стили (`vip_gold` Королевское золото, `vip_neon` Неоновый лайм, `vip_mega` Мега-перелив, `vip_diamond` Алмазное сияние) дают цвет ника **и** мягкий градиентный фон всего пузыря сообщения с левой полосой и скруглением.
+
+5. **`server/frameStyles.js` — права зашиты в модель.** Появились `FRAME_DESCRIPTIONS`, `hasBubbleBackground(id)`, а `resolveFrameStyle()` теперь возвращает `{ style, downgraded, vip, bubble }`, где `bubble` истинно только для VIP-стиля. Каталог `/api/frames` отдаёт `description` и флаг `bubble` для каждого стиля, поэтому UI не угадывает.
+
+6. **`server/server.js` — жёсткая проверка на каждом сообщении.** `chat_message` берёт стиль из payload (если пришёл), валидирует его по живому статусу HWID и в само сообщение пишет `frameStyle`, `frameVip` и `frameBubble` — только `true` для VIP при живом TRADER. Бесплатный пользователь, приславший `vip_*` (или любой неизвестный id), получает `default` + `frame_style { downgraded: true }`: подделать платный фон через сокет нельзя. `switch_room` возвращает `frameStyle` в `room_changed`, так что при смене комнаты оформление не теряется.
+
+7. **Живое превью в настройках.** `#framePreview` теперь показывает строку сообщения: ник в выбранном цвете + образец текста + подпись «только цвет ника» / «ник + фон пузыря сообщения». Для VIP-стиля превью подсвечивается тем же градиентом (`:has()`), список стилей показывает цвет названия и VIP-тег.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — smoke, values, trader, icon-index, updater, referral: все зелёные.
+- `cd client && npm test` — trade-scanner, fixtures, config, overlay-ui, autostart, window-reconnect, pet-hunt: все `ALL TESTS PASSED`.
+- `server/test-referral.js` расширен: `bubble`/`vip` в каталоге, `hasBubbleBackground`, паритет «бесплатный стиль не даёт пузырь даже VIP-пользователю», `down.bubble === false`; интеграционно — `frameBubble: false` у бесплатного стиля и **сброс подделанного `vip_gold` в самом `chat_message` на `default`** без фона.
+- `client/test-overlay-ui.js` расширен: наличие `FRAME_STORAGE_KEY`/`loadFrameStyle`/`saveFrameStyle`, отсутствие инлайн-цвета у стилизованного ника, метки `vip`/`bubble` в списке стилей, переименованная настройка, элементы превью, и проверка CSS — у `.msg.frame-sky/emerald/rose` **нет** правила с `background`, у них есть только `.author-styled { color }`; у всех четырёх VIP-стилей есть и `background`, и цвет ника.
+- **Живой рендер в Electron (380×350):** у `sky`/`emerald`/`rose` `background: rgba(0,0,0,0)`, `border-left-width: 0px`; у `vip_gold` — `linear-gradient(90deg, rgba(245,158,11,.2), …)` + полоса `2px rgb(245,158,11)`; аналогично neon/mega/diamond. Ники: `rgb(56,189,248)`, `rgb(52,211,153)`, `rgb(251,113,133)`, `rgb(251,191,36)`, `rgb(190,242,100)`, `rgb(232,121,249)`, `rgb(103,232,249)`.
+- **Окно настроек:** выбор «Небесный» пишет `localStorage['voxly:frame-style'] = 'sky'`, подпись превью меняется на «только цвет ника», фон превью остаётся нейтральным; VIP-стили заблокированы с замком и VIP-тегом; модалка без внутренней прокрутки.
+
+### 3. Сборка
+
+- `cd client && npm run build` → `dist/Voxly-Overlay.exe` (**81 804 805 байт**, заголовок `MZ`, `FileVersion/ProductVersion = 0.8.2`, sha256 `b014a2b1b58d9f25de360b1c18d9cff55fe5993dd8076a8341b01f17af261b8f`).
+- Копия с тем же хешем: `server/updates/Voxly-Overlay.exe`; `server/updates/latest.json` → `0.8.2` + `Voxly-Overlay.exe` + `size: 81804805`. Живой сервер (port 3000) отдаёт `/api/version` с `0.8.2` и тем же размером после `POST /api/admin/updates/refresh` (перезапуск не понадобился); `/updates/Voxly-Overlay.exe` → `200`, `Content-Length: 81804805`.
+- `node server/scripts/deploy-github.js --skip-site` — релиз `v0.8.2` создан, asset `Voxly-Overlay.exe` загружен; вечная ссылка `releases/latest/download/Voxly-Overlay.exe` → `302 → 302 → 200`, `Content-Length: 81804805` (совпадает с локальным размером). Сайт не менялся — на нём по-прежнему нет версий, ссылки ведут на `releases/latest/download/...`.
+
+## 2026-12-01 — v0.8.1: окно «⚙️ Настройки», кнопка настроек в шапке, тонкий тёмный скроллбар, обновлённый сайт
+
+### 1. Что изменено
+
+1. **⚙️ Кнопка настроек в шапке.** В `client/renderer/index.html` между `VIP` и `▲` появилась компактная кнопка `id="btnSettings"` (24×24, в стиле кнопки сворачивания, `title="Настройки рамки ника и звука"`). Шапка уплотнена, чтобы вся строка `Voxly v0.8.1 • Сервер: N | Онлайн: N` + `Discord` + `VIP` + `⚙️` + `▲` помещалась в **380 px** без переноса и обрезания: `.header-controls` — `gap: 3px`/`margin-left: 6px`, `#btnCollapse` — 24 px, `.trader-btn` — `min-width: 34px`/`padding: 0 6px`, `.server-text` — `font-size: 10.5px`, `letter-spacing: -0.2px`.
+
+2. **⚙️ Настройки профиля — новое модальное окно.** Выбор **«Рамка ника»** (живое превью своего ника + все 8 стилей: 4 бесплатных и 4 VIP с замком) и переключатель **«Звук уведомлений Охоты за петом»** вынесены из модалки `TRADER Подписка` в отдельное окно `#settingsModal` («⚙️ Настройки профиля»). Открывается кнопкой ⚙️, закрывается крестиком или `Escape` (настройки закрываются раньше VIP-модалки); в свёрнутом состоянии оверлей сначала разворачивается. В VIP-модалке остались только описание преимуществ (плюс новый блок «Ещё в статусе TRADER» с охотой за петом и премиум-рамками), ввод ключа `VOXLY-...` и реферальный блок «🎁 Пригласи друзей».
+
+3. **Единый источник звука.** `client/renderer/pet-hunt-ui.js` экспортирует `getSoundEnabled()`/`setSoundEnabled()`, поэтому тумблер 🔔 в панели «Охота» и переключатель в ⚙️ Настройках меняют одно и то же состояние `voxly:pet-hunt:sound` и синхронно обновляют друг друга (`window.__voxlySyncSettingsSound`).
+
+4. **Тонкий тёмный скроллбар.** Глобальные `::-webkit-scrollbar` (4 px), прозрачный трек, ползунок `rgba(148, 163, 184, 0.3)` с радиусом 4 px и подсветкой при наведении — стандартная широкая белая полоса Windows больше не появляется ни в одном блоке оверлея.
+
+5. **🌐 Сайт (`site/index.html`, `site/style.css`).** Под главной кнопкой скачивания — зелёный бейдж доверия **`🛡️ Проверено Kaspersky — угроз не обнаружено`** (центрирован по контейнеру, адаптируется под мобильные). В сетку возможностей добавлены 3 карточки: **🔍 Охота за петом (VIP)**, **🎨 Кастомные рамки ника**, **🎁 Реферальная программа**; в блок `TRADER (VIP)` — 3 новых пункта. В тексте сайта нет номеров версий и дат (включая копирайт в подвале), все кнопки скачивания ведут на постоянный URL `releases/latest/download/Voxly-Overlay.exe`.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — smoke, values, trader, icon-index, updater, referral: все зелёные.
+- `cd client && npm test` — trade-scanner, fixtures, config, overlay-ui, autostart, window-reconnect, pet-hunt: все `ALL TESTS PASSED`.
+- `client/test-overlay-ui.js` расширен под 0.8.1: кнопка `⚙️` с подсказкой, `#btnCollapse` 24 px, наличие `#settingsModal` и переключателя звука, рамка ника внутри окна настроек, отсутствие рамок в VIP-модалке, сохранение в ней ключа и рефералов, глобальный скроллбар 4 px и цвет ползунка.
+- **Пиксельная проверка в Electron при ширине 380 px:** шапка — одна строка высотой 38 px; кнопки `Discord` 24, `VIP` 34–40, `⚙️` 24, `▲` 24 px, справа 11 px запаса; текст `Voxly v0.8.1 • Сервер: 12 игроков | Онлайн: 148` помещается целиком (223 из 224 px, без `ellipsis`); шестерёнка рисуется глифом, а не «тофу». Окно настроек: превью ника, 8 рамок (4 с замком), тумблер включён, без внутренней прокрутки.
+- **Сайт:** бейдж центрирован в контейнере (364 px на десктопе, 332 px при 390 px вьюпорта без горизонтального скролла); в тексте страницы нет `\d+.\d+` версий и годов.
+
+### 3. Сборка
+
+- `cd client && npm run build` → `dist/Voxly-Overlay.exe` (**81 803 408 байт**, заголовок `MZ`, `FileVersion/ProductVersion = 0.8.1`, sha256 `40276813e51dba128e54812af316573b8e3129aaa6b81d07c9bd0a0c5a12e5c3`).
+- Копия с тем же хешем: `server/updates/Voxly-Overlay.exe`; `server/updates/latest.json` → `0.8.1` + `Voxly-Overlay.exe` + `size: 81803408`. Живой сервер (port 3000) отдаёт `/api/version` с `0.8.1` и тем же размером после `POST /api/admin/updates/refresh` (перезапуск не понадобился); `/updates/Voxly-Overlay.exe` → `200`, `Content-Length: 81803408`, `Accept-Ranges: bytes`.
+- `node server/scripts/deploy-github.js` (без `--skip-site`) — опубликованы **и сайт, и релиз**: `site/index.html` + `site/style.css` обновлены в `voxly-overlay.github.io`, создан релиз `v0.8.1` с asset `Voxly-Overlay.exe`. Проверка по HTTP: `https://voxly-overlay.github.io/` → `200` (19 060 байт, бейдж Kaspersky + все новые карточки на месте), `style.css` → `200` (14 860 байт, `.trust-badge`), вечная ссылка `releases/latest/download/Voxly-Overlay.exe` → `302 → 302 → 200`, `Content-Length: 81803408`.
+
+## 2026-12-01 — v0.8.0: охота за петом, кастомные рамки ника, реферальная система, фоновый апдейтер
+
+### 1. Что изменено
+
+1. **🔍 «Охота за петом» (VIP).** Во вкладке «Общий Трейд-чат RU» появилась компактная панель над полем ввода: владелец TRADER добавляет до **3 предметов** с автодополнением из базы на 946 предметов (поиск и по английскому названию, и по `ruNames` — `Cow` / `корова`). Бесплатным список показывается с замком и подсказкой «Доступно со статусом TRADER (VIP)». Когда в трейд-чат приходит сообщение другого игрока с отслеживаемым предметом, строка получает изумрудную рамку и бейдж **`🎯 ОХОТА`**, плюс играется мягкий двухнотный сигнал (Web Audio API, `createOscillator`, без mp3-файлов); звук отключается тумблером 🔔 с сохранением в `localStorage`.
+
+2. **`client/renderer/pet-hunt-core.js` — чистый матчинг (UMD, тестируется в Node).** Английская форма + множественное число (`Cow`/`cows`, `Box`/`boxes`), русские теги из `ruNames` через **основу слова** (`корова` → `коров` → «корову», «коровы», «коровами»; `яйцо` → `яйц` → «яйца», «яйцами»). Границы слова по Unicode `(?!\p{L})`: `cowboy`, `megacow`, `ковер`, `коровий`, `яйцевидный` **не** считаются совпадением. `sanitizeWatches()` чистит `localStorage`-список (дубли, мусор, лимит 3, длина имени 40).
+
+3. **🎨 Кастомные рамки ника.** `server/frameStyles.js` — единственный источник правды. Бесплатные: `default`, `sky`, `emerald`, `rose`. VIP: `vip_gold`, `vip_neon`, `vip_mega`, `vip_diamond`. `resolveFrameStyle()` сбрасывает VIP-рамку без статуса на `default` (с флагом `downgraded`), неизвестный id — тоже `default`. Сервер валидирует `frameStyle` при `join`, при `set_frame_style` и в каждом `chat_message`; цвета живут только в `style.css`, поэтому подделка payload'а не даёт чужого CSS. В модалке VIP — сетка рамок с живым превью ника; VIP-рамки заперты для бесплатных.
+
+4. **🎁 Реферальная система «Пригласи друга» (`server/referralService.js`).** Постоянный код **`VOX-XXXXXX`** (детерминирован от HWID, поэтому не меняется после переустановки), хранилище `server/data/referrals.json` (override `REFERRALS_FILE`). Один HWID активирует код **только один раз**; свой код и взаимный обмен A→B→A запрещены (`SELF_REFERRAL`, `MUTUAL_REFERRAL`, `ALREADY_APPLIED`). Приглашённый после **900 с** игры получает **+12 ч VIP**, пригласившему за каждые **3 квалифицированных** друга — **+24 ч**. Клиент раз в 30 с отправляет **дельту** секунд только при `inGame && connected`; сервер режет одну дельту до 6 ч (`MAX_PLAUSIBLE_SECONDS`), так что накрутить 15 минут одним запросом нельзя. Награды выдаются через `traderService.extendHwid()` (записи `BONUS-<hwid>`, скрытые из списка ключей).
+
+5. **REST и сокеты.** `GET /api/frames`, `GET /api/referral/status?hwid=`, `POST /api/referral/apply`, `GET /api/admin/referrals`. Сокеты: `set_frame_style`, `referral_status`, `referral_playtime`; в `joined` добавлены `frameStyle` и `referral`, в каждое сообщение — `frameStyle`. В админке — карточка «Рефералы» и таблица приглашений (приглашённый/пригласивший/код/минуты/статус).
+
+6. **🔄 Фоновая проверка обновлений (`client/main.js`).** После первичной проверки через 3 с запускается `setInterval` на **30 минут** (`UPDATE_POLL_INTERVAL_MS`), таймер `updatePollTimer` очищается в `will-quit`. Плашка «Доступна версия» теперь появляется и в длинных игровых сессиях без перезапуска.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — smoke, values, trader, icon-index, updater, **referral**: все зелёные.
+- `cd client && npm test` — trade-scanner, fixtures, config, overlay-ui, autostart, window-reconnect, **pet-hunt**: все `ALL TESTS PASSED`.
+- Новый `server/test-referral.js`: unit — формат `VOX-XXXXXX`, постоянство кода для HWID, самореферал, повторный ввод, взаимный обмен, награда +12 ч, порог 3 друзей → +24 ч, обрезка дельты, персистентность; интеграция — `/api/frames`, `status`/`apply` (в т.ч. 400 на самореферал), рамки на join и через сокет, `frameStyle` в чате, 900 с → +12 ч VIP и доступ к VIP-рамкам, `/api/admin/referrals`.
+- Новый `client/test-pet-hunt.js`: матчинг EN/RU со словоформами и границами, лимит 3, `sanitizeWatches`; регрессии UI — панель, бейдж, Web Audio без mp3, пикер рамок, реферальный блок, поллинг 30 минут и его очистка.
+
+### 3. Сборка
+
+- `cd client && npm run build` → `dist/Voxly-Overlay.exe` (**81 802 375 байт**, заголовок `MZ`, `FileVersion/ProductVersion = 0.8.0`, sha256 `24bde0a9e3f2ee8091b242f54c0a97d6ce67f3f855e23b6166d66706be25925e`).
+- Копия с тем же хешем: `server/updates/Voxly-Overlay.exe`; `server/updates/latest.json` → `0.8.0` + `Voxly-Overlay.exe` + `size: 81802375`; живой сервер отдаёт `/api/version` с версией `0.8.0` и тем же размером, `/updates/Voxly-Overlay.exe` → `200`, `Content-Length: 81802375`, `Accept-Ranges: bytes`.
+- GitHub release `v0.8.0` (`deploy-github.js --skip-site`), asset `Voxly-Overlay.exe` — `81 802 375` байт; вечная ссылка `releases/latest/download/Voxly-Overlay.exe` → `302 → 202 → 200`, `Content-Length: 81802375`.
+
+## 2026-12-01 — v0.7.9: оверлей не прыгает от подсказок окна Roblox + возврат после «Перезайти»
+
+### 1. Что изменено
+
+1. **Ошибка из живого теста №1: прыжок оверлея при наведении на `—` `□` `×`.** При наведении курсора на кнопки управления окном Roblox Windows показывает всплывающую подсказку класса `tooltips_class32` («Свернуть в окно», «Развернуть», «Закрыть»), которая принадлежит **тому же** процессу `RobloxPlayerBeta.exe`. Трекер принимал её за активное окно игры и сдвигал оверлей вслед за 200-пиксельной подсказкой. Причина: `Get-Process.MainWindowHandle` + единственный `GetClientRect` без проверки размера и класса окна.
+
+2. **Новый `client/winRules.js`.** Единый критерий игрового окна: `MIN_WIDTH = 400`, `MIN_HEIGHT = 300`, класс `tooltips_class32` отбрасывается. Экспорт: `isGameWindow()`, `isTooltipClass()`, `isElectronTooltip()`, `EMPTY_CLASS_NAMES`. Отдельная тонкость: **Electron отдаёт не зарегистрированные Win32-классы, а свои** (`BrowserWindow` → `Chrome_WidgetWin_1`), поэтому только явный `tooltip` в имени класса считается подсказкой — иначе у всех игроков оверлей начал бы считать Roblox «не в фокусе».
+
+3. **`client/windowTracker.js` — трекер переписан на перечисление окон.** Вместо `MainWindowHandle` PowerShell-скрипт вызывает `EnumWindows` + `GetWindowThreadProcessId`, собирает все окна PID Roblox и выбирает лучшее по счёту: видимость → отсутствие `WS_EX_TOOLWINDOW` (`GetWindowLong(..., -20) & 0x80`) → совпадение с предыдущим hwnd → площадь. Кандидаты с `GetClassName() = tooltips_class32` и всё, что меньше 400×300, отбрасываются. Если игрового окна сейчас нет (видна только подсказка или загрузочный экран) — состояние **не публикуется**, оверлей остаётся на месте. `FOCUS_SCRIPT` подчиняется тому же правилу, чтобы `SetForegroundWindow` не попал в подсказку. В JSON добавлены поля `className` (класс игрового окна) и `foregroundClass` (класс окна на переднем плане).
+
+4. **Node-сторона трекера.** Состояние с классом `tooltips_class32` игнорируется целиком (последнее реальное состояние не затирается); каждое событие получает `helperForeground` — истина, когда на переднем плане подсказка Roblox. В подпись изменений добавлены `hwnd` и `foregroundClass`, поэтому смена окна при реконнекте тоже публикуется.
+
+5. **`client/main.js`.** `isRobloxReady()` требует минимум 400×300 (раньше — просто `> 0`), так что никакое вспомогательное окно не пройдёт дальше. `updateOverlayVisibility()` учитывает `robloxState.helperForeground`: пока фокус у подсказки `—` `□` `×`, видимость и координаты основного окна сохраняются без смещения.
+
+6. **Ошибка из живого теста №2: оверлей пропадал после «Перезайти».** При кике за 20 минут AFK и нажатии внутриигровой кнопки «Перезайти» (Reconnect) игрок остаётся в том же `RobloxPlayerBeta.exe` без перезапуска процесса, но оверлей скрывался до полного перезакрытия игры.
+
+7. **`client/logWatcher.js`.** Новый `RECONNECT_RE` (`reconnect`, `rejoin`, `Reconnected to`, `connection to the game server was lost`, `LostConnection`) и поле `reconnect` в состоянии. Маркер учитывается **только если он новее любого leave и join** — поэтому выход в меню после реконнекта по-прежнему скрывает оверлей. Реконнект никогда сам по себе не переводит `inGame` в `false`. Поле добавлено в список отслеживаемых изменений, так что фронт получает событие.
+
+8. **Новый `client/robloxWatcher.js`.** Публичное API слоя логов (`parseLogText`, `startLogWatcher`) + `isReconnectEvent()` / `applyReconnect()`; исключён из «двойного счёта» — `logWatcher` остаётся единственной реализацией, модуль лишь реэкспортирует её, чтобы обе точки входа (`logWatcher.js` и `robloxWatcher.js`, которые упомянуты в регламенте) вели к одному коду. Добавлен в `build.files`.
+
+9. **`client/renderer/app.js`.** При `reconnect: true` сокет **всегда** заново входит в комнату (`switchRoom`) — даже если jobId совпал, потому что сервер мог пересоздать комнату — и показывает уведомление «🔄 Roblox: переподключение к серверу» вместо «новый сервер».
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — smoke, values, trader, icon-index, updater: все зелёные.
+- `cd client && npm test` — trade-scanner, fixtures, config, overlay-ui, autostart, **window-reconnect**: все `ALL TESTS PASSED`.
+- Новый `client/test-window-reconnect.js` — **18 проверок**: отбраковка `tooltips_class32` по классу и по размеру, приём реального 400×300+, устойчивость к неизвестным размерам, регистронезависимость, различие Electron-классов (`Chrome_WidgetWin_1` ≠ tooltip), отсутствие `MainWindowHandle` в обоих PS-скриптах, `WS_EX_TOOLWINDOW`-фильтр, сохранение `inGame` на маркере реконнекта, смена jobId после «Перезайти», приоритет leave над реконнектом.
+- Живой прогон трекера при открытом Roblox: нашёл реальное окно `WINDOWSCLIENT` 1920×1009, `focused:false` (в фокусе была консоль Hermes), `helper:false` — окна Roblox не тронуты.
+- Синтаксис обоих PowerShell-скриптов проверен `[System.Management.Automation.Language.Parser]::ParseFile` — `TRACKER SYNTAX OK`, `FOCUS SYNTAX OK`.
+
+### 3. Сборка
+
+- `cd client && npm run build` → `dist/Voxly-Overlay.exe` (**81 793 805 байт**, заголовок `MZ`, `FileVersion/ProductVersion = 0.7.9`, sha256 `b0af5f0b44164fe4442a5509fa15c0ce493352ea0ceb924853af5e711282199e`).
+- Копия с тем же хешем: `server/updates/Voxly-Overlay.exe`; `server/updates/latest.json` → `0.7.9` + `Voxly-Overlay.exe`.
+- GitHub release `v0.7.9` (`deploy-github.js --skip-site`), asset `Voxly-Overlay.exe` — `81 793 805` байт.
+
+## 2026-12-01 — v0.7.8: постоянное имя exe, починка ярлыка автозапуска, эмодзи-палитра и полный русский поиск
+
+### 1. Что изменено
+
+1. **Ошибка из живого теста.** После обновления через авто-апдейтер Portable-сборка получала новое имя (`Roblox RU Chat Overlay-Portable-0.7.7-x64.exe`), старый файл удалялся, а `Voxly.lnk` в папке Startup продолжал ссылаться на `...-0.7.4-x64.exe`. При перезагрузке Windows показывал ошибку «Не удаётся найти файл». Причина — версия в имени артефакта и ярлык, который никто не перепроверял.
+
+2. **Автозапуск (`client/autostart.js`, `client/main.js`).**
+   - Новая `ensureShortcut(userDataDir, startupDir, targetPath, powershellPath)` — на каждом запуске упакованного приложения читает `TargetPath` существующего `Voxly.lnk` и, если он указывает на другой/несуществующий файл, перезаписывает ярлык на текущий `resolveTargetExecutable()`. Работает только при включённом автозапуске (`flag === true`) и только если текущий exe реально существует — Windows никогда не направляется на «призрак».
+   - `applyFirstRunDefault()` теперь возвращает `{ ok, enabled, changed }`: первый запуск по-прежнему включает автозапуск, а последующие только лечат устаревший ярлык, не включая выключенный пользователем автозапуск.
+   - `client/main.js::initAutostart()` обновлён под новый контракт и логирует `автозапуск включён/обновлён`.
+
+3. **Постоянное имя файла (`client/package.json`, `client/updater.js`).**
+   - `build.portable.artifactName = "Voxly-Overlay.exe"` — и при скачивании с сайта, и при сборке, и при авто-обновлении файл называется одинаково.
+   - `updater.js`: `STABLE_EXE_NAME = 'Voxly-Overlay.exe'`, `defaultFileName()` без аргумента версии, новый `normalizeUpdateFileName()`; `main.js` сохраняет обновление в `Voxly-Overlay.exe` и подменяет установленный exe на месте (имя не меняется), ярлыки пользователя остаются валидными.
+   - `server/updateService.js` понимает артефакт без версии в имени: `scanExeFiles()` пропускает `Voxly-Overlay.exe` в отдельную ветку, `latest.json`, указывающий на `Voxly-Overlay.exe`, имеет приоритет над версионированными архивами, версия при отсутствии метаданных берётся из `client/package.json`. `listFiles()` (архив в админке) по-прежнему показывает только версионированные файлы.
+
+4. **Панель безопасных эмодзи (`client/renderer/`).** Кнопка `😊` слева от поля ввода открывает всплывающую палитру из 40 безопасных эмодзи (`😀 😂 😅 😊 😍 🥺 😎 😭 😱 🤔 🙏 🔥 ❤️ ✨ ⭐ 💎 👑 🎉 ✅ ❌ ⚡ 🔄 💰 🎁 🐶 🐱 🦊 🐻 🐼 🦁 🐮 🐷 🐸 🐵 🦄 🐉 🐢 🦉 🐧`). Вставка идёт в позицию курсора, панель закрывается по Esc и по клику вне её, состояние отражено в `aria-expanded`.
+
+5. **Модерация эмодзи (`server/moderation.js`).** Новые проверки после скам-фильтра: `SEXUAL_EMOJI` (🍆 🍑 💦 👅 🍌 🍒 🌭 🥒), `SEXUAL_SEQUENCE` (`👉👌` с любым тоном кожи, в том числе через пробел) и `EMOJI_SPAM` (больше 6 эмодзи подряд). Коды возвращаются в `code`/`detail`, текст причины показывается клиенту.
+
+6. **Русский поиск (`server/valuesService.js`, `server/data/adoptme-values.json`).** `RU_NAMES_VERSION = '0.7.8'`: `withRuNames()` прогоняет `applyRuNames()` по всей базе при каждом холодном чтении, если база помечена старой версией или у предметов нет тегов. База пересобрана (резервная копия `.bak`, атомарная запись через `.tmp`): **946/946** предметов с `ruNames`, поле `ruNamesVersion: "0.7.8"`.
+
+7. **Сайт (`site/index.html`).** Все три кнопки скачивания ведут на `https://github.com/voxly-overlay/voxly-overlay.github.io/releases/download/v0.7.8/Voxly-Overlay.exe`; бейдж hero и подписи кнопок — v0.7.8. В FAQ уточнено: **общий трейд-чат бесплатен для всех сразу после запуска** (без регистрации, ключа и Discord), TRADER (VIP) нужен только для авто-сканера, золотого ника и приоритета.
+
+### 2. Тесты
+
+- `cd server && npm test` — smoke, values, trader, icon-index, updater: все зелёные (включая `updateService metadata`).
+- `cd client && npm test` — trade-scanner, fixtures, config, overlay-ui, autostart: 39 проверок, `FAIL` нет.
+- Новые кейсы в `client/test-autostart.js`: ярлык на удалённый `Voxly-Portable-0.7.4-x64.exe` → `isEnabled === false`, `ensureShortcut()` перезаписывает на текущий exe (`changed === true`), повторный вызов идемпотентен (`changed === false`), при выключенном автозапуске ярлык не оживляется.
+- Модерация: 13 ручных кейсов (`Меняю аккаунт 😊` → OK, `🐶🐱🦊🐻🐼🦁` → OK, 7 эмодзи → `EMOJI_SPAM`, `привет 🍆` → `SEXUAL_EMOJI`, `👉 👌` и `👉🏽👌🏻` → `SEXUAL_SEQUENCE`) — все совпали с ожиданием.
+- Живые запросы базы: `Crystal Egg` находится по `кристал`, `Ride-A-Pet Potion` — по `райд`/`зелье`, `Fly-A-Pet Potion` — по `флай`, `яйцо` даёт 45 предметов, `зелье` — 12, предметов без `ruNames` — 0.
+
+### 2.1. Вечный сайт без версий (0.7.8)
+
+- Бейдж в hero: `Voxly v0.7.8 — обновление от 1 декабря` → **`Официальный RU-оверлей для Adopt Me!`** (без цифр и дат).
+- Кнопки скачивания: `Скачать бесплатно для Windows (v0.7.8)` → `Скачать бесплатно для Windows`.
+- Все 3 ссылки переведены на вечную ссылку последнего релиза `https://github.com/voxly-overlay/voxly-overlay.github.io/releases/latest/download/Voxly-Overlay.exe` — `site/index.html` больше не требует правок при выпуске новых версий (`releases/latest/download` отдаёт asset текущего релиза, т.к. имя файла постоянное).
+- `deploy-github.js`: `verify()` больше не ищет номер версии (его на странице нет). Появился `waitForPages()` — **6 попыток по 15 с**; успех = HTTP 200 и наличие всех «вечных» маркеров, собранных `expectedMarkers()` из локального `index.html`: три ссылки `releases/latest/download/...` и текст бейджа. Прогресс печатается по попыткам.
+- Грабля: GitHub Pages отдаёт HTML как есть, `&nbsp;` остаётся сущностью. Сначала маркер декодировал её в пробел → ложный FAIL на 6 попытках при фактически обновлённой странице. Теперь сущности не декодируются.
+
+### 3. Публикация на GitHub
+
+- **Секрет локально.** `server/github.secret.json` (`{ token, repo }`) — в `.gitignore` (проверено `git check-ignore` во временном репозитории: файл игнорируется, в `git status` не появляется). Токен никогда не печатается скриптом: в сообщениях об ошибках он заменяется на `***`.
+- **Скрипт деплоя `server/scripts/deploy-github.js`** (без зависимостей): читает секрет → версию из `client/package.json` (или `--version`), заливает `site/` в `main` через Contents API (сравнение без учёта CRLF, поэтому неизменённые файлы не создают пустых коммитов), создаёт/переиспользует релиз `vX.Y.Z` с именем `Voxly Overlay vX.Y.Z`, грузит `client/dist/Voxly-Overlay.exe` как asset (потоком в `uploads.github.com`, лимит 512 МБ, повторный запуск заменяет asset только при другом размере) и проверяет результат по HTTP. Флаги: `--dry-run`, `--skip-site`, `--skip-release`, `--version`.
+- **Опубликовано:** `index.html` обновлён в `main` (`updated`), остальные файлы сайта уже совпадали (`unchanged`). Релиз `v0.7.8` создан, asset `Voxly-Overlay.exe` — 81 790 281 байт, `state: uploaded`.
+- **Проверка:** `https://voxly-overlay.github.io/` → HTTP 200, содержит `v0.7.8` и три ссылки на `Voxly-Overlay.exe`; прямая ссылка → 302 на `release-assets.githubusercontent.com`, затем HTTP 200, `Content-Length: 81790281`, `Content-Disposition: attachment; filename=Voxly-Overlay.exe`. Скачанный файл совпал с локальным по sha256 (`8160ab5d…21c67`) и заголовку `MZ`.
+
+### 3. Сборка
+
+- `cd client && npm run build` → `dist/Voxly-Overlay.exe` (**81 790 281 байт**, заголовок `MZ`, `FileVersion/ProductVersion = 0.7.8`, sha256 `8160ab5d3bab192cb89fd02b23e5de2eeb70950124b002df42013b8676721c67`). NSIS: `dist/Roblox RU Chat Overlay-Setup-0.7.8-x64.exe`.
+- Копия с тем же хешем: `server/updates/Voxly-Overlay.exe`. `server/updates/latest.json` указывает на `0.7.8` + `Voxly-Overlay.exe`; `updateService.getLatest()` подтверждает `source: latest.json`, `/updates/Voxly-Overlay.exe`, размер 81 790 281.
+
+## 2026-12-01 — v0.7.7: русские названия для всей базы + фирменная иконка Voxly и Discord-сервер
+
+### 1. Что изменено (дополнение к предыдущей записи)
+
+1. **Фирменная иконка Voxly.** Новый скрипт `server/scripts/generate-icon.js` (sharp) рендерит SVG-мастер (тёмный скруглённый квадрат `#0f172a` + градиент `#f59e0b -> #ef4444` + стилизованная `V` с трейд-стрелками и значком чата): `client/assets/icon.png` (512×512), `client/assets/tray-icon.png` (32×32), `client/assets/icon.ico` (16/32/48/256). Подключено в `client/package.json` (`build.win.icon = "assets/icon.ico"`) и в `client/main.js` (Tray + BrowserWindow).
+2. **Автоматическая настройка Discord.** `server/scripts/setup-discord.js` (REST API v10, без зависимостей): аватар сервера из `icon.png`, удаление голосовых каналов, 4 канала с правами `@everyone` (`инфо-и-скачать` RO, `vip-trader` RO, `баги-и-отзывы` RW + rl 30s, `помощь` RW) с закреплёнными постами, бессрочная ссылка-приглашение `https://discord.gg/CzxHVRduwF` (max_age 0, max_uses 0). Скрипт идемпотентный, обрабатывает 429/5xx, не хранит токен.
+3. **Кнопка Discord в оверлее.** Компактная кнопка (24×24, `#5865f2`) в шапке рядом с `VIP` → IPC `app:open-discord` → `shell.openExternal`. Ссылка переопределяется через `server-config.json`/`ROBLOX_CHAT_DISCORD_INVITE`, дефолт `https://discord.gg/CzxHVRduwF`.
+4. **Графика для Discord.** `server/scripts/generate-discord-assets.js`: `server/assets/discord-avatar-1024.png` (1024×1024) и `server/assets/discord-banner-680x240.png` (680×240, 17:6) в фирменном стиле с надписью `VOXLY` и подзаголовком `RU CHAT & WFL SCANNER • ADOPT ME!`.
+5. **Сборка.** `Portable .exe` 0.7.7 пересобран с новой иконкой, скопирован в `server/updates/`; `latest.json` указывает на `Roblox RU Chat Overlay-Portable-0.7.7-x64.exe`.
+
+### 2. Тесты
+- `server`: smoke, values, trader, icon-index, updater — все пройдены.
+- `client`: config, scanner, autostart — все пройдены.
+
+## 2026-12-01 — v0.7.7: русские названия для всей базы (словарь + транслитерация)
+
+### 1. Что изменено
+
+1. **Проблема.** Ручные `ruNames` были только у топ-100 петов из `adoptme-values.builtin.json`. В живой базе на **946 предметов** русские теги имели лишь 100 записей, поэтому `Crystal Egg`, зелья (`Ride-A-Pet Potion`), подарки и новые петы не находились по-русски — игрок видел «ничего не найдено» и уходил искать название по-английски.
+
+2. **Решение — автогенерация при каждом использовании базы.** Новый модуль `server/ruNames.js` строит теги двумя независимыми способами, чтобы работал и поиск по смыслу, и поиск «на слух»:
+   - **Словарь `GAME_WORDS` на 242 записи** (требовалось 80–100): категории (`egg → яйцо / эгг`, `potion → зелье / поушен`, `gift → подарок / гифт`, `box → коробка / бокс`), петы (`dragon`, `unicorn`, `griffin`, `panda`, `cow`, `turtle`, `bat`, `owl`, `parrot`, …), магия (`shadow → шэдоу / теневой`, `frost → фрост / ледяной`, `crystal → кристальное / кристалл`, `diamond`, `golden`, `royal`, `retired`), цвета, еда, сезоны и зелья (`ride → райд / езда`, `fly → флай / полёт`, `age-up → возраст / прокачка`). Варианты через `/` дают несколько равноправных тегов.
+   - **Транслитерация** (`transliterate`) с правилами для диграфов (`sh→ш`, `ch→ч`, `th→т`, `ph→ф`, `ya→я`, `oo→у`, `ck→к`, …) и для начальной `e` перед согласной: `Crystal Egg` → `кристал эгг` (а не «егг»).
+   - **Составные фразы** (`COMPOUNDS`) переводятся как единое целое до поштучной токенизации: `Hot Dog` → `хот-дог` (иначе получалось «собака»), `Ride-A-Pet` → `райд`, `Cotton Candy` → `сахарная вата`.
+
+3. **Три точки применения.** `valuesService.js` вызывает генератор везде, где формируются предметы, поэтому дырки не появляются ни при каком источнике данных:
+   - `ruNamesFor(name, ruMap)` — при сборке петов и страниц `eggs/food/gifts` (`convertPets`, `convertListItems`): ручные теги идут первыми и не вытесняются;
+   - `applyRuNames()` — финальный проход по всему массиву после `mergeBuiltInExtras()` и fallback-страниц, поэтому предметы, пришедшие из кеша, тоже получают теги;
+   - `withRuNames()` — при холодном чтении `adoptme-values.json` с диска (файл не перезаписывается, только кеш в памяти).
+   Генерация идемпотентна: повторный проход даёт `changed === 0`.
+
+### 2. Клиент
+
+- `client/renderer/wfl-core.js` **не менялся**: `searchItems()` уже сопоставлял `item.ruNames` по равенству, префиксу и подстроке, а `normalizeSearchText()` приводит к нижнему регистру и заменяет `ё → е`. Достаточно было наполнить данные.
+- Версия клиента поднята до `0.7.7` (`package.json`, два поля в `package-lock.json`).
+
+### 3. Сервер
+
+- `server/ruNames.js` (новый): `GAME_WORDS` (242), `COMPOUNDS`, `TRANSLIT`/`TRANSLIT_PAIRS`, `generateRuNames`, `transliterate`, `normalizeRuNames`, `mergeRuNames`, `applyRuNames`, `MAX_RU_NAMES = 20`. Теги нормализуются: нижний регистр, `ё → е`, без дублей, минимум 2 символа.
+- `server/valuesService.js`: `require('./ruNames')`, `ruNamesFor()`, `withRuNames()`, финальный `applyRuNames()` в `refreshFromAmvgg()` (`items` стал `let` для переприсваивания); экспортированы `withRuNames` и `ruNamesFor`.
+- `server/rebuild-ru-names.js` (новый): `node server/rebuild-ru-names.js` пересобирает `data/adoptme-values.json` (резервная копия `.bak`, атомарная запись через `.tmp` + `rename`, отказ при базе меньше 100 предметов, пропуск записи при `changed === 0`).
+- `server/data/adoptme-values.json` **пересобран**: 946 предметов, 933 изменено, покрытие дошло до **946/946** (было 100).
+- `server/test-values.js`: новый `testGeneratedRuNames()` — покрытие 100 %, размер словаря ≥ 80 и наличие всех требуемых токенов, смысловой и транслитерационный теги, `Crystal Egg` по `кристал / яйцо / кристальное / кристал эгг / эгг`, `Ride-A-Pet Potion` по `райд / зелье / райд зелье / поушен`, подарки по `подарок`, сохранность ручного `корова`, идемпотентность, отсутствие дублей и `ё` в тегах.
+
+### 4. Проверка
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — все наборы зелёные, включая `generated RU names: 946 items, dictionary 242 words, RU/EN search OK`.
+- `cd client && npm test` — scanner, fixtures, config, overlay-ui и autostart зелёные.
+- Live: `GET /api/values` отдаёт 946 предметов, `Crystal Egg` — `кристальное яйцо, кристалл яйцо, кристальное эгг, кристалл эгг, кристальное, кристалл, яйцо, эгг, кристал эгг, кристал`; `Ride-A-Pet Potion` — `райд зелье, райд поушен, райд, зелье, поушен, …`; предметов без `ruNames` — **0**.
+- `node server/rebuild-ru-names.js` повторно — `изменено: 0`, файл не перезаписан (идемпотентность подтверждена).
+- Сборка: `cd client && npm run build`, Portable `Roblox RU Chat Overlay-Portable-0.7.7-x64.exe` скопирован в `server/updates/`, `latest.json` обновлён на 0.7.7.
+
+## 2026-12-01 — v0.7.6: BETA-пометка сканера, защита порта 3000 и автозапуск с Windows
+
+### 1. Что изменено
+
+1. **Авто-сканер трейдов помечен как Beta.** Во вкладке `WFL` рядом с кнопкой `⚡ Скан трейда` появился компактный бейдж `BETA` (подсказка «Функция в разработке (Beta): возможны неточности при распознавании похожих петов»). В модальном окне `VIP ✓` строка статуса сканера теперь читается `Активен (Beta — в разработке)`, а после завершения скана статусная строка начинается с `(Beta)`. Пометка честная: матчинг отпечатков при разных позах модели даёт правильное и «похожее» имя в одной полосе `0.71…0.85`, поэтому ошибочная подмена имени возможна.
+
+2. **`start-server.bat` больше не падает с `EADDRINUSE`.** Перед запуском `node server.js` лаунчер проверяет порт `3000` (`netstat -aon | find ":3000" | find "LISTENING"`). Если порт занят — процесс **не** убивается и `node` не запускается в бесконечный цикл падений: выводится `[OK] Server already running on port 3000.`, адрес админки `http://localhost:3000/admin`, затем `pause` + `exit /b 0`. Проверка стоит в начале `:server_loop`, поэтому срабатывает и после автоперезапуска.
+
+3. **Автозапуск клиента вместе с Windows.** Упакованный Portable `.exe` включает автозагрузку при первом запуске и даёт переключить её одним кликом из контекстного меню иконки в трее — пункт с галочкой **`Запускать вместе с Windows`**. Для Portable нельзя использовать `app.setLoginItemSettings()`: обёртка распаковывает приложение в temp-каталог, и запись в `Run`-ключ указывала бы на исчезающий путь. Поэтому ярлык `Voxly.lnk` создаётся через PowerShell `WScript.Shell` в `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`, а цель — `process.env.PORTABLE_EXECUTABLE_FILE || process.execPath`.
+
+### 2. Клиент
+
+- `client/autostart.js` (новый, без зависимостей от Electron): `resolveTargetExecutable(env, execPath)` — приоритет `PORTABLE_EXECUTABLE_FILE`; `shortcutPath(startupDir)`; `isEnabled(startupDir, target)` сравнивает `TargetPath` реального `.lnk` с текущим путём exe (пользователь перенёс папку — галочка снимается сама); `enable()`/`disable()`/`setEnabled()`; `readFlag()`/`writeFlag()` — флаг выбора пользователя в `<userData>/autostart.json`; `applyFirstRunDefault()` включает автозагрузку ровно один раз, если пользователь ещё не выбирал.
+- `client/main.js`: пункт `Запускать вместе с Windows` (`type: 'checkbox'`) в `updateTrayMenu()`; `initAutostart()` внутри `app.whenReady()` до `createTray()`; `autostartAvailable()` — только `win32` + `app.isPackaged` + известная цель, поэтому в dev-режиме и `win-unpacked` пункт неактивен и не пишет ярлык в temp; `toggleAutostart()` переключает и сразу перерисовывает меню. Ошибки автозагрузки логируются и никогда не мешают старту оверлея.
+- `client/renderer/index.html`: `#wflBetaBadge` с `title` ровно «Функция в разработке (Beta): возможны неточности при распознавании похожих петов»; `.trader-scanner strong` → `Активен (Beta — в разработке)`.
+- `client/renderer/style.css`: `.wfl-beta` — `height: 14px`, `font-size: 8px`, `font-weight: 800`, `letter-spacing: 0.4px`, `color: #fde68a`, `border: 1px solid rgba(251,191,36,0.6)`, `background: rgba(251,191,36,0.14)`, `cursor: help`.
+- `client/renderer/wfl-ui.js`: `applyScanResult()` собирает статус как `(Beta) · распознано N / M · нет в базе: K · не распознано: J`.
+- `client/package.json`: `autostart.js` добавлен в `build.files` (иначе упакованное приложение молча теряет модуль), скрипт `test:autostart`, `test` включает его; версия `0.7.6`.
+- `client/test-autostart.js` (новый): разрешение пути exe, запись реального `.lnk` через PowerShell во временный `Startup`, сверка `TargetPath`, детект перемещённого exe, `disable()`, флаг, однократность `applyFirstRunDefault()`.
+
+### 3. Сервер
+
+- Изменений в `server/*` нет. Обновлён только каталог раздачи обновлений: `server/updates/Roblox RU Chat Overlay-Portable-0.7.6-x64.exe` + `latest.json`.
+
+### 4. Проверка
+
+- `cd client && npm test` — scanner, fixtures, config, overlay-ui и новый `test-autostart` зелёные.
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — smoke/values/trader/icon-index/updater зелёные.
+- `node --check` на `main.js`, `autostart.js`, `wfl-ui.js` — без ошибок.
+- Живой CDP-замер бейджа (dev-сборка, `--remote-debugging-port=9231`, вкладка `WFL`): `32.6 × 14 px`, отступ от кнопки `6 px`, отклонение центров `0 px`, `scrollWidth − clientWidth` тулбара `0`; `navigator.userAgent` содержит `roblox-chat-overlay-client/0.7.6`; строка модалки — `Активен (Beta — в разработке)`.
+- `start-server.bat` на занятом порту (живой сервер, PID 15948): вывод `[OK] Server already running on port 3000.` + админка, `exit /b 0`, процесс сервера не тронут.
+- Сборка: `cd client && npm run build`, Portable-артефакт `Roblox RU Chat Overlay-Portable-0.7.6-x64.exe` скопирован в `server/updates/`, `latest.json` обновлён на 0.7.6.
+
+## 2026-11-30 — v0.7.5: железное отсечение кнопки «+» и шапка с версией и общим онлайном
+
+### 1. Что изменено
+
+1. **Кнопка `+` больше никогда не распознаётся как пет.** В Adopt Me! кнопка добавления — ярко-зелёный квадрат (`RGB ≈ 75,195,70`) с белым крестом по центру и тёмно-серой окантовкой. Белый крест и тёмная рамка размывают средний RGB ячейки, поэтому прежнее правило по среднему цвету (`G > 155, R < 95, B < 95`) периодически пропускало кнопку как занятую ячейку (`OCCUPIED`) и матчер пытался «назвать» кнопку петом. Теперь в `classifyCell` первым правилом считается доля насыщенно-зелёных пикселей по всей ячейке (`isPlusGreen`: `G > 160 && R < 115 && B < 105 && G − R > 50`): если таких пикселей больше 28 % площади (`greenRatio > 0.28`) — ячейка гарантированно `PLUS_BUTTON`, слот пропускается и до матчера отпечатков не доходит. Легаси-правило по среднему цвету оставлено страховкой.
+
+2. **Шапка оверлея показывает версию приложения и общий онлайн.** Новая компактная строка в левой части шапки: **`Voxly v0.7.5 • Сервер: 1 | Онлайн: 1`**. `Сервер` — прежний счётчик чата текущего сервера (минимум 1), `Онлайн` — общее число пользователей оверлея во всём приложении. Строка помещается в одну линию рядом с кнопками `VIP ✓` и `▲` без переносов и обрезания при ширине окна 380 px.
+
+### 2. Клиент
+
+- `client/tradeScanner.js`: константы `CELL_KIND` (`EMPTY` / `PLUS_BUTTON` / `OCCUPIED`) и `PLUS_GREEN_RATIO = 0.28`; новый пиксельный шлюз `isPlusGreen(r,g,b)`; `cellStats()` считает `greenRatio` по шлюзу; `classifyCell()` проверяет `greenRatio > 0.28` **до** правил EMPTY/OCCUPIED и возвращает `PLUS_BUTTON` (до матчера слот не доходит — `fingerprint: null`); экспортированы `CELL_KIND`, `PLUS_GREEN_RATIO`, `classifyCell`, `isPlusGreen`.
+- `client/renderer/app.js`: в `state` добавлены `totalOnline` и `version`; `appVersion()` читает версию из UA (`roblox-chat-overlay-client/<версия>`), `init()` уточняет её через `app:get-config`; `updateHeader()` выводит `Voxly v<версия> • Сервер: N | Онлайн: N` (офлайн — `Voxly v<версия> • Подключение...`); `online_count` и `joined` обновляют `state.totalOnline`; при потере связи счётчики сбрасываются в 1.
+- `client/renderer/style.css`: `.server-text` — `font-size: 11px`, `line-height: 1`, `letter-spacing: -0.1px`, `font-variant-numeric: tabular-nums` (остался `nowrap` + `ellipsis`); `.server-badge` gap 6 → 5 px; `.overlay-header` — `flex-wrap: nowrap`, чтобы строка не переносилась рядом с `VIP ✓`/`▲`.
+- `client/test-trade-scanner.js`: новый `testDilutedPlusButton()` — синтетическая кнопка (зелёный фон + тёмная окантовка 6 px + белый крест 16 % ширины) обязана дать `PLUS_BUTTON` с размытым средним и `greenRatio > 0.28`; зелёный пет на светлом тайле (доля < 0.28) остаётся `OCCUPIED`; проверки `'add'` переведены на `scanner.CELL_KIND.PLUS_BUTTON`.
+- `client/test-overlay-ui.js`: регрессии шапки 0.7.5 — формат строки `Voxly v${version} • Сервер: ${roomCount} | Онлайн: ${totalOnline}`, `totalOnline ≥ roomCount`, обработчики `online_count`/`joined`, `appVersion()`, CSS-правила `nowrap`/`11px`/`ellipsis`.
+
+### 3. Сервер
+
+- `server/server.js`: `totalOnlineCount()` — общий онлайн оверлея (`io.sockets.sockets.size` основного namespace с fallback на `io.engine.clientsCount`: Engine.IO декрементирует счётчик транспорта только после обработчика `disconnect`, поэтому транспортный счётчик запаздывает на одно событие); `online_count`, `game_online_count` и `joined` несут поле `totalOnline`; рассылка при входе/выходе/переключении комнаты идёт через прежний `broadcastOnline`.
+- `server/test-smoke.js`: проверка `totalOnline` в `online_count` (4 подключения → 4) и сценарий выхода: Eve подключается к Dave в `test-job-2` (5 живых сокетов), её выход должен дать `totalOnline: 4` при `count: 1` в комнате Dave.
+
+### 4. Проверка
+
+- `cd client && npm test` — scanner (включая новый тест разбавленной кнопки «+»), fixtures, config, overlay-ui зелёные.
+- `cd server && VALUES_DISABLE_REMOTE=1 ICONS_DISABLE_REMOTE=1 npm test` — smoke (включая `leave updates totalOnline OK`)/values/trader/icon-index/updater зелёные.
+- `node --check` на всех изменённых файлах — без ошибок.
+- Сборка: `cd client && npm run build`, Portable-артефакт `Roblox RU Chat Overlay-Portable-0.7.5-x64.exe` скопирован в `server/updates/`, `latest.json` обновлён на 0.7.5.
+
+## 2026-11-30 — v0.7.4: все 18 слотов трейда распознаются, иконки на белом фоне, компактная WFL-панель 425 px
+
+### 1. Что изменено
+
+1. **Слоты больше не теряются.** В `client/tradeScanner.js` убран жёсткий отрыв от второго кандидата (`MATCH_MARGIN = 0`) и снижен порог совпадения до **`MATCH_THRESHOLD = 0.56`**. В живом трейде 9×9 правильное и «похожее» имя часто дают 0.71–0.85, поэтому старый зазор `0.01` отбрасывал занятый слот целиком — в статусе появлялось «не распознано: 2». Теперь все 18 занятых слотов получают имя; пустые ячейки и `+` по-прежнему отсекаются в `classifyCell`.
+2. **Точность отпечатков.** `server/iconIndexService.js` накладывает скачанную `.webp` на **чистый белый фон** (`.flatten({ background: { r: 255, g: 255, b: 255 } })`) перед обрезкой по bounding box и расчётом хэшей/гистограммы. Прозрачный альфа-канал при конвертации в RGB становился чёрным и искажал `aHash/dHash/grid/hist`, тогда как фон занятой ячейки в Adopt Me! светлый (`RGB ≈ 230…255`) с мягкой тенью под лапами. Белый фон передаётся в `computeFingerprintFromRgb` явно, чтобы отпечаток не зависел от оценки цвета углов. `server/data/icon-hashes.json` **пересобран**: 944 записи, `background: {255,255,255}`, `failures: 0`.
+3. **Геометрия окна.** `OFFSET_Y` опущен с `54` на **`62`** (`OFFSET_X = 14` без изменений) — оверлей встал чуть ниже круглых кнопок Roblox. Высота вкладки `WFL` уменьшена с `540` до **`425 px`** (`client/main.js`), поэтому в колонках «Я отдаю» и «Мне дают» помещаются ровно 9 строк петов + `+ Добавить`, и над синей кнопкой «Спросить в трейд-чате» не остаётся пустого места. Плашка обновления занимает 29 px в потоке, поэтому renderer дополнительно передаёт `banner`, а main прибавляет `UPDATE_BANNER_HEIGHT = 29` к WFL-высоте (425 → 454), чтобы девять строк не пропадали в момент выхода новой версии.
+
+### 2. Клиент
+
+- `client/tradeScanner.js`: `MATCH_THRESHOLD = 0.56`, `MATCH_MARGIN = 0` (проверка `if (second && best.score - second < margin)` осталась и работает при явно переданном `margin`).
+- `client/main.js`: `OFFSET_Y = 62`, `WFL_OVERLAY_HEIGHT = 425`, `UPDATE_BANNER_HEIGHT = 29`, новый `applyOverlayHeight()` (переиспользуется `setOverlayExpanded` и IPC при смене видимости плашки), `updateBannerVisible`; IPC `set-window-height` принимает `{ wfl, banner }` и игнорирует мусорные payload.
+- `client/preload.js`: `setWindowHeight(wfl, banner)` → `{ wfl, banner }`.
+- `client/renderer/app.js`: `syncWindowHeight()` + `updateBannerShown()`; вызывается из `switchTab()` и `renderUpdateBanner()`.
+- `client/renderer/style.css`: без изменений — вёрстка уже была рассчитана на 9 строк; высоту задаёт main-процесс.
+- `client/test-overlay-ui.js`: ожидания обновлены на `offsetY = 62`, `WFL_OVERLAY_HEIGHT = 425`, сигнатуру preload с `banner` и `UPDATE_BANNER_HEIGHT = 29`.
+- `client/test-trade-scanner.js`: новый `testNoMarginDrop()` — близкий второй кандидат больше не обнуляет слот, явный `margin: 0.01` продолжает работать.
+
+### 3. Сервер
+
+- `server/iconIndexService.js`: `ICON_BACKGROUND = { r: 255, g: 255, b: 255 }`, комментарий о причине (альфа → чёрный), `computeFingerprintFromRgb(..., ICON_BACKGROUND)`.
+- `server/data/icon-hashes.json` пересобран с белым фоном: 946 предметов → 944 уникальных отпечатка (805 петов, 44 яйца, 10 зелий, 42 еды, 43 подарка), 0 ошибок.
+- `server/test-icon-index.js`: проверка `payload.background === { r: 255, g: 255, b: 255 }`.
+
+### 4. Проверка
+
+- `cd server && VALUES_DISABLE_REMOTE=1 ICONS_DISABLE_REMOTE=1 npm test` — smoke/values/trader/icon-index/updater зелёные.
+- `cd client && npm test` — scanner (включая новый zero-margin тест), fixtures, config, overlay-ui зелёные.
+- Живой CDP-замер (Electron, порт 9226): `innerHeight` 350 → **425** → 350; девять синтетических чипсов в колонке — `clientHeight = scrollHeight = 176` (переполнения нет), нижняя граница колонки 384 px, синяя кнопка начинается на 390 px. С видимой плашкой обновления чипсам остаётся 147 px против 169 — отсюда компенсация `banner` +29 px.
+- Windows SmartScreen/сборка: `cd client && npm run build`, Portable-артефакт скопирован в `server/updates/`, `latest.json` указывает на `0.7.4`.
+
+## 2026-11-30 — v0.7.3: оверлей у левого края, высота WFL 540 px, бейджи Adopt Me!, яйца/зелья/подарки в базе и иконках
+
+### 1. Что изменено
+
+1. **Позиция оверлея.** Стандартные `offsetX = 290, offsetY = 8` сдвигали правый нижний угол окна на окно трейда при увеличении высоты. Теперь оверлей стоит у левого края **`offsetX = 14, offsetY = 54`** — под круглыми кнопками Roblox, где окно трейда не перекрывается до самого низа экрана.
+2. **Динамическая высота.** Вкладка `WFL` разворачивает окно с `350` до **`540 px`** через IPC `set-window-height`, вкладки чата возвращают `350 px`, свёрнутое состояние остаётся `38 px`. Чипсы петов сжаты (`min-height: 17px`, `padding: 1px 3px`, `gap: 2px`), поэтому все 9 слотов в каждой колонке видны без прокрутки.
+3. **Бейджи.** `M` — фиолетовый градиент `#9333ea → #c026d3`, `N` — лаймовый `#65a30d`, `F` — голубой `#0284c7`, `R` — малиновый `#db2777`; белая жирная буква, квадратная форма. `F` и `R` выводятся **двумя отдельными мини-бейджами** вместо слитной строки `FR`. Те же цвета получили кнопки выбора `N/M` и `R/F/FR` (активное состояние).
+4. **Категории.** Парсер amvgg теперь читает не только `"pets"`, но и плоские `"items"` со страниц `/values/eggs`, `/values/food` (зелья определяются по `Potion` в имени) и `/values/gifts`. База выросла с 807 до **946 предметов**: 805 петов, 44 яйца, 10 зелий, 42 еды, 43 подарка, 2 легаси-зелья. Индекс иконок пересобран: **944 записи, 0 ошибок**.
+
+### 2. Клиент
+
+- `client/main.js`:
+  - константы `OFFSET_X = 14`, `OFFSET_Y = 54`, `WFL_OVERLAY_HEIGHT = 540`;
+  - `overlayHeight()` учитывает `wflExpanded` (38 / 350 / 540);
+  - `setOverlayExpanded(expanded)` меняет bounds, пересчитывает позицию и рассылает `overlay:collapsed`;
+  - IPC `ipcMain.on('set-window-height')` принимает только `{ wfl: boolean }`, мусорные payload игнорируются.
+- `client/preload.js`: `setWindowHeight(wfl)` → `ipcRenderer.send('set-window-height', { wfl })`.
+- `client/renderer/app.js`: `switchTab()` вызывает `chatAPI.setWindowHeight(isWfl)` (с проверкой наличия метода).
+- `client/renderer/wfl-ui.js`: бейджи `M/N` и раздельные `F`/`R` с классами `wfl-tag-m/-n/-f/-r`.
+- `client/renderer/style.css`: палитра бейджей, компактные чипсы, цвета сегментов `data-variant`/`data-potion`, `FR` — двухцветный градиент `#0284c7 → #db2777`.
+
+### 3. Сервер
+
+- `server/valuesService.js`:
+  - `AMVGG_EXTRA_PAGES` (eggs/food/gifts), `parseAmvggItemsHtml()`, `flatValues()`, `convertListItems()`, `mergeCategoryItems()`, `previousCategoryItems()`;
+  - каждая дополнительная страница грузится независимо: сбой одной сохраняет её предыдущие предметы, а не всю базу;
+  - `Ride Potion` / `Fly Potion` по-прежнему добавляются из builtin (`mergeBuiltInExtras`);
+  - в payload и `getStatus()` пишется сводка `categories`.
+- `server/iconIndexService.js`:
+  - `FALLBACK_ICON_DIR` + `fallbackIconPath()`: `Ride Potion`/`Fly Potion` индексируются из `server/data/fallback-icons/{ride,fly}-potion.webp` после 404 от amvgg;
+  - одинаковые отпечатки не дублируются: первая запись хранит хэши, остальные имена уходят в `aliases` (легаси `Ride Potion` → `Ride-A-Pet Potion`), иначе `MATCH_MARGIN` отбрасывал бы слот как неоднозначный;
+  - `category` учитывается при кэшировании, `getIndex()` отдаёт `categories`.
+- `server/data/adoptme-values.json` пересобран с живым amvgg; `server/data/icon-hashes.json` — 944 записи.
+
+### 4. Проверка
+
+- `cd server && npm test` — smoke/values/trader/icon-index/updater зелёные; добавлены `testCategoryParsing()` и проверки категорий в `/api/values`, fallback-иконок и алиасов отпечатков.
+- `cd client && npm test` — scanner/fixtures/config и новый `test-overlay-ui.js` (offsets, высота 540/350/38, палитра M/N/F/R, раздельные F/R) зелёные.
+- Индекс: `946` предметов в базе → `944` уникальных отпечатков, `failures: 0`, все 141 новые иконки скачаны.
+- Живой renderer через CDP (Electron, `--remote-debugging-port=9224`): до переключения `innerHeight = 350`, после клика по вкладке `WFL` — **`540`**, после возврата на чат — снова **`350`**; панель WFL `display: flex`. Девять синтетических чипсов в колонке: `scrollHeight = clientHeight = 291` — переполнения нет. `getComputedStyle` бейджей: `M` — `linear-gradient(135deg, rgb(147,51,234), rgb(192,38,211))`, `N` — `rgb(101,163,13)`, `F` — `rgb(2,132,199)`, `R` — `rgb(219,39,119)`, все `13×13`, текст белый.
+- Собранный Portable проверен так же (`--remote-debugging-port=9225`): `navigator.userAgent` содержит `roblox-chat-overlay-client/0.7.3`, высоты 350/540/350 и цвета бейджей совпадают с dev-сборкой.
+
+### 5. Артефакты
+
+- `client/dist/Roblox RU Chat Overlay-Portable-0.7.3-x64.exe` (74 553 415 байт, MZ, SHA-256 `f582f1db20f32713df205d9c78a5cb3ecd51364ceea13c65f8152de132c7e182`) — копия в `server/updates/`;
+- `server/updates/latest.json` → `0.7.3`, `GET /api/version` отдал `source: latest.json`, `size: 74553415`;
+- NSIS-установщик и `win-unpacked` в этой итерации не пересобирались: релизный артефакт — Portable.
+
+## 2026-11-30 — v0.7.2: полностью скрытое авто-обновление (ни одного окна консоли)
+
+### 1. Симптом живого теста
+
+- На Windows 11 при самообновлении на весь экран открывалось чёрное окно Windows Terminal с `find /I <pid>` и `ping` — поверх игры, пугало пользователя.
+
+### 2. Причины (обе подтверждены)
+
+- `cmd.exe /c start ...`, запущенный из Node, на Win11 поднимает окно Windows Terminal даже при `windowsHide`/`detached`: консольный хост создаётся заново, флаги родителя не наследуются.
+- Внутри `.bat` вызывались **голые** `find`/`tasklist`/`ping`/`taskkill`. Если процесс унаследовал PATH с git-bash/MSYS, `find` резолвится в **GNU find**, `find /I "<pid>"` завершается с кодом 1 → цикл ожидания PID молча уходил в `:install`, и подмена шла при живом процессе.
+
+### 3. Правки
+
+- `client/updater.js`:
+  - рядом с временным `voxly-update-<pid>-<ts>.bat` пишется `…vbs` со строкой `CreateObject("WScript.Shell").Run """" & WScript.Arguments(0) & """", 0, False`;
+  - запуск: `spawn('wscript.exe', [vbsPath, batPath], { detached: true, stdio: 'ignore', windowsHide: true })` + `unref()`; `wscript.exe` — GUI-подсистема, консоль не создаётся вообще, стиль окна `0` (vbHide);
+  - все системные утилиты внутри `.bat` — по абсолютным путям `%SystemRoot%\System32\{tasklist,findstr,taskkill,ping}.exe`;
+  - проверка «процесс жив» — `tasklist /FI "PID eq %PID%" /NH /FO CSV | findstr /C:"%PID%"` (точное поле, без подстрочных совпадений);
+  - `killTicks` = секунды (`ping -n 2` ≈ 1 c), а не `ceil(секунды/2)` — `taskkill /F /PID` реально срабатывает через 3 с, затем `:settle_loop`;
+  - `copy /Y` до 30 попыток → `start "" /D "%TARGET_DIR%" "%TARGET_EXE%"` → `del` `.vbs`, исходного `.exe` и самого `.bat`.
+- `client/main.js`: перед выходом в оверлей уходит `update_progress` с текстом `Установка обновления и перезапуск...`, `app.quit()` отложен на `UPDATE_QUIT_DELAY_MS = 400`.
+
+### 4. Проверка
+
+- `cd server && npm test` (smoke/values/trader/icons/updater) и `cd client && npm test` (scanner/fixtures/config) — зелёные; в `server/test-updater.js` добавлены регрессии: нет `| find /I `, есть `%SYS%`-пути и `findstr /C:%NEEDLE%`.
+- E2E на реальном `.bat`: монитор `EnumWindows` (ConsoleWindowClass / CASCADIA) каждые 200 мс + C#-стаб `-target:winexe`, пишущий `started.log`, + живой dummy-PID:
+  - graceful (dummy умирает): подмена и перезапуск за ~0.3 с, `.bat`/`.vbs` удалены, **0 новых консольных окон**;
+  - зависший PID: `taskkill` через 3.6 с, затем подмена, перезапуск, очистка — **0 новых консольных окон**.
+- `/api/version` на локальном инстансе (`PORT=3099`): `version 0.7.2`, `size 74552053`, `downloadUrl /updates/…-0.7.2-x64.exe`, отдача файла `206` с `Content-Range: bytes 0-1/74552053`.
+
+### 5. Артефакты
+
+- `client/dist/Roblox RU Chat Overlay-Portable-0.7.2-x64.exe` (74 552 053 Б, MZ);
+- копия в `server/updates/`, `server/updates/latest.json` → `0.7.2`.
+
+## 2026-11-30 — v0.7.1: живой скриншот трейда — составные бейджи M/N/R/MR/MFR
+
+### 1. Что показал живой кадр
+
+- Снят реальный кадр окна Roblox (1920×1039) с полным трейдом 9 на 9: панель `646×363` в точке `638,355`, ячейка `77×78`, сетки `3×3` с каждой стороны.
+- Бейджи — не кольца в правом углу, а **квадратные глифы 14–16 px с белой буквой внутри**, выложенные в **ряд по нижней кромке тайла**:
+  - одиночный (`M`, `N`, `R`, `F`) — `x 71…91 %`, `y 72…91 %`;
+  - полный ряд `M+F+R` — от **`x ≈ 26 %`**, `y ≈ 58…77 %`.
+- Живые цвета: `M ≈ (150, 75, 235)`, `N ≈ (150, 202, 83)`, `F ≈ (74, 164, 207)`, `R ≈ (233, 70, 134)`.
+
+### 2. Почему пропадали `N` и составные `MR`/`MFR`
+
+- **`N` не читался никогда**: шлюз `G > 170 && R < 120` отбрасывал живой лаймовый неон (`R ≈ 150`). Палитра `N` в `BADGE_COLORS` тоже была зелёной, а не лаймовой.
+- **Составные комбинации теряли левый бейдж**: полоса поиска 0.7.0 (`x ≥ 52 %`, `y ≥ 64 %`) обрезала ряд `M+F+R` — `M` попадал под рамку, `fill` падал ниже 0.5 и компонент выбрасывался. Именно поэтому `MR` читался как `R`, а `MFR` — как `FR` или пусто (на живом кадре `offer-20` = `MFR` давал `[]`).
+- **Бейджи загрязняли отпечаток**: кроп для хешей (`12…74 %` высоты) захватывал фиолетовый/лаймовый глиф, и матч уезжал к «похожему по цвету» пету.
+
+### 3. Правки `client/tradeScanner.js`
+
+- Полоса бейджей расширена до **`x 22…100 %`, `y 55…100 %`** ячейки; `borderX/borderY` снижены до 1 px (обрезка больше не режет левый глиф ряда).
+- Геометрия компоненты: площадь `≥ 15 px`, `fill ≥ 0.42`, соотношение сторон `0.72…1.45`, сторона `7.5…30 %` ширины ячейки.
+- **Белый глиф** как признак бейджа: для компонент с центром левее `62 %` ячейки требуется доля белого по внутренней области `≥ 0.08`. Голубые лапы `Diamond Griffin` (бывший ложный `F`) остаются отсечёнными, синтетические кольца в правом углу и полосные sanity-тесты не ломаются.
+- Шлюзы: `N` — `G > 165, G − R > 30, G − B > 70, B < 150`; `F` — `B > 175, R < 110, G < 200, B − G > 25`; `M` — `B > 160, R > 105, G < 140, B > R + 25`; `R` — без изменений (`B` до 190). Палитры обновлены под живые замеры.
+- `blankBadgeBoxes()`: найденные bbox бейджей (паддинг 2 px) заливаются фоном тайла **до** подсчёта `aHash/dHash/grid/hist`.
+- `MATCH_THRESHOLD` `0.55` → **`0.62`**: отсекает заведомо слабые совпадения (0.58–0.61) вместо выдачи случайного пета; отрыв от второго места по-прежнему `≥ 0.01`.
+
+### 4. Проверка
+
+- `client/tradeScanner.js` на сохранённых живых кропах: `offer-20` → `M,F,R` (было `[]`), `want-10/11/12` → `N` (было `[]`), `offer-02` → `M,R`, `want-02` → `M,F`; всего 18/18 ячеек дают отпечаток.
+- `cd client && npm test` (scanner + fixtures + config) — все наборы прошли.
+- `cd server && VALUES_DISABLE_REMOTE=1 ICONS_DISABLE_REMOTE=1 npm test` — smoke/values/trader/icons/updater прошли.
+- В `client/package.json` добавлен скрипт **`npm test`** (раньше был только `test:scanner`).
+
+### 5. Ограничения, зафиксированные честно
+
+- Точность **названий** упирается в разницу между живым 3D-рендером и статичной иконкой amvgg: уверенные совпадения лежат в 0.74–0.85, тёмные/светлые петы с непохожей позой могут уступать «похожему» пету. Снятие бейджей из отпечатка подняло счёт верных кандидатов на 0.03–0.06, но не решает проблему позы полностью.
+- `Fly Potion` / `Ride Potion` остаются вне индекса: `amvgg.com/items/<Name>.webp` для них отдаёт **404** (проверены варианты `Fly Potion`, `Fly-A-Potion` и др.), а выдумывать иконки нельзя — слот с зельем честно уходит в `unmatched`.
+- Dev-инструменты `client/debug-live.js` (живой захват окна + дамп кропов) и `client/debug-replay.js` (прогон сохранённых кропов) в сборку не входят.
+
+### 6. Сборка и публикация
+
+- `client/package.json`, `client/package-lock.json`, `server/package.json` → **0.7.1**.
+- `client/dist/Roblox RU Chat Overlay-Portable-0.7.1-x64.exe` — **81 731 844 байт**, `FileVersion/ProductVersion = 0.7.1`, sha256 `eba047bfe8b126f71b2060a933b76f6e286731a768d6f31f1c213bf7a0e02105`.
+- `client/dist/Roblox RU Chat Overlay-Setup-0.7.1-x64.exe` — 81 959 653 байт.
+- Копия Portable лежит в `server/updates/` (sha256 совпадает), `latest.json` обновлён на 0.7.1.
+- Проверка живого API на временном порту 3100: `GET /api/version` → `0.7.1`, `size: 81731844`, источник `latest.json`; `GET /updates/...0.7.1...exe` → `200`, `application/octet-stream`, `Accept-Ranges: bytes`. Сервер после проверки остановлен.
+- Авто-обновление с 0.7.0 на 0.7.1 готово к живому тесту: клиент 0.7.0 увидит `0.7.1` в `/api/version` и скачает Portable из `server/updates/`.
+
+## 2026-11-30 — v0.7.0: авто-обновление Portable с собственного сервера
+
+### 1. Сервер (`server/updateService.js`, `server/server.js`)
+
+- Новая папка `server/updates/` (в `.gitignore`, кроме `.gitkeep` и `latest.json`) и метаданные `latest.json` → `{ version, fileName, notes }`.
+- `server/updateService.js` выбирает версию по приоритету: `latest.json` (если файл реально лежит и версия не старше самого свежего exe) → самый свежий `*.exe` с `major.minor.patch` в имени → `client/package.json` (без `downloadUrl`). Путь переопределяется `UPDATES_DIR`.
+- `GET /api/version` отдаёт `{ version, downloadUrl, size, notes, fileName, updatedAt, source }` с `Cache-Control: no-store`.
+- `GET /updates/<file>.exe` — `express.static` с `Content-Type: application/octet-stream`, `Content-Disposition: attachment`, `Content-Length` и Range (прогресс загрузки в клиенте).
+- Админ-API: `GET /api/admin/updates` и `POST /api/admin/updates/refresh` (перечитывают папку без перезапуска сервера).
+
+### 2. Клиент (`client/updater.js`, `main.js`, `preload.js`)
+
+- Новый `client/updater.js`: строгий semver `major.minor.patch` (`compareSemver`), `GET /api/version` с `tuna-skip-browser-warning: 1` и проверкой `application/json`, потоковая загрузка с прогрессом, проверка размера и заголовка `MZ`, генерация/запуск временного `.bat`.
+- Main-процесс: проверка через **3 с** после старта (таймер очищается в `will-quit`), события `update_available` / `update_progress` / `update_error`, IPC `update:check|get-state|install`.
+- Установка Portable: `.bat` в `os.tmpdir()` ждёт PID (до 60 с, `tasklist` + `ping`), копирует новый exe поверх `PORTABLE_EXECUTABLE_FILE`, запускает его и удаляет временные файлы; приложение завершается через 800 мс.
+- Dev-режим и `win-unpacked`: файл только скачивается, папка открывается через `shell.showItemInFolder` — среда разработки не ломается.
+- Запросы одноразовые (`agent: false`), поэтому рестарт сервера/туннеля не даёт ложных `ECONNRESET` из-за keep-alive.
+
+### 3. Оверлей (`client/renderer/`)
+
+- Компактная плашка `#updateBanner` между шапкой и вкладками: `Доступна версия vX.X.X` + `Обновить`; во время загрузки `Загрузка обновления... N%`; при ошибке — причина и `Повторить`; fallback — `Обновление скачано — папка загрузки открыта` + `Скрыть`.
+- В свёрнутом режиме плашка скрыта. Начальное состояние подтягивается через `update:get-state`, так что событие, отправленное до готовности renderer, не теряется.
+
+### 4. Веб-админка
+
+- Блок **«Обновления клиента»**: версия на сервере, имя и размер файла, источник (`latest.json` / авто-скан / `client/package.json`), список найденных exe и кнопка **«Перезагрузить список»**.
+
+### 5. Тесты
+
+- `server/test-updater.js` (+ в `npm test`): semver (включая `0.10.0 > 0.9.9` и невалидные `0.7`/`v0.7.0`), приоритеты `latest.json`/скана/`package.json`, генерация `.bat` на реальных файлах в `os.tmpdir()` (CRLF, PID, `copy /Y`, `%`-экранирование), mock-сервер `/api/version` + загрузка (прогресс 100 %, PE-проверка, отказ от HTML-заглушки Tuna), реальные маршруты `/api/version`, `/updates/*`, админ-блок и refresh.
+- `cd server && VALUES_DISABLE_REMOTE=1 ICONS_DISABLE_REMOTE=1 npm test` — все наборы (smoke/values/trader/icons/updater) прошли.
+- `cd client && npm run test:config && npm run test:scanner` — прошли.
+
+### 6. Сборка и публикация
+
+- `client/package.json`, `client/package-lock.json` и `server/package.json` → **0.7.0**; `updater.js` добавлен в `build.files`.
+- `client/dist/Roblox RU Chat Overlay-Portable-0.7.0-x64.exe` — **81 730 765 байт**, `FileVersion/ProductVersion = 0.7.0`, sha256 `1acb103f625d8f0dbc039d6e0eff7cc082338bb94db81c14160eb43a71a5b6c4`.
+- Копия exe лежит в `server/updates/` (sha256 совпадает), `latest.json` указывает на неё — сервер сразу отдаёт версию 0.7.0.
+- `client/dist/Roblox RU Chat Overlay-Setup-0.7.0-x64.exe` — 81 958 570 байт.
+- Живой smoke: `GET /api/version` → `0.7.0`, `GET /updates/...exe` → `200`, `application/octet-stream`, `Content-Length: 81730765`.
+
+## 2026-11-30 — v0.6.3: стресс-тест 9 петов — правый угол бейджей, крупные петы, порог 0.55
+
+### 1. Бейдж `F` от голубых петов (`MF Diamond Griffin` → `M Diamond Griffin`)
+
+- Бейджи `M/N/F/R` в интерфейсе Adopt Me! всегда стоят в **правом нижнем углу** ячейки, поэтому полоса поиска сужена с `x 2…98 %` до **`x 55…98 %`** (по высоте по-прежнему `68…100 %`).
+- Маска `classifyBadge` строится на полосе на 3 % / 4 % шире (`x 52…98 %`, `y 64…100 %`), но компоненты, задетые этой рамкой, отбрасываются: так голубые лапы `Diamond Griffin` (широкий фрагмент лапы в нижней части ячейки) больше не дают `F`, а реальное кольцо у кромки читается целиком.
+- Лимит ширины компоненты теперь считается от **ширины ячейки** (`≤ 22 %`), а не от полосы (`≤ 35 %` полосы): полоса стала узкой, и процент от неё отсекал бы законное крупное кольцо.
+
+### 2. Крупные/тёмные петы (слот 6 справа)
+
+- `ringStats`/`classifyCell` переписаны на статистику всей ячейки: средний `RGB`, разброс каналов, СКО и доля `+`-зелёного.
+- Правила: **пустая** — средний цвет на плоском сером слоте (`≈149,153,147`, старые тайлы `≈127`) при `spread ≤ 22` и `СКО ≤ 14`; **`+`** — средний цвет ярко-зелёный (`G>155, R<95, B<95`); **занятая** — всё остальное.
+- Доля светлого фона (`lightRatio > 0.45`) больше не используется: крупный тёмно-фиолетовый пет, закрывший почти весь тайл, теперь уверенно распознаётся как занятая ячейка и отдаёт отпечаток.
+
+### 3. Крутящиеся 3D-петы в правой сетке
+
+- `MATCH_THRESHOLD` снижен с `0.70` до **`0.55`**: в слотах петы анимированы, силуэт в живом кадре отличается от статичной иконки amvgg. Пустые ячейки и `+` отсекаются на этапе `classifyCell`, поэтому на пустых слотах ложных срабатываний нет; отрыв от второго места (`≥ 0.01`) сохранён.
+- Синтетические фикстуры получили силуэты, зависящие от seed (2–5 «лопастей» тела под своим углом, размер головы и сдвиг): раньше палитра была единственным отличием, и два фикстурных пета расходились на 0.002 — меньше маржи.
+
+### 4. Тесты
+
+- `cd client && npm run test:scanner` — все наборы прошли, добавлены:
+  - `bottom-right badge window (no false F)` — голубые лапы слева/в центре низа ячейки: полоса старой ширины даёт `F` (проверяется как sanity), новая — только `M` из правого угла;
+  - `empty / plus / occupied cell rules` — пустой слот `149,153,147` и старый `127`, зелёная `+`, крупный тёмный пет (≈85 % тайла) и мелкий пет на светлом фоне;
+  - `9-pet scan: all slots matched, mods correct` — 9 петов слева + 3 справа, все слоты распознаны, `unmatched === 0`, `R`/`M`/`F+R` дают верные `potion`/`variant`, confidence ≥ 0.55.
+- Отдельный live-scale прогон 127 px с шумом ±6: кольцо `R` в позициях `x 0.62…0.90`, `y 0.90…0.96`; кольцо, обрезанное левой границей полосы (`x 0.58`), не читается как половина бейджа; `F+R` пара и `M` в углу — без ложных `F`.
+
+### 5. Сборка
+
+- `client/dist/Roblox RU Chat Overlay-Portable-0.6.3-x64.exe` — **74 546 146 байт**, PE-ресурс `FileVersion/ProductVersion = 0.6.3`;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — `188 784 128 байт`, `resources/app.asar` содержит `tradeScanner.js`, побайтово совпадающий с исходником (sha256 `a0445f6a…40870e3`).
+
+## 2026-11-30 — v0.6.2: живой `R` (Ride) в сканере трейдов Adopt Me!
+
+### 1. Бейдж `R` (Ride): эталон цвета и порог
+
+- Живой кадр: `Cow` в левом слоте с розовым `R`, но сканер отдавал обычную `Cow`. Кружок `R` — **насыщенный малиново-розовый**, а не бледно-розовый: `RGB ≈ 235, 65, 135` (замер по скриншоту 1600×841).
+- Палитра `BADGE_COLORS.R` переписана под живой цвет: ядро `235,65,135`, блик `248,104,168`, тень `206,44,112`.
+- Шлюз `classifyBadge` для `R`: `R > 195`, `G < 110`, `B` в диапазоне `100…185`, `R − G > 100` (раньше требовалось `R > 200, B > 110, G < 100` — тёмные и сглаженные пиксели кольца отсекались).
+- Шлюз `M` дополнен условием `B > R + 25`: фиолетовый `M` (живой `RGB ≈ 145, 90, 210`, где `B` доминирует над `R`) и малиновый `R` теперь **взаимоисключающие** — общий анти-алиасинг на стыке бейджей больше не перекидывает `R` в `M`.
+- Допуск до палитры стал per-type (`BADGE_TOLERANCE`): `R: 110` против `85` у `M/N/F` — градиент кольца на сжатом скриншоте укладывается, а весь малиновый/фиолетовый мусор отсекается ещё шлюзом.
+
+### 2. Полоса поиска и устойчивость к шуму
+
+- Полоса бейджей расширена с `70…98 %` до **`68…100 %`** высоты ячейки: живое кольцо доходит до нижней кромки, и старое окно срезало нижнюю дугу, дробя связную компоненту.
+- В `badgeComponents` добавлено **морфологическое закрытие 3×3** (dilate → erode) перед поиском компонент: шум скриншота пробивал маску кольца «перцем», заполнение bbox падало ниже `0.5` и бейдж молча терялся. Закрытие заделывает дыры, не раздувая внешний контур.
+
+### 3. Проверка
+
+- `cd client && npm run test:scanner` — все наборы прошли:
+  - `badge classification OK` — живое ядро, блик, тень и затемнённый пиксель `R` классифицируются как `R`; живой `M` — как `M`; кросс-классификация `R ↔ M` исключена;
+  - `live Ride / Mega rings OK` — ячейка с одиночным `R` даёт `potion=r`, `variant=regular`, `M` остаётся `mega`;
+  - `live-scale Ring 127px + noise OK` — 8 вариантов кольца (ядро в 90/93/96 % высоты, затемнённое, блик, тень, радиус 6…10.5 px) и `M` в тех же позициях на ячейке 127 px с анти-алиасингом и шумом ±6.
+- Дополнительный прогон вручную: затемнённое `R (197,58,118)` радиусом 7.5 px при шуме до ±8 распознаётся стабильно.
+
+### 4. Сборка
+
+- `client/dist/Roblox RU Chat Overlay-Portable-0.6.2-x64.exe` — **74 544 580 байт**, PE-ресурс `FileVersion/ProductVersion = 0.6.2`;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — **188 784 128 байт**, `resources/app.asar` содержит `tradeScanner.js`, побайтово совпадающий с исходником (sha256 `c64ffa0a…25136358`).
+
+## 2026-11-30 — v0.6.1: калибровка сканера под реальный интерфейс трейда Adopt Me!
+
+### 1. Детектор окна
+
+- Область поиска — правая нижняя часть клиентской области Roblox: `x 25…100 %`, `y 25…99 %` (по живому кадру окно оказалось выше и левее исходного ТЗ).
+- Окно теперь определяется по **ярко-жёлтой внешней рамке** (`RGB ≈ 245, 210, 45`) и **светло-серой панели** (`RGB ≈ 205…220`, разброс каналов `max-min < 20`); кремовый фон больше не используется.
+- Кнопки: **красная `Decline` слева**, **ярко-зелёная `Accept` справа** (`R>190, G<90, B<90` / `G>170, R<110, B<100`). Проверяются порядок, горизонтальная форма, сопоставимость размеров и вертикальное выравнивание.
+- Границы панели уточняются отступанием жёлтой рамки; панель валидируется по серым полосам слева/справа от сеток (fallback — полоса под кнопками). Из нескольких жёлтых полос выбирается пара с максимальным пролётом, внутри которой действительно серая панель.
+
+### 2. Сетка и ячейки
+
+- Шапка с никами — тёмные плашки `RGB ≈ 51`; верх/низ сеток дополнительно уточняются по первому и последнему ряду пикселей ячеек. Две сетки **3×3** делят панель с отступом 3.5 % по краям и зазором **18.5 %** под иконку `TRADE` (живой кадр: сетки `551…750` и `849…1048`).
+- Ячейки классифицируются по фону: **пустая** — тёмно-серая `RGB ≈ 120…135`; **кнопка `+`** — ярко-зелёная (`G>160, R<90, B<90`); **занятая** — светлая (`RGB > 195` по всем каналам). Зелёная `+` ячейка гарантированно пропускается.
+- Бейджи `M/N/F/R` ищутся в нижней полосе **70…98 %** занятой ячейки по порогам (`M: B>160, R>110, G<130`; `N: G>170, R<120, B<120`; `F: B>180, R<100`; `R: R>200, B>110, G<100`) и принимаются только как **связные компактные компоненты** (площадь ≥ 15 px, заполнение bbox ≥ 0.5, стороны 0.55…1.9, ширина ≤ 35 % ячейки, расстояние до палитры ≤ 85). Это убрало ложный `F` у единорога — на `scan-debug.png` он определяется строго как `M`.
+- Отпечаток предмета снимается с отступом 12 % по краям и 26 % снизу — бейджи в него не попадают.
+- Добавлен отладочный снимок: при `ROBLOX_CHAT_SCAN_DEBUG=1` кадр сохраняется в `userData/scan-debug.png`.
+
+### 3. Проверка
+
+- `cd client && npm run test:scanner` — синтетическое окно 1100×680 с жёлтой рамкой, светло-серой панелью, тёмной шапкой, красной Decline слева и зелёной Accept справа: детект панели ±2 px, 18 слотов, три типа ячеек, бейджи `F+R` / `M+R`, зелёная `+` пропущена, матчинг трёх петеек, отказ при неизвестной иконке.
+- Негативные проверки: серый экран без рамки и жёлтая рамка без кнопок не считаются открытым трейдом.
+- Живая проверка на `scan-debug.png` (1600×841, окно трейда открыто): `TRADE_OPEN`, рамка `531,272 540×299`, кнопки `742/856`, зелёная `+` пропущена, единорог — `M`, второй пет — без модификаторов.
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — все наборы прошли.
+
+### 4. Сборка
+
+- `client/dist/Roblox RU Chat Overlay-Portable-0.6.1-x64.exe` — **81 722 728 байт**;
+- `client/dist/Roblox RU Chat Overlay-Setup-0.6.1-x64.exe` — **81 950 625 байт**;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` обновлён.
+
+Проверка упакованного Portable: UA `roblox-chat-overlay-client/0.6.1`, `chatAPI.scanTrade` присутствует, WFL-панель 275 px, `body 350/350`; VIP-гейт открывает модалку с подсказкой, а с принудительным VIP скан на живом окне возвращает распознанные предметы без ложного `F`.
+
+## 2026-11-30 — v0.6.0: VIP «Умный сканер трейдов» для WFL
+
+### 1. Сервер: индекс визуальных отпечатков иконок
+
+- Новый модуль `server/iconIndexService.js`: индекс иконок строится по `https://amvgg.com/items/<Name>.webp` (варианты имени без апострофов/пробелов, например `S'mores Raccoon` → `Smores Raccoon.webp`).
+- Фоновая индексация: параллельность 5, таймаут 15 с, лимит 4 МБ; повторно качаются только новые предметы. Кэш — `server/data/icon-hashes.json` (атомарная запись `.tmp` → `rename`), обновление раз в 6 ч и через 5 с после старта.
+- `sharp` декодирует webp; прозрачность заливается кремовым `#FFFDF4` (цвет игровых слотов), отпечаток нормализуется по bounding box субъекта:
+  - `aHash` 16×16 (32 байта), `dHash` 16×15 (30 байт);
+  - `grid` — 8×8 HSV-сетка по 4 бита на канал (96 байт);
+  - `hist` — RGB-гистограмма 4×4×4 по пикселям субъекта (64 байта).
+- `GET /api/icon-hashes` → `{ version, updatedAt, count, entries[] }`, `Cache-Control: public, max-age=21600`. Текущий индекс: **805 предметов**, 374 КБ; без иконок остались только `Ride Potion` и `Fly Potion` (их нет на amvgg).
+- `server.js`: маршрут `/api/icon-hashes` и запуск `iconIndexService.start()` вместе с базой цен.
+
+### 2. Клиент: захват экрана
+
+- `client/main.js` использует `desktopCapturer.getSources({ types: ['screen'] })`, выбирает монитор по `display.id` из WinAPI-трекера и обрезает кадр по **клиентской** области Roblox (`left/top/width/height`, физические пиксели) с пересчётом через фактический размер thumbnail. Кадр уменьшается до 1600 px и конвертируется BGRA → RGB.
+- IPC `scan:trade` возвращает `{ ok, open, offer[], want[], unmatched, emptySlots, image, index }`; параллельные вызовы получают `BUSY`.
+- Новый `client/iconIndexClient.js`: индекс кэшируется в памяти 6 ч и на диске (`userData/icon-hashes.json`), при недоступном сервере сканер работает по кэшу (`stale: true`).
+- `preload.js`: `chatAPI.scanTrade()`.
+
+### 3. Клиент: разбор окна трейда (`client/tradeScanner.js`)
+
+- Детект открытия: кремовая панель в нижней центральной зоне + обязательные зелёная **Accept** и красная **Decline** (порядок слева-направо, сопоставимые размеры). Рамка расширяется до реальных границ панели.
+- Две сетки **3×3** («Я отдаю» / «Мне дают») с геометрией `GRID` (`top 0.19`, `bottom 0.786`, `0.036…0.472` / `0.528…0.964`), отступ слота 6 %.
+- Пустой слот — по доле субъекта < 5 % либо низкой дисперсии/насыщенности. Бейджи в нижних углах (приоритет правый нижний, fallback левый): `M` (`R>140, B>180, G<100`), `N` (`G>170, R<130, B<100`), `F` (`B>180, R<90`), `R` (`R>200, B>110, G<100`); комбинации `F+R` → `fr`, `M` → mega, `N` → neon.
+- Матчинг по `aHash/dHash/grid/hist`, порог `0.70` и отрыв от второго места `0.01`; ниже порога слот уходит в `unmatched` — ложные предметы не добавляются.
+
+### 4. WFL-интерфейс и VIP-защита
+
+- В верхней панели WFL — кнопка **`⚡ Скан трейда`**, чекбокс **`Авто`** (опрос каждые 1.5 с) и компактная строка статуса.
+- Гейт по `state.trader.isTrader` (мост `window.VOXLY_TRADER`): без VIP кнопка и «Авто» открывают модалку активации с подсказкой «Авто-сканер трейдов доступен только владельцам VIP-статуса».
+- С VIP распознанные предметы заменяют колонки «Я отдаю» / «Мне дают» и сразу пересчитывают вердикт; «Авто» применяет изменения только при смене состава слотов.
+- Текст в модалке: «Авто-сканер трейдов во вкладке WFL» / «Готов к работе — вкладка WFL».
+
+### 5. Проверка
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — smoke, values/WFL, TRADER и новый `test-icon-index.js`: паритет отпечатков сервер↔клиент (byte-for-byte), кодирование URL, индексация с фейковым загрузчиком, кэш без повторного скачивания, `GET /api/icon-hashes`.
+- `cd client && npm run test:scanner` — синтетический скриншот: детект окна (±2 px), 18 слотов, пустые слоты, бейджи `F+R` в правом и левом нижнем углу, матчинг трёх петеек без ложных срабатываний, отказ при неизвестной иконке, дисковый fallback `iconIndexClient`.
+- `node --check` для `main.js`, `preload.js`, `tradeScanner.js`, `iconIndexClient.js`, `wfl-ui.js`, `app.js`, `iconIndexService.js`, `server.js`.
+
+### 6. Сборка
+
+BUILD_PLACEHOLDER
+
+# CHANGELOG — Roblox RU Chat Overlay
+
+## 2026-11-30 — v0.5.1: кнопка VIP, длина ключа и копирование в админке
+
+- Кнопка статуса в шапке оверлея теперь **`VIP`** / **`VIP ✓`** с постоянным фирменным градиентом `#f59e0b → #ef4444`, высотой 24 px — ровно по высоте с кнопкой `▲`. Бейдж **`TRADER`** остался в чате и в заголовке модального окна.
+- `#traderKeyInput`: `maxlength="24"` вместо `19` — при вставке ключа `VOXLY-XXXX-XXXX-XXXX` (20 символов) больше не теряется последний символ; значение дополнительно обрезается `.trim()` перед отправкой.
+- Веб-админка: копирование ключей теперь идёт через скрытый `<textarea>` + `document.execCommand('copy')` (приоритет), `navigator.clipboard` оставлен fallback-ом; после копирования кнопка меняет текст на **«Скопировано ✓»** (зелёная подсветка) на 1.6 с — и в таблице, и на «Копировать все».
+- Версии клиента и сервера — **0.5.1**.
+
+### Проверка и сборка
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — smoke, values и trader-наборы прошли.
+- Упакованный Portable 0.5.1 через CDP: `version: 0.5.1`, кнопка `VIP` высотой 24 px (ровно как `▲`), градиент `rgb(245,158,11) → rgb(239,68,68)`, `maxlength: 24`, вставка `VOXLY-YYOG-9LFX-0201` сохраняет все 20 символов, бейдж и заголовок модалки — `TRADER`, при активной подписке кнопка `VIP ✓`.
+- Админка на `http://127.0.0.1:3210/admin`: `copyText()` через `execCommand` возвращает `true`, кнопка показывает «Скопировано ✓», `Ctrl+V` вставляет ключ, через 1.6 с текст возвращается на «Копировать».
+- Артефакты: `Roblox RU Chat Overlay-Portable-0.5.1-x64.exe` — 81 710 799 байт; `Roblox RU Chat Overlay-Setup-0.5.1-x64.exe` — 81 938 663 байт; `win-unpacked` обновлён.
+
+## 2026-11-30 — v0.5.0: подписки TRADER, веб-админка и активация в оверлее
+
+### 1. Сервер: ключи и привязка к HWID
+
+- Новый модуль `server/traderService.js`: ключи `VOXLY-XXXX-XXXX-XXXX` (`crypto.randomInt`, алфавит `A-Z0-9`), срок 1…3650 дней, партия до 50 шт.
+- Хранилище `server/data/trader-keys.json` (атомарная запись `.tmp` → `rename`), путь переопределяется `TRADER_KEYS_FILE`.
+- Поля записи: `key`, `days`, `createdAt`, `activatedAt`, `expiresAt`, `boundHwid`, `boundUsername`, `revoked`.
+- Первая активация привязывает ключ к HWID и запускает срок (`expiresAt = now + days × 86400000`); повторная активация тем же HWID идемпотентна и срок не продлевает; чужой HWID получает `KEY_BOUND` («Ключ уже привязан к другому ПК»).
+- Отзыв (`revoked`) и истечение срока снимают статус немедленно; при подключении Socket.IO статус восстанавливается по HWID автоматически.
+- Лимит 12 попыток активации за 10 минут на HWID.
+
+### 2. Сервер: админка и консоль
+
+- `server/adminAuth.js`: пароль `ADMIN_PASSWORD` → `server/admin.config.json` → автогенерация с сохранением; bearer-сессии в памяти (12 ч); 8 попыток входа за 10 минут на IP; сравнение пароля через `timingSafeEqual`.
+- `GET /admin` — тёмная страница (`server/admin/index.html` + `admin.css` + `admin.js`): карточки «Онлайн сейчас», «Активных TRADER», «Всего ключей», «Жалоб за сессию»; генератор 7/30/90/3650 дней × 1/5/10 с копированием; таблица ключей с поиском, статусами, ником/HWID и кнопкой «Отозвать (Бан ключа)».
+- REST: `POST /api/admin/login|logout`, `GET /api/admin/stats|keys`, `POST /api/admin/keys`, `POST /api/admin/keys/:key/revoke`.
+- `server.js`: при старте печатается рамка со ссылкой на админку, паролем и командами; `readline` в TTY: `help`, `gen 30 5`, `list`, `revoke <KEY>`, `stats`.
+
+### 3. Сервер: isTrader в чате
+
+- В `joined` добавлен `trader: { isTrader, expiresAt, daysLeft, key }`.
+- События `activate_trader` (ack) и `get_trader_status`, серверное событие `trader_status`.
+- Каждое `chat_message` содержит `isTrader: true|false` вместо прежнего `vip`.
+- В статистику добавлен счётчик жалоб за сессию (`sessionReports`).
+
+### 4. Клиент
+
+- `client/renderer/index.html`: кнопка `TRADER` в шапке и модальное окно активации.
+- `app.js`: состояние `state.trader`, обновление кнопки (`TRADER ✓`), модалка с преимуществами/полем ключа/ошибками, отображение даты окончания и остатка дней, «Авто-сканер трейдов: Готов к работе (скоро в обновлении)».
+- `style.css`: `.trader-tag` строго по дизайну (`linear-gradient(90deg,#f59e0b,#ef4444)`, 10 px, `padding: 1px 5px`), золотой ник `#fbbf24` / `font-weight: 700`, стили кнопки и модалки.
+- `preload.js`: `activateTrader`, `getTraderStatus`, событие `trader_status`.
+- Версия клиента и сервера — **0.5.0** (`client/package.json`, `client/package-lock.json`, `server/package.json`).
+
+### 5. Проверка
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — все три набора прошли:
+  - moderation + Socket.IO (smoke);
+  - `/api/values` + WFL;
+  - TRADER: генерация, активация, привязка HWID, повторная активация, чужой ПК, отзыв, восстановление после реконнекта, `isTrader` в сообщениях, админ-API, консольные команды.
+- `node --check` для всех изменённых JS.
+- Живая проверка админки в браузере (`PORT=3210`, отдельная база ключей): вход по паролю, карточки статистики, генерация 5 ключей × 90 дней, фильтр поиска (1 строка из 5), отзыв ключа через UI (бейдж «Отозван», кнопка disabled, тост).
+- Проверка упакованного Portable через CDP: `version: 0.5.0`, окно `380×350`, в шапке `btnTrader` + `btnCollapse`, API `activateTrader`/`getTraderStatus`, модалка открывается с полем `VOXLY-XXXX-XXXX-XXXX`, бейдж `.trader-tag` рендерится с точным градиентом/размерами из ТЗ, ник торговца — `rgb(251,191,36)`, при активном статусе кнопка `TRADER ✓`, дата `30.12.2026`, «30 дн.» и «Авто-сканер трейдов: Готов к работе (скоро в обновлении)».
+
+### 6. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (собрано 2026-11-30):
+
+- `client/dist/Roblox RU Chat Overlay-Portable-0.5.0-x64.exe` — 81 710 736 байт (78 МБ);
+- `client/dist/Roblox RU Chat Overlay-Setup-0.5.0-x64.exe` — 81 938 552 байт (79 МБ);
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — 188 784 128 байт.
+
+## 2026-11-30 — v0.4.2: AMVGG-шкала 1:1 и 5-ступенчатый WFL-вердикт
+
+### 1. Причина 8.6 вместо 0.0901
+
+- `server/valuesService.js` масштабировал данные amvgg по устаревшему якорю **Frost Dragon regular FR = 95**: `0.16 × 95 / 1.775 = 8.56`, в интерфейсе получалось `8.6`.
+- На amvgg есть режимы «Baseless» (Frost Dragon = 1.775) и «Frost» (Frost Dragon = 1.0). Целевая шкала — **«Frost»**: `Turtle regular FR = 0.0901`, `Frost Dragon regular FR = 1.0`.
+- Парсер теперь считает `scale = 1 / Frost Dragon regularValue` и сохраняет значения с точностью 4 знака. `/api/values` отдаёт `scale: "fraction; Frost Dragon regular FR = 1.0"`.
+- `server/data/adoptme-values.json` пересобран из live amvgg: **807 предметов**.
+- `server/data/adoptme-values.builtin.json` переведён в ту же шкалу: 100 предметов, `Turtle FR = 0.0901`, `Cow FR = 0.1268`, `Frost Dragon FR = 1`.
+
+### 2. Форматирование и вердикт
+
+- `client/renderer/wfl-core.js`: `formatValue` — до 4 знаков после запятой с удалением хвостовых нулей (`0.0901`, `1.25`, `0.005`, `1`); `round4` для цен, сумм и `diff`.
+- `diffPercent = (receive - give) / max(give, receive) × 100`.
+- 5-ступенчатый вердикт: `BIG WIN` при `> +15%`, `WIN` при `+2…+15%`, `FAIR` при `±2%` (и при обеих нулевых суммах), `LOSE` при `−2…−15%`, `BIG LOSE` при `< −15%`.
+- `client/renderer/wfl-ui.js` + `style.css`: классы `big-win`/`big-lose`, ярко-зелёный `BIG WIN`, зелёный `WIN`, жёлтый `FAIR`, оранжево-красный `LOSE`, ярко-красный `BIG LOSE`; кэш цен v2, в title — процент отклонения.
+
+### 3. Проверка
+
+- `GET /api/values` → `200`, `source: "amvgg.com"`, `807` items, `Turtle.regular.fr = 0.0901`, `Frost Dragon.regular.fr = 1`.
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — все серверные и values-тесты прошли.
+- `cd client && npm run build` — сборка v0.4.2.
+
+### 4. Сборка
+
+- `client/dist/Roblox RU Chat Overlay-Portable-0.4.2-x64.exe` — 81 708 719 байт (78 МБ);
+- `client/dist/Roblox RU Chat Overlay-Setup-0.4.2-x64.exe` — 81 936 587 байт (79 МБ);
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — 188 784 128 байт.
+
+## 2026-11-30 — v0.4.1: HTTPS/WSS по умолчанию для бета-теста
+
+### 1. Новый адрес сервера по умолчанию
+
+- `client/config.js`: `DEFAULT_SERVER_URL` заменён с `http://localhost:3000` на **`https://jisxrk-85-15-176-102.a.2na.am`**.
+- Приоритет сохранён:
+  1. `ROBLOX_CHAT_SERVER_URL`;
+  2. `server-config.json` рядом с exe (Portable — `PORTABLE_EXECUTABLE_DIR`, `win-unpacked`/NSIS — каталог `process.execPath`, плюс `cwd` для dev);
+  3. `https://jisxrk-85-15-176-102.a.2na.am`.
+- `client/test-config.js` продолжает проверять приоритеты; при отсутствии env/файла `getServerUrl()` возвращает новый HTTPS-адрес.
+
+### 2. Проверка HTTPS и WSS
+
+- `GET https://jisxrk-85-15-176-102.a.2na.am/health` → `200`, `{"ok":true,...}`; TLS-проверка `ssl_verify_result = 0`.
+- `GET https://jisxrk-85-15-176-102.a.2na.am/api/values` → `200`, **219 315 байт**, `807` предметов, `source: "amvgg.com"`.
+- Socket.IO через **WSS**: принудительный `transports: ['websocket']` — соединение установлено (`transport: websocket`), получены `joined` и `online_count` (`count: 1`).
+- Tuna-туннель показывает браузерную заглушку «Требуется подтверждение» для стандартного User-Agent. `wfl-ui.js` отправляет заголовок `tuna-skip-browser-warning: 1`; проверено из упакованного клиента: `/api/values` → `200 application/json`, 807 предметов.
+- Туннель `2na.am` проксирует локальный backend `:3000`: если локальный сервер остановлен, домен отвечает `502 Bad Gateway`. Для беты сервер должен быть запущен на машине, к которой привязан туннель.
+
+### 3. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (версия 0.4.1):
+
+- `client/dist/Roblox RU Chat Overlay-Portable-0.4.1-x64.exe` — **Portable для бета-теста**, 78 МБ;
+- `client/dist/Roblox RU Chat Overlay-Setup-0.4.1-x64.exe` — установщик NSIS, 79 МБ;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — распакованная сборка.
+
+Проверка упакованного клиента: `chatAPI.getConfig().version = "0.4.1"`, `getServerUrl()` = `https://jisxrk-85-15-176-102.a.2na.am` без `server-config.json`, WFL получает 807 цен по HTTPS.
+
+## 2026-11-30 — v0.4.0: WFL-калькулятор, база цен amvgg и server-config.json
+
+### 1. Вкладка WFL в оверлее
+
+- В `client/renderer/index.html` добавлена третья вкладка **WFL** с минималистичной SVG-иконкой двойных стрелок (без системных эмодзи).
+- Новая панель `#wflPanel`:
+  - верхний вердикт **WIN / FAIR / LOSE** (зелёный / жёлтый / красный) и точные цифры `28.5 vs 25.0 (+3.5)`;
+  - две колонки «Я отдаю» / «Мне дают» с суммой по колонке;
+  - чипсы предметов с тегами `M`/`N`, `R`/`F`/`FR`, ценой и кнопкой `×`;
+  - кнопка `+ Добавить` в каждой колонке;
+  - кнопка **«Спросить в трейд-чате»**.
+- Панель занимает 275 px при окне 380×350; внешней прокрутки нет (`body.scrollHeight === body.clientHeight === 350`), скроллятся только списки чипсов/результатов.
+- `client/renderer/style.css` содержит компактные стили WFL; вкладки чата скрываются классом `.wfl-mode`.
+
+### 2. Быстрый поиск и отправка в трейд-чат
+
+- `client/renderer/wfl-ui.js` — попап поиска:
+  - поиск по английскому названию и русским синонимам (`turt`, `череп`, `ков`, `райд зелье`);
+  - переключатели `Обычный / N / M` и `No Pot / R / F / FR`;
+  - добавление в выбранную колонку одним кликом, до 40 результатов;
+  - статус базы: источник, дата обновления, число предметов.
+- `client/renderer/wfl-core.js` — чистая логика: `itemValue`, `evaluate`, `verdictFor`, `tagFor`, `displayName`, `searchItems`, `buildTradeMessage`.
+- Вердикт: `WIN` при `diff > +1.5`, `LOSE` при `diff < -1.5`, иначе `FAIR`.
+- Сообщение формируется как
+  `WFL: Отдаю [FR Turtle] -> Мне дают [NFR Unicorn + R Potion] (Оценка: FAIR) — как вам трейд?`
+  и отправляется через стандартный `chat_message` в канал `trade` с антиспамом 2.5 с; клиент переключается на «Общий Трейд-чат RU».
+- При длинном списке сообщение автоматически сокращается до лимита 200 символов.
+
+### 3. Серверная база цен
+
+- `server/valuesService.js`:
+  - при старте читает `server/data/adoptme-values.json`;
+  - при отсутствии/повреждении — `server/data/adoptme-values.builtin.json` (топ-100);
+  - фоновая загрузка `https://amvgg.com/values/pets` через 0.8 с после старта и каждые 24 часа, повтор при ошибке через 30 минут;
+  - парсинг Next.js flight-чанков (`self.__next_f.push`) и массива `"pets"`, масштабирование по якорю **Frost Dragon = 95**;
+  - атомарная запись `.tmp` → `rename`; ошибка сети/вёрстки не роняет сервер;
+  - `Ride Potion` (1.5) и `Fly Potion` (2.5) всегда добавляются из builtin;
+  - русские синонимы переносятся из builtin по имени предмета.
+- `server/data/adoptme-values.builtin.json` — 100 популярных питомцев и предметов, цены `regular/neon/mega` × `noPot/r/f/fr`, `ruNames` (корова/ков, черепаха/туртл/череп, фрост/ледяной дракон, райд зелье/рп и т.д.).
+- `GET /api/values` отдаёт `{ version, source, updatedAt, scale, items[] }` с `Cache-Control: public, max-age=3600`.
+- Проверенный результат живого обновления: **807 предметов** (805 петов + 2 зелья), `source: "amvgg.com"`.
+
+### 4. Клиентское кэширование цен
+
+- `wfl-ui.js` сохраняет ответ `/api/values` в `localStorage` (`voxly:wfl-values:v1`).
+- При недоступности сервера используется кэш; при отсутствии кэша WFL показывает offline-статус, чат продолжает работать.
+
+### 5. `server-config.json` рядом с exe
+
+- `client/config.js` теперь определяет URL в порядке:
+  1. `ROBLOX_CHAT_SERVER_URL`;
+  2. `server-config.json` рядом с exe (для Portable — `PORTABLE_EXECUTABLE_DIR`, для `win-unpacked`/NSIS — каталог `process.execPath`, плюс `cwd` для dev);
+  3. `http://localhost:3000`.
+- Формат файла: `{ "serverUrl": "https://your-tunnel.example.com" }`.
+- Невалидный JSON/URL игнорируется; публичный туннель подключается без пересборки.
+- `client/test-config.js` + `npm run test:config` — проверка приоритетов, обрезки `/`, невалидного URL и отсутствия файла.
+
+### 6. Проверка
+
+- `node --check` для `server/valuesService.js`, `server/server.js`, `server/test-values.js`, `client/config.js`, `client/renderer/wfl-core.js`, `client/renderer/wfl-ui.js`, `client/renderer/app.js`, `client/preload.js` — OK.
+- `cd server && npm test`:
+  - 42 moderation-кейса;
+  - Socket.IO: подключение, комнаты, broadcast, антиспам, модерация, жалобы/автобан, смена комнаты;
+  - amvgg-парсер и масштабирование;
+  - WFL-математика, пороги `±1.5`, формат сообщения и лимит 200;
+  - built-in база: 100 предметов, RU/EN-поиск;
+  - `GET /api/values`: 807 предметов.
+- CDP dev-проверка: 3 вкладки, панель 275 px, `body` 350/350, поиск `череп` → Turtle, чипс `NFR Turtle` = 17.0, вердикт пересчитывается.
+- Portable-проверка: `chatAPI.getConfig().version = "0.4.0"`, `getServerUrl()` прочитал `server-config.json` (`http://127.0.0.1:3999`), WFL-вкладка и поиск работают, кэш цен 807 предметов.
+
+### 7. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (версия 0.4.0):
+
+- `client/dist/Roblox RU Chat Overlay-Portable-0.4.0-x64.exe` — **Portable**, 78 МБ;
+- `client/dist/Roblox RU Chat Overlay-Setup-0.4.0-x64.exe` — установщик NSIS, 79 МБ;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — распакованная сборка.
+
+`server-config.json` намеренно не входит в `build.files`: пользователь кладёт его рядом с exe самостоятельно.
+
+## 2026-11-30 — v0.3.5: лимит 200 символов и усиленная автомодерация
+
+### 1. Лимит сообщения 200 символов
+
+- `client/renderer/index.html`: `#msgInput` получил `maxlength="200"` вместо `300`; вставка длинного текста обрезается браузером.
+- `server/moderation.js`: `MAX_MESSAGE_LENGTH = 200`.
+- `server/server.js`: константа больше не дублируется — импортируется из `moderation.js`, поэтому проверка в Socket.IO-обработчике и `checkMessage()` всегда совпадают.
+- Сообщение длиннее 200 символов отклоняется с `code: "TOO_LONG"` и системным предупреждением; в чат не попадает.
+- `report_user` также обрезает `lastMessage` до актуального лимита 200.
+
+### 2. Транслит в фильтре мата
+
+- Добавлены корни: `zaeb`, `ebal`, `ebat`, `blya`, `bliat`, `suka`, `cyka`, `nahui`, `nahuy`, `pizd`, `pidor`, `xui`, `huy`.
+- Для транслита используется граница начала латинского слова с разрешённым суффиксом:
+  - `zaebal` → блокируется по корню `zaeb`;
+  - `debate` → **не** блокируется, потому что `ebat` стоит не в начале слова.
+- Кириллические корни и оскорбления продолжают проверяться по прежней схеме (включая compact-текст без пробелов).
+
+### 3. Маркеры мессенджеров и соцсетей
+
+- `BLOCKED_CONTACT_WORDS` (проверка по границам слов, включая кириллицу):
+  `тг`, `tg`, `телега`, `телеграм`, `telegram`, `дс`, `ds`, `дискорд`, `вк`, `vk`, `ватсап`, `whatsapp`, `инста`.
+- Короткие маркеры (`тг`, `tg`, `дс`, `ds`, `вк`, `vk`) проверяются только как отдельные слова: `вклад` не блокируется, `вк` — блокируется.
+- В список фрагментов добавлены `инстаграм`, `whatsapp`, `ватсап`; `инста` ловится как отдельное слово, `инсталляция` остаётся разрешённой.
+- Фраза вида `тг кристина` теперь возвращает `CONTACT` и не уходит в чат.
+
+### 4. Проверка
+
+- `node --check moderation.js`, `server.js`, `test-smoke.js` — OK.
+- `npm test`: **42** moderation-кейса + полный Socket.IO-сценарий, всё прошло.
+- Добавлены живые проверки:
+  - сообщение из 201 символа → `TOO_LONG`;
+  - `тг кристина` → `CONTACT`;
+  - `вклад` и `debate` остаются разрешёнными;
+  - `zaebal`, `blyat`, `suka`, `nahui`, `pidor`, `huy` и другие корни блокируются.
+
+### 5. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (версия 0.3.5):
+- `client/dist/Roblox RU Chat Overlay-Portable-0.3.5-x64.exe` — портативная сборка;
+- `client/dist/Roblox RU Chat Overlay-Setup-0.3.5-x64.exe` — установщик NSIS;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — распакованная сборка.
+
+## 2026-11-30 — v0.3.4: надёжный ник из логов и API
+
+### 1. Чтение начала лога и предыдущего файла
+
+- `logWatcher.js` теперь читает не только хвост (`2 МБ`), но и первые `150 КБ` свежего `.log` — там Roblox пишет параметры запуска и `joinScriptUrl`.
+- Добавлены `listLogFiles()`, `findRecentLogFiles(limit)` и `readHead(path, 150 КБ)`.
+- `recoverUserIdentity()` собирает `UserId`/`UserName` из head и tail свежего лога.
+- Если в свежем логе identity неполная, проверяется предыдущий по времени `.log` в той же папке.
+- Защита от чужого аккаунта: имя из предыдущего лога используется только если `userId` совпадает либо в предыдущем логе нет `userId`.
+- Для определения `inGame` парсится объединённый `head + tail`, поэтому join-событие не теряется в логах больше хвостового окна.
+
+### 2. Поддержка всех форматов записей
+
+`extractUser()` и `extractUserFields()` распознают:
+
+- `"UserName":"Player"` / `"Username":"Player"`;
+- `"UserId":12345`;
+- `userId=12345` и `userid:12345`;
+- URL-encoded `UserName%22%3a%22Player%22` и `UserId%22%3a12345` (одно- и двухпроходное декодирование `%22/%3a/%2c/%2f/%7b/%7d/%3d/%26`);
+- `UserName=Player&userId=12345`;
+- строку `Player PlayerName (12345)`;
+- `PlayerName`, `AccountName`, `PlayerId`.
+
+### 3. Официальное имя через Roblox API
+
+- Если `UserId` найден, а `UserName` нет, выполняется **один** GET:
+  `https://users.roblox.com/v1/users/{userId}`.
+- Из ответа берётся официальное поле `name` и валидируется как `[A-Za-z0-9_]{3,24}`.
+- Запрос кэшируется по `userId` (включая неудачные ответы), поэтому при повторных опросах лога новый GET не выполняется.
+- Ответ API обновляет состояние watcher и вызывает `onUpdate`, поэтому renderer получает настоящее имя без перезапуска.
+
+### 4. Проверка
+
+- Синтаксис: `node --check logWatcher.js` — OK.
+- Лог > 3 МБ, где identity есть только в первых 150 КБ: `HeadUser / 999001`, `inGame = true`.
+- Свежий лог без identity + предыдущий с identity: `PrevUser / 333333`.
+- Защита от подмены: предыдущий `UserId=222` не подставил имя к свежему `UserId=111`; при совпадении ID имя подставилось.
+- Форматы: JSON, URL-encoded, query, `UserId` без имени, `Player Name (id)` — все распознаны.
+- Реальный лог Roblox: `UserId` из `GameJoinLoadTime` найден, официальное имя получено через API.
+- Кэш одного запроса: два вызова `fetchRobloxUsername('3918811086')` → `getCount = 1`.
+
+### 5. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (версия 0.3.4):
+- `client/dist/Roblox RU Chat Overlay-Portable-0.3.4-x64.exe` — портативная сборка;
+- `client/dist/Roblox RU Chat Overlay-Setup-0.3.4-x64.exe` — установщик NSIS;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — распакованная сборка.
+
+## 2026-11-30 — v0.3.3: шапка Voxly и локальные правила чата
+
+### 1. Новая шапка оверлея
+
+- Из шапки убраны `Adopt Me! • Сервер #XXXX` и сокращённый job ID.
+- При активном соединении: `Voxly • На сервере: X чел.`, где `X` — `online_count` комнаты `server_${placeId}_${jobId}`.
+- Пока соединения нет: `Voxly • Подключение...` (три точки, как в макете).
+- Значение по умолчанию и нижняя граница — `1 чел.`; счётчик обновляется по событию `online_count`, независимо от выбранной вкладки.
+- Индикатор `#statusDot` сохранён.
+- Начальный текст в `index.html` обновлён на `Voxly • Подключение...`.
+
+### 2. Локальные правила вместо приветствия
+
+- Удалено системное сообщение `✅ Подключение к оверлей-чату установлено.`.
+- Добавлена локальная плашка `local-rules`:
+  > 🛡 Правила Voxly: запрещены мат, оскорбления, обман (скам), любая реклама и ссылки на сторонние сайты/соцсети. Нарушители автоматически блокируются.
+- `ensureRulesNotice()` добавляет плашку:
+  - при успешном `joined`;
+  - при переключении на вкладку, история которой пуста.
+- Дедупликация по `id = "local-rules"`: повторный `joined`, реконнект и возврат на вкладку не создают копий.
+- Плашка хранится только в `state.messages` renderer, не отправляется через `chat_message` и не попадает в `chat_history` других пользователей.
+
+### 3. Проверка
+
+- `node --check renderer/app.js` — OK.
+- Первый пользователь: шапка `Voxly • На сервере: 1 чел.`, плашка правил ровно одна.
+- Второй socket-клиент в той же комнате: шапка обновилась до `Voxly • На сервере: 2 чел.`, после выхода — снова `1 чел.`.
+- Второй клиент не получает правила: `RULES_SEEN false`, `SEEN_COUNT 0` — плашка не транслируется через сервер.
+- Переключение на пустую вкладку «Общий Трейд-чат RU»: локальная плашка отображается один раз; возврат на серверную вкладку не создаёт дубликата.
+- Остановка сервера: шапка `Voxly • Подключение...`; после рестарта — `Voxly • На сервере: 1 чел.`, плашка правил остаётся в единственном экземпляре, статус-плашка реконнекта удаляется.
+
+### 4. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (версия 0.3.3):
+- `client/dist/Roblox RU Chat Overlay-Portable-0.3.3-x64.exe` — портативная сборка;
+- `client/dist/Roblox RU Chat Overlay-Setup-0.3.3-x64.exe` — установщик NSIS;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — распакованная сборка.
+
+## 2026-11-30 — v0.3.2: одно уведомление о потере связи
+
+### 1. Убрано забивание ленты ошибками реконнекта
+
+- `renderer/app.js`: при `disconnect` и `connect_error` больше не вызывается `pushNotice('warn', ...)` с текстом `websocket error`.
+- В ленте показывается ровно одна нейтральная системная плашка:
+  - `id="connection-status-msg"`;
+  - класс `system-msg` (серый, без красного фона);
+  - текст: `🔄 Восстанавливаем связь с сервером чата...`.
+- Состояние `state.connectionDown` не даёт добавить повторную плашку при каждой новой попытке реконнекта.
+- При событии `connect` плашка автоматически удаляется из DOM и состояние сбрасывается.
+- Плашка синтетическая: она не попадает в `state.messages`, поэтому не размножается при переключении вкладок и перерисовке ленты.
+- При отсутствии сообщений и потере связи вместо «Сообщений пока нет» показывается только плашка восстановления.
+
+### 2. Проверка
+
+- `node --check renderer/app.js` — OK.
+- Dev-запуск с сервером: `connected = true`, `statusCount = 0`.
+- Сервер остановлен, выждано 9 секунд с несколькими попытками реконнекта:
+  - `connected = false`;
+  - `statusCount = 1`;
+  - `warnCount = 0`;
+  - текст плашки: `🔄 Восстанавливаем связь с сервером чата...`.
+- Сервер запущен снова: `connected = true`, `statusCount = 0` — плашка удалена автоматически.
+- Preload не изменялся: события `connect` / `disconnect` / `connect_error` уже пробрасывались в renderer.
+
+### 3. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (версия 0.3.2):
+- `client/dist/Roblox RU Chat Overlay-Portable-0.3.2-x64.exe` — портативная сборка;
+- `client/dist/Roblox RU Chat Overlay-Setup-0.3.2-x64.exe` — установщик NSIS;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — распакованная сборка.
+
+## 2026-11-30 — v0.3.1: компактная лента и фокус в поле ввода
+
+### 1. Компактная лента сообщений
+
+- `.chat-messages`: `gap` уменьшен с `6px` до `2px`.
+- `.msg`: `padding: 2px 24px 2px 6px`, `line-height: 1.25` вместо `4px 26px 4px 6px` и `1.4`.
+- `.overlay-header`: `padding: 6px 10px` вместо `0 8px 0 12px`.
+- `.chat-input-area`: `padding: 6px 8px` вместо `8px 10px`.
+- В окно высотой 350 px помещается заметно больше сообщений при той же читаемости.
+
+### 2. Фокус остаётся в поле ввода после отправки
+
+- Отправка по `Enter` и по кнопке `➤` больше **не возвращает фокус в Roblox**.
+- `renderer/app.js`: `sendMessage()` сразу после очистки поля вызывает `input.focus()` и остаётся без ветки `returnToGame`.
+- Удалён IPC `overlay:focus-game` из `main.js` и метод `focusGame` из `preload.js`.
+- Игрок может сразу писать следующее сообщение; возврат в управление игрой — обычным кликом по окну Roblox.
+- `focusRoblox()` в `windowTracker.js` остаётся доступным, но в пути отправки сообщения не используется.
+
+### 3. Проверка
+
+- `node --check main.js`, `preload.js`, `renderer/app.js` — OK.
+- CDP-проверка стилей: `gap = 2px`, `.msg padding = 2px 24px 2px 6px`, `line-height = 16.25px` (1.25 × 13px), header `6px 10px`, input area `6px 8px`.
+- CDP-проверка фокуса: после `Enter` и после клика `➤` `document.activeElement.id === "msgInput"`, поле очищено, сообщения появляются в ленте.
+- `Object.keys(window.chatAPI)` больше не содержит `focusGame`.
+- Второе сообщение после `Enter` проверено с паузой 4 с из-за антиспама сервера (2.5 с).
+
+### 4. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (версия 0.3.1):
+- `client/dist/Roblox RU Chat Overlay-Portable-0.3.1-x64.exe` — портативная сборка;
+- `client/dist/Roblox RU Chat Overlay-Setup-0.3.1-x64.exe` — установщик NSIS;
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — распакованная сборка.
+
+## 2026-11-30 — v0.3.0: всегда активный чат, Auto-Fade и точная привязка к клиентской области
+
+### 1. Упрощение интерфейса
+
+- Из шапки удалены кнопка `👁 Пропускать клики` и кнопка `📌 Перемещать / Закрепить`.
+- Полностью удалена логика `setIgnoreMouseEvents` и режимов active/passive: оверлей всегда получает клики мыши.
+- Удалена глобальная горячая клавиша `F8` и весь код `globalShortcut`.
+- Удалено ручное перетаскивание окна (`-webkit-app-region: drag`), сохранение `overlay-offset.json`, состояние `pinned` и пункты трея для закрепления.
+- В шапке остались только индикатор сервера слева и одна кнопка сворачивания/разворачивания `▲ / ▼` справа.
+- Окно чата жёстко зафиксировано на стандартной позиции относительно окна Roblox.
+
+### 2. Всегда кликабельный чат и Auto-Fade
+
+- Клик в поле ввода, ввод текста и `Enter` работают в любой момент без предварительного переключения режима.
+- Добавлен таймер бездействия 5 секунд:
+  - при наведении мыши, клике, вводе текста или новом сообщении — `background: rgba(14, 16, 22, 0.90)`;
+  - через 5 секунд после `mouseleave` без ввода — плавный переход к `rgba(14, 16, 22, 0.45)`.
+- Переход фона выполняется через CSS `transition` 0.35 с; прозрачность текста не меняется.
+- После отправки сообщения по `Enter` вызывается `focusGame()`; поле ввода больше не зависит от пассивного режима.
+
+### 3. Точная привязка к внутренней области Roblox
+
+- `windowTracker.js`: вместо `GetWindowRect` используются WinAPI `GetClientRect` + `ClientToScreen`.
+- Трекер теперь отдаёт экранные координаты и размеры именно клиентской (игровой) области без учёта системных рамок и заголовка окна.
+- `main.js`: смещение изменено на `x: +290`, `y: +8` от левого верхнего угла клиентской области.
+- `setOverlayPosition()` вызывает `setBounds` только если координаты изменились хотя бы на **2 px** (`POSITION_EPSILON = 2`), что убирает микро-прыжки.
+- Проблема отрицательного смещения невидимой рамки в Maximized (`left: -8, top: -8`) больше не влияет на позицию: оверлей привязывается к клиентской области.
+
+### 4. Исправлен сброс размера окна Roblox после отправки сообщения
+
+- `focusRoblox()` переписан: `ShowWindow(..., SW_RESTORE)` вызывается **только** если окно действительно свёрнуто (`IsIconic(hwnd)`).
+- Для развёрнутого (`Maximized`) или обычного окна Roblox используется только `SetForegroundWindow` с `AttachThreadInput` при необходимости.
+- Состояние окна Roblox (Maximized / Windowed) и его размеры при возврате фокуса не меняются.
+
+### 5. Проверка
+
+- `node --check main.js`, `windowTracker.js`, `preload.js`, `renderer/app.js` — OK.
+- Живой трекер на Maximized Roblox: внешний `GetWindowRect = -8,-8,1928,1040`; клиентская область `left=0, top=23, 1920×1009`.
+- Позиция оверлея на Maximized Roblox: `290,31` при размере `380×350` — точно `+290/+8` от клиентской области.
+- CDP-проверка шапки: `headerButtons: 1`, кнопок `btnPin`/`btnPassive` нет.
+- Auto-Fade: после нового сообщения `background = rgba(14, 16, 22, 0.9)`, через 5 секунд — `rgba(14, 16, 22, 0.45)`.
+- Сворачивание: `innerHeight` 350 → 38 → 350, иконка `▲ → ▼ → ▲`.
+- Проверка `focusGame()` на Maximized Roblox: до вызова `ZOOMED=True`, `RECT=-8,-8,1928,1040`, `FG_PID=4204`; после — `ZOOMED=True`, тот же `RECT`, `FG_PID=4020`. Размер и состояние окна не изменились.
+
+### 6. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (версия 0.3.0):
+- `client/dist/Roblox RU Chat Overlay-Portable-0.3.0-x64.exe` — портативная сборка (78 МБ);
+- `client/dist/Roblox RU Chat Overlay-Setup-0.3.0-x64.exe` — установщик NSIS (79 МБ);
+- `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — распакованная сборка для проверки.
+
+Проверка упакованного клиента: `win-unpacked` запускается, `chatAPI.getConfig().version = 0.3.0`, в шапке одна кнопка, `focusGame` присутствует, позиция `290,31` на Maximized Roblox.
+
+## 2026-11-30 — v0.2.1: быстрый трекинг, читаемость и закрепление
+
+### 1. Трекинг окна без «резинки»
+
+- `windowTracker.js`: опрос WinAPI уменьшен с 220 мс до **25 мс** (40 FPS).
+- Координаты/состояние отправляются в Node только при изменении `left`, `top`, `width`, `height`, `focused`, `minimized`, `visible` или `found`.
+- `main.js`: удалена интерполяционная анимация `setInterval(16ms)`; позиция применяется сразу через `setBounds(..., false)`.
+- Убраны `moveTimer` / `moveTarget` и эффект запаздывания.
+
+### 2. Контрастность и читаемость
+
+- Активный режим: `background: rgba(14, 16, 22, 0.92)`.
+- Пассивный режим: `background: rgba(14, 16, 22, 0.72)`, `backdrop-filter: blur(6px)`.
+- Убрана общая прозрачность `opacity: 0.55`, из-за которой выцветал текст.
+- Добавлена тень `text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85)` для шапки, вкладок и сообщений.
+- Текст сообщений — `#f8fafc`, заголовок — `#f1f5f9`, неактивные вкладки — `#cbd5e1`.
+
+### 3. Закрепление и сохраняемое смещение
+
+- Новое смещение по умолчанию: **offsetX = 290**, **offsetY = 44** (правее верхних кнопок Roblox).
+- В шапку добавлена кнопка **📌 Перемещать / 📌 Закрепить**.
+- В активном режиме (`F8`) после нажатия «Перемещать» шапка становится drag-зоной (`-webkit-app-region: drag`), оверлей можно перетащить в любое место.
+- При перемещении вычисляются `offsetX = overlayX - robloxDipX`, `offsetY = overlayY - robloxDipY`.
+- При нажатии «Закрепить» перетаскивание блокируется (`no-drag`), offsets сохраняются в `app.getPath('userData')/overlay-offset.json` и загружаются при следующем запуске.
+- При выходе из активного режима оверлей автоматически закрепляется и сохраняет текущее смещение.
+- В трее добавлены пункты «Открепить и перемещать» / «Закрепить положение».
+
+### 4. Сворачивание чата
+
+- Кнопка `▲/▼` теперь меняет реальный размер BrowserWindow, а не только CSS-класс.
+- Свёрнуто: `win.setSize(380, 38)`; развёрнуто: `win.setSize(380, 350)`.
+- Состояние и иконка синхронизируются через IPC `overlay:collapsed`.
+- Добавлены `setMinimumSize(1, 1)` и `thickFrame: false`, чтобы разрешить минимальную высоту.
+- Проверка через CDP: `innerHeight` в свёрнутом состоянии = **38 px**; WinAPI `GetWindowRect` показывает `380×64`, потому что Windows добавляет 26 px невидимой рамки к маленькому прозрачному top-level окну. Видимая контентная высота — 38 px.
+
+### 5. Проверка
+
+- `node --check main.js`, `windowTracker.js`, `preload.js`, `renderer/app.js` — OK.
+- Живой трекинг: окно Roblox `-8,-8`, оверлей `273,28`; с учётом DPI дельта соответствует `290,44`.
+- CDP-проверка сворачивания:
+  - до: `outerHeight: 350`, `innerHeight: 350`;
+  - свёрнуто: `outerHeight: 64`, `innerHeight: 38`, иконка `▼`;
+  - развёрнуто: `outerHeight: 350`, `innerHeight: 350`, иконка `▲`.
+
+### 6. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты: `dist/Roblox RU Chat Overlay-Portable-0.1.0-x64.exe`, `dist/Roblox RU Chat Overlay-Setup-0.1.0-x64.exe`.
+
+## 2026-11-30 — v0.2.0: привязка к окну Roblox и показ только в Adopt Me!
+
+### 1. Строгий режим Adopt Me!
+
+- Оверлей больше **не показывается при старте**: `BrowserWindow` создаётся с `show: false`, в `ready-to-show` вызывается `win.hide()`. Приложение живёт скрыто в трее.
+- Показ разрешён только при одновременном выполнении условий:
+  - `logWatcher.inGame === true`;
+  - `placeId === '920587237'` (Adopt Me!);
+  - присутствует активный `jobId`;
+  - окно `RobloxPlayerBeta.exe` найдено, видимо и не свёрнуто;
+  - Roblox или сам оверлей находится в фокусе.
+- При выходе из Adopt Me! в меню Roblox, перехода в другую игру или закрытия клиента оверлей автоматически скрывается (`win.hide()`).
+- При потере фокуса Roblox (переключение в браузер/проводник) оверлей скрывается; при возврате фокуса в Roblox снова показывается через `win.showInactive()`.
+- В `logWatcher.js` добавлено поле `inGame`. Состояние определяется по последнему событию в хвосте лога:
+  - вход: `! Joining game '...' place ...`;
+  - выход: `leaveUGCGameInternal`, `leaveUGCGame:`, `navigation/home`, `Client:Disconnect`.
+- При смене лог-файла (новый запуск Roblox) старая комната сбрасывается, чтобы не показывать устаревший `JobId`.
+- Добавлено переопределение каталога логов для тестов: `ROBLOX_CHAT_LOG_DIR`.
+
+### 2. Отслеживание окна Roblox (Windows / WinAPI)
+
+- Добавлен `client/windowTracker.js` — лёгкий фоновый PowerShell-процесс без нативных npm-зависимостей.
+- Опрос окна `RobloxPlayerBeta.exe` каждые ~220 мс через WinAPI:
+  - `GetWindowRect` — позиция и размеры;
+  - `GetForegroundWindow` / `GetWindowThreadProcessId` — фокус;
+  - `IsIconic` / `IsWindowVisible` — свёрнутость и видимость;
+  - `GetWindowText` — заголовок окна.
+- Оверлей привязан к левому верхнему углу окна Roblox со смещением:
+  - `x = Roblox.left + 12`;
+  - `y = Roblox.top + 45`.
+- Координаты WinAPI переводятся в DIP через `screen.screenToDipPoint()`, позиция ограничивается рабочей областью монитора.
+- Перемещение окна анимируется в main-процессе (интерполяция на `setInterval(16ms)`), поэтому оверлей плавно следует за перетаскиванием Roblox.
+- Ручное перетаскивание оверлея удалено: в `style.css` шапка переведена с `-webkit-app-region: drag` на `no-drag`.
+
+### 3. Системный трей
+
+- Добавлена иконка `client/assets/tray.png`.
+- В трее доступны:
+  - статус Adopt Me! (не запущен / ожидание фокуса / оверлей на экране);
+  - информация об окне Roblox (размер и координаты);
+  - переключение режима ввода;
+  - «Выход».
+- Двойной клик по иконке переключает активный/пассивный режим, если оверлей видим.
+- `assets/**/*` добавлен в `build.files` electron-builder.
+
+### 4. Горячие клавиши и фокус
+
+- `F8` сохранён как глобальная горячая клавиша:
+  - пассивный режим — `setIgnoreMouseEvents(true, { forward: true })`, клики проходят в игру;
+  - активный режим — `setIgnoreMouseEvents(false)`, окно получает фокус, поле ввода активируется.
+- Активировать ввод через `F8` можно только когда оверлей уже показан и разрешён условиями Adopt Me!/Roblox.
+- `Esc` внутри активного оверлея возвращает пассивный режим.
+- После отправки сообщения по `Enter` оверлей уходит в пассивный режим и возвращает фокус в `RobloxPlayerBeta.exe`.
+- Возврат фокуса в Roblox реализован через PowerShell + WinAPI `AttachThreadInput` / `ShowWindow` / `SetForegroundWindow`; вызов выполняется только по действию пользователя, не в цикле опроса.
+- Для тестов предусмотрен флаг `ROBLOX_CHAT_IGNORE_FOCUS=1`, который отключает требование фокуса. В обычном запуске он не используется.
+
+### 5. Клиентская логика
+
+- `renderer/app.js`:
+  - подключение к Socket.IO выполняется только при активном Adopt Me!;
+  - при выходе из игры клиент отключается от сервера и сбрасывает онлайн-счётчики;
+  - при смене `JobId`/`PlaceId` отправляется `switch_room`;
+  - Enter вызывает `sendMessage(true)` и затем `setPassive()`.
+- `preload.js`:
+  - `connect(auth)` теперь всегда обновляет `socket.auth` перед повторным подключением, чтобы после смены комнаты не использовались старые данные.
+- Основное окно остаётся `380×350`, `transparent: true`, `alwaysOnTop: true` с уровнем `'screen-saver'`, без системной рамки.
+
+### 6. Проверка
+
+- `node --check` для `main.js`, `logWatcher.js`, `windowTracker.js`, `preload.js`, `renderer/app.js` — без ошибок.
+- `client/test-window-tracker.js` на запущенном Roblox:
+  - окно найдено (`pid: 7064`, `left: 497`, `top: 183`, `width: 816`, `height: 638`);
+  - `focused: false` при активном другом окне — корректное скрытие оверлея.
+- Живой тест привязки после входа в Adopt Me! (`jobId: bdad8eb5-11dd-471e-96ce-8a66d714d31c`, `placeId: 920587237`):
+  - оверлей появился автоматически;
+  - Roblox: `left=412`, `top=238`, `816×638`;
+  - оверлей: `left=424`, `top=283`, `380×350`;
+  - фактическая дельта: `x=12`, `y=45` — точно соответствует заданным отступам.
+- `logWatcher`:
+  - реальный лог после выхода в меню Roblox → `inGame: false`;
+  - реальный лог после нового входа в Adopt Me! → `inGame: true`, `placeId: '920587237'`, `jobId: bdad8eb5-11dd-471e-96ce-8a66d714d31c`;
+  - синтетический Adopt Me!-лог → `placeId: '920587237'`, `jobId` распознан, `inGame: true`.
+- Серверные smoke-тесты не затронуты и остаются в `server/test-smoke.js`.
+
+### 7. Сборка
+
+```bash
+cd C:/Users/Admin/Desktop/RobloxChat/client
+npm run build
+```
+
+Артефакты electron-builder (пересобрано 2026-11-30 03:35):
+- `client/dist/Roblox RU Chat Overlay-Setup-0.1.0-x64.exe` — установщик NSIS (79 МБ);
+- `client/dist/Roblox RU Chat Overlay-Portable-0.1.0-x64.exe` — портативная сборка (78 МБ);
+- `client/dist/win-unpacked/` — распакованная сборка для проверки.
+
+Проверка упакованного клиента: `win-unpacked/Roblox RU Chat Overlay.exe` запускается, трей работает, окно скрыто вне Adopt Me! и автоматически появляется при входе в Adopt Me! с привязкой `+12/+45` к окну Roblox.
