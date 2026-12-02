@@ -98,6 +98,26 @@
     'i'
   );
 
+  // 18+ / NSFW (зеркало server/moderation.js): только по границам слова,
+  // поэтому "аналогия" не блокируется, а связка "продам секс" — блокируется.
+  var ADULT_NSFW_WORDS = [
+    'секс', 'порно', 'хентай', 'эротик',
+    'минет', 'куни', 'анал', 'орал', 'мастурб', 'дроч', 'конч', 'сперм',
+    'пенис', 'вагин', 'сиськ', 'титьк', 'путан', 'шлюх', 'шалав',
+    'sex', 'porn', 'hentai', 'erotic', 'anal', 'oral', 'cum',
+    'penis', 'vagina', 'boobs', 'tits', 'whore', 'slut', 'dick', 'cock', 'pussy'
+  ];
+
+  // трах-/вытрах- и формы глагола "сосать". "страх"/"штраф"/"сосед"/"сосиска"/
+  // "насос"/"пылесос" не попадают — см. логику в findAdultNsfw.
+  var ADULT_NSFW_STEMS = [
+    'трах\\w*',
+    'вытрах\\w*',
+    'сос(?:у|и(?![а-яё])|ешь|ёт|ал|ут|ать|а[лн]?)',
+    '(?:от|по|под|рас|про)?сос(?:ал|ать|ут|ёт|ет)\\w*',
+    '(?:от|по|под|рас|про)сос\\w*'
+  ];
+
   var PROFANITY_ROOTS = [
     'хуй', 'хуя', 'хуе', 'хуё', 'хуи', 'хер',
     'пизд',
@@ -196,6 +216,17 @@
     return TRANSLIT_PROFANITY_ROOTS.some(function (root) { return hasLatinRoot(lower, root); });
   }
 
+  function findAdultNsfw(text) {
+    var lower = normalizeText(text);
+    for (var w = 0; w < ADULT_NSFW_WORDS.length; w += 1) {
+      if (hasWord(lower, ADULT_NSFW_WORDS[w])) return ADULT_NSFW_WORDS[w];
+    }
+    for (var s = 0; s < ADULT_NSFW_STEMS.length; s += 1) {
+      if (new RegExp('(?<![а-яёa-z])' + ADULT_NSFW_STEMS[s], 'i').test(lower)) return ADULT_NSFW_STEMS[s];
+    }
+    return null;
+  }
+
   function findScam(text) {
     var lower = normalizeText(text);
     return SCAM_PATTERNS.some(function (re) { return re.test(lower); });
@@ -276,6 +307,15 @@
         code: 'PROFANITY',
         title: 'мат и оскорбления',
         reason: 'мат и оскорбления запрещены в чате Voxly.'
+      };
+    }
+
+    if (findAdultNsfw(raw)) {
+      return {
+        ok: false,
+        code: 'NSFW',
+        title: '18+ и NSFW',
+        reason: 'контент 18+, NSFW и сексуальные предложения запрещены в чате Voxly.'
       };
     }
 
