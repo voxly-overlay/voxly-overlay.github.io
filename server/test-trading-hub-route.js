@@ -190,8 +190,10 @@ async function live() {
     });
 
     // Телепорт остров → хаб: switch_room переключает комнату, лента общая.
-    // Антиспам сервера — 2.5 с, поэтому выдерживаем паузу перед вторым сообщением.
-    await sleep(2800);
+    // 0.9.19: у «Общего Трейд-чата» собственный кулдаун 15 с для обычных игроков
+    // (было 2.5 с), поэтому ждём полное окно — иначе проверяется антиспам,
+    // а не маршрутизация после телепорта.
+    await sleep(15200);
     island.socket.emit('switch_room', { placeId: HUB, jobId: HUB_JOB });
     await sleep(400);
     const afterTeleport = await send(island.socket, 'After teleport: trading in hub');

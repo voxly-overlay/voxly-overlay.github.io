@@ -151,7 +151,7 @@ contextBridge.exposeInMainWorld('chatAPI', {
     if (socket) socket.disconnect();
   },
   toggleCollapse: () => ipcRenderer.send('overlay:toggle-collapse'),
-    setWindowHeight: (wfl, banner) => ipcRenderer.send('set-window-height', { wfl: Boolean(wfl), banner: Boolean(banner) }),
+    setWindowHeight: (wfl, banner, trade) => ipcRenderer.send('set-window-height', { wfl: Boolean(wfl), banner: Boolean(banner), trade: Boolean(trade) }),
     scanTrade: () => ipcRenderer.invoke('scan:trade'),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   getUpdateState: () => ipcRenderer.invoke('update:get-state'),

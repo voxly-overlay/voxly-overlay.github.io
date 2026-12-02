@@ -33,6 +33,13 @@ const itemIconProxy = require('./itemIconProxy');
 
 const PORT = Number(process.env.PORT || 3000);
 const RATE_LIMIT_MS = 2500;
+// 0.9.19: «Общий Трейд-чат RU» (game_universe_383310974) живёт на 100-500
+// игроков, поэтому у него отдельные, адаптивные лимиты. Локальный «Текущий
+// сервер» остаётся на быстром RATE_LIMIT_MS.
+const TRADE_RATE_LIMIT_MS = 15 * 1000;
+const TRADE_RATE_LIMIT_VIP_MS = 8 * 1000;
+const TRADE_DUPLICATE_WINDOW_MS = 60 * 1000;
+const TRADE_DUPLICATE_WINDOW_VIP_MS = 30 * 1000;
 const MUTE_MS = 60 * 60 * 1000;
 const REPORT_WINDOW_MS = 15 * 60 * 1000;
 const REPORT_THRESHOLD = 3;
@@ -70,6 +77,10 @@ const bannedByHwid = new Map();
 const bannedIps = new Map();
 /** @type {Map<string, number>} hwid -> last message timestamp */
 const rateLimits = new Map();
+/** @type {Map<string, number>} `trade:hwid` -> last message timestamp (трейд-чат) */
+const tradeRateLimits = new Map();
+/** @type {Map<string, {text:string, at:number}>} `trade:hwid` -> последнее объявление */
+const tradeLastMessages = new Map();
 /** @type {Map<string, string>} hwid -> normalized last message */
 const lastMessages = new Map();
 /** @type {Array<{targetUsername:string,targetHwid:string,reporterUsername:string,reporterId:string,reason:string,lastMessage:string,at:number}>} */
@@ -1040,7 +1051,9 @@ io.on('connection', (socket) => {
 
     const reject = (code, reason, extra = {}) => {
       socket.emit('system_warn', { code, reason, ...extra });
-      if (typeof ack === 'function') ack({ ok: false, code, reason });
+      // 0.9.19: остаток кулдауна (waitMs/retryAfterSec) уходит и в ack, иначе
+      // клиент не может показать «Подождите ещё N сек» после отказа.
+      if (typeof ack === 'function') ack({ ok: false, code, reason, ...extra });
     };
 
     if (!text) return reject('EMPTY', 'Сообщение пустое.');
@@ -1055,17 +1068,50 @@ io.on('connection', (socket) => {
       return reject('MUTED', `Вы в муте ещё ${minutes} мин. Отправка сообщений недоступна.`, { mutedUntil });
     }
 
+    const isTraderNow = traderService.isTraderHwid(current.hwid);
     const rateKey = keyFor(current);
-    const lastAt = rateLimits.get(rateKey) || 0;
-    if (now - lastAt < RATE_LIMIT_MS) {
-      const waitMs = RATE_LIMIT_MS - (now - lastAt);
-      return reject('RATE_LIMIT', `Антиспам: не чаще одного сообщения раз в ${RATE_LIMIT_MS / 1000} сек.`, { waitMs });
-    }
-    rateLimits.set(rateKey, now);
-
     const normalized = normalizeText(text);
-    if (lastMessages.get(rateKey) === normalized) {
-      return reject('DUPLICATE', 'Нельзя отправлять одинаковые сообщения подряд.');
+
+    // 0.9.19: адаптивные лимиты «Общего Трейд-чата» (канал trade). Кулдаун —
+    // 15 сек. (VIP TRADER 8 сек.), анти-дубль одного объявления — 60 сек.
+    // (VIP 30 сек.). Ключ отдельный (`trade:`), чтобы трейд-пауза не глушила
+    // «Текущий сервер», где по-прежнему RATE_LIMIT_MS = 2.5 сек.
+    if (channel === 'trade') {
+      const tradeKey = `trade:${rateKey}`;
+      const cooldownMs = isTraderNow ? TRADE_RATE_LIMIT_VIP_MS : TRADE_RATE_LIMIT_MS;
+      const tradeLastAt = tradeRateLimits.get(tradeKey) || 0;
+      if (now - tradeLastAt < cooldownMs) {
+        const waitMs = cooldownMs - (now - tradeLastAt);
+        return reject(
+          'RATE_LIMIT',
+          `Трейд-чат: не чаще одного объявления раз в ${Math.round(cooldownMs / 1000)} сек. `
+            + `Подождите ещё ${Math.max(1, Math.ceil(waitMs / 1000))} сек.`,
+          { waitMs, cooldownMs, retryAfterSec: Math.max(1, Math.ceil(waitMs / 1000)) }
+        );
+      }
+      const duplicateWindowMs = isTraderNow ? TRADE_DUPLICATE_WINDOW_VIP_MS : TRADE_DUPLICATE_WINDOW_MS;
+      const previous = tradeLastMessages.get(tradeKey);
+      if (previous && previous.text === normalized && now - previous.at < duplicateWindowMs) {
+        const waitMs = duplicateWindowMs - (now - previous.at);
+        return reject(
+          'DUPLICATE',
+          `Такое объявление уже было. Повторить его можно через ${Math.max(1, Math.ceil(waitMs / 1000))} сек.`,
+          { waitMs, duplicateWindowMs, retryAfterSec: Math.max(1, Math.ceil(waitMs / 1000)) }
+        );
+      }
+      // Фиксируем отправку только после проверки фильтра — иначе сообщение,
+      // отклонённое модератором, всё равно занимало бы кулдаун.
+    } else {
+      const lastAt = rateLimits.get(rateKey) || 0;
+      if (now - lastAt < RATE_LIMIT_MS) {
+        const waitMs = RATE_LIMIT_MS - (now - lastAt);
+        return reject('RATE_LIMIT', `Антиспам: не чаще одного сообщения раз в ${RATE_LIMIT_MS / 1000} сек.`, { waitMs });
+      }
+      rateLimits.set(rateKey, now);
+
+      if (lastMessages.get(rateKey) === normalized) {
+        return reject('DUPLICATE', 'Нельзя отправлять одинаковые сообщения подряд.');
+      }
     }
 
     const verdict = checkMessage(text);
@@ -1107,7 +1153,17 @@ io.on('connection', (socket) => {
       return;
     }
 
-    lastMessages.set(rateKey, normalized);
+    if (channel === 'trade') {
+      tradeRateLimits.set(`trade:${rateKey}`, now);
+      // Окно дубля отсчитывается от первой отправки этого текста: повторное
+      // (отклонённое) сообщение не сдвигает срок, иначе «60 сек» превращалось
+      // бы в «60 сек после последней попытки».
+      const tradeKey = `trade:${rateKey}`;
+      const saved = tradeLastMessages.get(tradeKey);
+      if (!saved || saved.text !== normalized) tradeLastMessages.set(tradeKey, { text: normalized, at: now });
+    } else {
+      lastMessages.set(rateKey, normalized);
+    }
 
     const targetRoom = channel === 'trade'
       ? gameRoom(current.placeId)

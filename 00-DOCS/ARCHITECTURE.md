@@ -557,6 +557,19 @@ RobloxChat/
 - **Ошибки.** Невалидный `jobId`/`placeId`, отсутствие `chatAPI` или сбой `openExternal` показываются тем же тостом («Сервер этого игрока неизвестен», «Не удалось открыть Roblox») — переход никогда не бросает исключение в лог рендерера.
 - **Стили.** `.msg-author.author-copyable` (pointer + подчёркивание при hover), `.go-btn` (`#16a34a` фон, `#22c55e` рамка, 15 px высота, 10 px/700), `.overlay-toast` (`bottom: 54px`, `z-index: 40`, зелёная рамка). Шапка 380 px не менялась, новых кнопок в шапке нет.
 
+### 10.A.6. «Общий Трейд-чат» под высокий онлайн (0.9.19)
+
+- **Высота окна.** `client/main.js`: `OVERLAY_HEIGHT 350` («Текущий сервер»), `WFL_OVERLAY_HEIGHT 447`, `TRADE_OVERLAY_HEIGHT 510`. `autoOverlayHeight()` выбирает базу по флагам `wflExpanded` → `tradeExpanded` → по умолчанию 350; `+29` при видимом баннере обновления. Renderer передаёт свою вкладку через `chatAPI.setWindowHeight(wfl, banner, trade)` → IPC `set-window-height`.
+- **Ручной размер.** Окно `resizable: !0` с `minWidth 360` / `minHeight 400` / `maxHeight 850`. Событие `resize` пишет `customOverlayHeight = clampOverlayHeight(bounds.height)`, а все программные изменения идут через `setOverlayBounds()` с флагом `resizingProgrammatically` — иначе собственный `setBounds` считался бы ручным. Смена вкладки сбрасывает ручную высоту к автоподбору.
+- **Фильтр ленты (`client/renderer/trade-filter-core.js`).** UMD-модуль без DOM: `buildIndex(items)` (теги = `name` + `ruNames`), `expandQuery()` (RU↔EN в обе стороны, словоформы), `splitSides()` (стрелки `→ -> => ➡ ⟶ —> ⇒`), `matches(message, {query, side, hunt}, {index, huntHit, author})`. Стороны: `want` — первая часть («Отдаю …»), `offer` — вторая («→ Мне дают …») либо любое упоминание; `hunt` пропускает только сообщения с `petHuntHit`.
+- **Границы слов.** RegExp собирается из форм через `(?<![\p{L}\p{N}])(?:…)(?![\p{L}\p{N}])` — «черепаху» находится, «ows» внутри «cows» — нет. Многословные формы допускают до 3 символов между словами («бат-дракон»).
+- **Индекс.** `ensureTradeIndex()` в `app.js` тянет `/api/values` (набор `items`), кэширует `tradeIndex` на сессию, делает одну повторную попытку через 3 с при сбое; при вводе в поиск запрос догружает индекс и перерисовывает ленту.
+- **Пауза автоскролла.** `autoScrollPinned` снимается по `scroll` вне нижней зоны (`isFeedAtBottom()`, допуск 24 px) и по `mouseenter` над лентой; `pendingNew` копит сообщения, `updateNewPill()` рисует `⏸ Пауза · ↓ N`, клик — `scrollFeedToBottom()`.
+- **Чипы AMVGG.** `.trade-tags` над полем ввода (`+ Add`, `+ Small Add`, `Upgrade`, `Downgrade`); `insertTradeTag()` вставляет с пробелом и не дублирует уже стоящий тег.
+- **Серверные лимиты (`server/server.js`).** Для `channel: 'trade'` (комната `game_universe_<universeId>`): `TRADE_RATE_LIMIT_MS 15 s` (`TRADE_RATE_LIMIT_VIP_MS 8 s`), `TRADE_DUPLICATE_WINDOW_MS 60 s` (`..._VIP_MS 30 s`). Хранилища — `tradeRateLimits`/`tradeLastMessages` с префиксом `trade:<hwid>`; локальный чат по-прежнему `RATE_LIMIT_MS 2.5 s` в `rateLimits`/`lastMessages`. Отказ (`RATE_LIMIT`/`DUPLICATE`) несёт `waitMs`, окно и `retryAfterSec` и в `system_warn`, и в ack.
+- **Модуль в сборке.** `client/build-staging.js::RENDERER_FILES` включает `trade-filter-core.js` — без этого файл копировался в asar без минификации и без IIFE.
+- **Тесты.** `server/test-trade-rate.js` (живые кулдауны, 15/8 и 60/30), `client/test-trade-chat.js` (статика, чистый матчинг, Electron-прогон с preload-заглушкой моста).
+
 ## 11. Проверка
 
 ```bash

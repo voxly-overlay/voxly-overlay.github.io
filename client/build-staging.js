@@ -53,6 +53,8 @@ const RENDERER_FILES = [
   'wfl-ui.js',
   'pet-hunt-core.js',
   'pet-hunt-ui.js',
+  // 0.9.19: фильтр «Общего Трейд-чата» (поиск по пету, сторона сделки).
+  'trade-filter-core.js',
   'join-link.js',
   'app.js'
 ];

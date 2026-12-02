@@ -28,9 +28,10 @@ assertMatch(mainJs, /function setOverlayExpanded\(expanded\)/, 'main must resize
 assertMatch(mainJs, /ipcMain\.on\('set-window-height'/, 'main must handle set-window-height');
 assertMatch(mainJs, /if \(collapsed\) return COLLAPSED_HEIGHT;/, 'collapsed height stays 38 px');
 
-assertMatch(preloadJs, /setWindowHeight: \(wfl, banner\) => ipcRenderer\.send\('set-window-height'/, 'preload must expose setWindowHeight with the banner flag');
+// 0.9.19: третий аргумент trade — «Общий Трейд-чат» просит 510 px.
+assertMatch(preloadJs, /setWindowHeight: \(wfl, banner, trade\) => ipcRenderer\.send\('set-window-height'/, 'preload must expose setWindowHeight with banner + trade flags');
 assertMatch(appJs, /function syncWindowHeight\(\)/, 'renderer must centralise the window-height IPC');
-assertMatch(appJs, /setWindowHeight\(state\.currentTab === 'wfl', updateBannerShown\(\)\)/, 'tab switch must drive the window height');
+assertMatch(appJs, /state\.currentTab === 'wfl',[\s\S]{0,120}updateBannerShown\(\),[\s\S]{0,80}state\.currentTab === 'trade'/, 'tab switch must drive the window height (wfl, banner, trade)');
 assertMatch(mainJs, /UPDATE_BANNER_HEIGHT = 29;/, 'the WFL window must grow by the visible banner');
 
 assertMatch(css, /\.wfl-tag-m \{\s*background: linear-gradient\(135deg, #9333ea, #c026d3\);/, 'M badge must be purple');

@@ -203,10 +203,18 @@ function renderMessages() {
     fragment.appendChild(empty);
   }
 
+  // 0.9.19: фильтр ленты «Общего Трейд-чата» (поиск по пету/нику, сторона
+  // сделки, чип «🎯 Охота»). Действует только во вкладке trade — в «Текущем
+  // сервере» и WFL фильтра нет, там feedFilter() отдаёт пропускающий предикат.
+  const filterFn = feedFilter();
+  let shown = 0;
+
   list.forEach((message) => {
     if (message.type === 'user' && state.hiddenUsers.has(String(message.author).toLowerCase())) {
       return;
     }
+    if (filterFn && !filterFn(message)) return;
+    shown += 1;
 
     const row = document.createElement('div');
 
@@ -229,18 +237,13 @@ function renderMessages() {
       if (bubble) row.classList.add('frame-bubble');
 
       // «Охота за петом»: подсветка сообщений с отслеживаемым предметом.
-      if (window.VoxlyPetHuntUI) {
-        try {
-          if (window.VoxlyPetHuntUI.inspect(message)) {
-            row.classList.add('pet-hunt-hit');
-            const badge = document.createElement('span');
-            badge.className = 'pet-hunt-badge';
-            badge.textContent = '🎯 ОХОТА';
-            row.appendChild(badge);
-          }
-        } catch (err) {
-          console.error('[pet-hunt]', err);
-        }
+      // 0.9.19: результат «Охоты» посчитан в addMessage (petHuntHit).
+      if (message.petHuntHit === true) {
+        row.classList.add('pet-hunt-hit');
+        const badge = document.createElement('span');
+        badge.className = 'pet-hunt-badge';
+        badge.textContent = '🎯 ОХОТА';
+        row.appendChild(badge);
       }
 
       if (message.isTrader) {
@@ -345,9 +348,28 @@ function renderMessages() {
     fragment.appendChild(status);
   }
 
+  if (!shown && state.currentTab === 'trade' && !state.connectionDown && list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.id = 'tradeFilterEmpty';
+    empty.textContent = 'Нет сообщений под фильтр. Сбросите поиск или выберите «Все».';
+    fragment.appendChild(empty);
+  }
+
+  // 0.9.19: перерисовка больше не «дёргает» ленту в самый низ. Если лента была
+  // внизу — остаёмся внизу; если пользователь читал историю или навёл курсор
+  // на сообщение — сохраняем позицию и копим счётчик «↓ Новых: N».
+  const prevScroll = Number(box.scrollTop) || 0;
+  const wasPinned = autoScrollPinned !== false;
   box.textContent = '';
   box.appendChild(fragment);
-  box.scrollTop = box.scrollHeight;
+  if (wasPinned) {
+    box.scrollTop = box.scrollHeight;
+    pendingNew = 0;
+  } else {
+    box.scrollTop = prevScroll;
+  }
+  updateNewPill();
 }
 
 // ============================================================================
@@ -470,9 +492,24 @@ function addMessage(message) {
   if (!message || !message.id || state.seen.has(message.id)) return;
   state.seen.add(message.id);
   const channel = message.channel === 'trade' ? 'trade' : 'server';
+  // 0.9.19: пометка «Охота за петом» считается ОДИН раз при получении, а не
+  // при каждой перерисовке — иначе перерисовка из-за фильтра заново играла бы
+  // звук на старых сообщениях. Пометка нужна чипу «🎯 Охота» и бейджу.
+  if (channel === 'trade' && window.VoxlyPetHuntUI) {
+    try {
+      message.petHuntHit = window.VoxlyPetHuntUI.inspect(message) === true;
+    } catch (err) {
+      console.error('[pet-hunt]', err);
+    }
+  }
   state.messages[channel].push(message);
   if (state.messages[channel].length > 200) {
     state.messages[channel].splice(0, state.messages[channel].length - 200);
+  }
+  // 0.9.19: пока автопрокрутка на паузе (чтение истории / курсор на ленте),
+  // каждое новое сообщение текущей вкладки копит счётчик плашки.
+  if (channel === state.currentTab && autoScrollPinned === false) {
+    pendingNew += 1;
   }
   wakeOverlay();
   if (channel === state.currentTab) renderMessages();
@@ -516,6 +553,289 @@ function updateInputPlaceholder() {
   input.placeholder = inputPlaceholderFor(state.currentTab);
 }
 
+// ============================================================================
+// 0.9.19: «Общий Трейд-чат» (вкладка trade) для высокого онлайна.
+//   • панель фильтра: поиск по пету/нику с русскими тегами ruNames, сторона
+//     сделки (Все | Ищут | Предлагают), чип «🎯 Охота» для VIP;
+//   • чипы AMVGG (+ Add / + Small Add / Upgrade / Downgrade) над полем ввода;
+//   • умная пауза автопрокрутки и плашка «↓ Новых: N».
+// Вкладки server и wfl ничего из этого не показывают (класс .trade-mode).
+// ============================================================================
+
+const TRADE_SIDE_TEXT = 'Общий Трейд-чат: не чаще 15 сек. (VIP TRADER — 8 сек.), одинаковые объявления — раз в 60 сек. (VIP — 30 сек.).';
+const AMVGG_TAGS = ['+ Add', '+ Small Add', 'Upgrade', 'Downgrade'];
+const OPTIONAL_FIELD = { timeoutMs: 0 };
+
+const tradeFilterState = {
+  query: '',
+  side: 'all',
+  hunt: false
+};
+
+// Пауза автопрокрутки: пользователь ушёл вверх по ленте или навёл курсор на
+// сообщение (чтобы нажать Go / скопировать ник / пожаловаться).
+let autoScrollPinned = true;
+let pendingNew = 0;
+let tradeIndex = null;
+let tradeIndexReady = false;
+let tradeIndexRetried = false;
+
+function setOptionalField(el, visible) {
+  if (!el) return;
+  if (visible) {
+    el.removeAttribute('hidden');
+    el.classList.remove('optional-hidden');
+  } else {
+    el.setAttribute('hidden', '');
+    el.classList.add('optional-hidden');
+  }
+}
+
+function tradeFilterActive() {
+  return state.currentTab === 'trade';
+}
+
+/** Индекс петов (ruNames) для поиска — грузится один раз из /api/values. */
+async function ensureTradeIndex() {
+  if (tradeIndexReady) return tradeIndex;
+  tradeIndexReady = true;
+  const core = window.VoxlyTradeFilter;
+  if (!core || typeof core.buildIndex !== 'function') return null;
+  try {
+    const base = String(window.chatAPI.getServerUrl() || '').replace(/\/$/, '');
+    if (!base) return null;
+    const response = await fetch(`${base}/api/values`, {
+      headers: { 'tuna-skip-browser-warning': '1' }
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    tradeIndex = core.buildIndex(Array.isArray(payload.items) ? payload.items : []);
+    if (tradeFilterState.query) renderMessages();
+  } catch (err) {
+    console.error('[trade-filter:values]', err);
+    // 0.9.19: единственная попытка на старте оставляла поиск по пету без
+    // индекса ruNames до перезапуска клиента. Даём одну повторную попытку
+    // через 3 с (сервер мог ещё подниматься) и всё равно не зацикливаемся.
+    if (!tradeIndex && !tradeIndexRetried) {
+      tradeIndexRetried = true;
+      tradeIndexReady = false;
+      setTimeout(() => { ensureTradeIndex(); }, 3000);
+    }
+  }
+  return tradeIndex;
+}
+
+/**
+ * Предикат ленты. null — фильтра нет (вкладки server/wfl или пустой фильтр).
+ * Чистая логика матчинга живёт в trade-filter-core.js (jsdom-тесты).
+ */
+function feedFilter() {
+  if (!tradeFilterActive()) return null;
+  const core = window.VoxlyTradeFilter;
+  if (!core) return null;
+  const f = {
+    query: tradeFilterState.query,
+    side: tradeFilterState.side,
+    hunt: tradeFilterState.hunt === true && state.trader.isTrader === true
+  };
+  if (!f.query && !f.hunt) return null;
+  // Свой ник исключаем из поиска «по нику»: иначе фильтр оставлял бы все
+  // собственные сообщения подряд. Поиск по нику — только чужие авторы.
+  const me = String(state.user.username || '').toLowerCase();
+  return (message) => core.matches(message, f, {
+    index: tradeIndex,
+    huntHit: Boolean(message && message.petHuntHit === true),
+    author: String(message && message.author || '').toLowerCase() === me ? '' : (message && message.author)
+  });
+}
+
+function updateTradeFilterUi() {
+  const reset = $('tfReset');
+  if (reset) setOptionalField(reset, Boolean(tradeFilterState.query));
+  document.querySelectorAll('#tfSide .tf-side-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.side === tradeFilterState.side);
+  });
+  const hunt = $('tfHunt');
+  if (hunt) {
+    hunt.classList.toggle('active', tradeFilterState.hunt === true);
+    hunt.classList.toggle('locked', state.trader.isTrader !== true);
+    hunt.title = state.trader.isTrader === true
+      ? 'Оставить только сообщения из «Охоты за петом»'
+      : '🎯 Охота доступна со статусом TRADER (VIP)';
+  }
+}
+
+function applyTradeFilter() {
+  updateTradeFilterUi();
+  // Фильтр меняет состав ленты — показываем её с самого начала, а не в пустоте.
+  autoScrollPinned = true;
+  pendingNew = 0;
+  const box = $('chatBox');
+  if (box) box.scrollTop = 0;
+  renderMessages();
+}
+
+function resetTradeFilter() {
+  tradeFilterState.query = '';
+  tradeFilterState.side = 'all';
+  tradeFilterState.hunt = false;
+  const input = $('tfQuery');
+  if (input) input.value = '';
+  applyTradeFilter();
+}
+
+function updateNewPill() {
+  const pill = $('chatNewPill');
+  if (!pill) return;
+  const paused = autoScrollPinned === false && state.currentTab !== 'wfl';
+  if (!paused || !pendingNew) {
+    pill.hidden = true;
+    pill.classList.remove('paused');
+    return;
+  }
+  pill.hidden = false;
+  pill.classList.add('paused');
+  pill.textContent = `⏸ Пауза · ↓ ${pendingNew}`;
+}
+
+function scrollFeedToBottom() {
+  const box = $('chatBox');
+  autoScrollPinned = true;
+  pendingNew = 0;
+  if (box) box.scrollTop = box.scrollHeight;
+  updateNewPill();
+}
+
+/** Лента прижата к низу? Порог 24 px — тень/округление не считаются уходом. */
+function isFeedAtBottom(box) {
+  if (!box) return true;
+  const height = Number(box.clientHeight) || 0;
+  const scrollHeight = Number(box.scrollHeight) || 0;
+  if (!height || scrollHeight <= height) return true;
+  return scrollHeight - (Number(box.scrollTop) || 0) - height <= 24;
+}
+
+function onFeedScroll() {
+  const box = $('chatBox');
+  if (!box) return;
+  const atBottom = isFeedAtBottom(box);
+  if (atBottom) {
+    autoScrollPinned = true;
+    pendingNew = 0;
+  } else if (autoScrollPinned) {
+    autoScrollPinned = false;
+  }
+  updateNewPill();
+}
+
+/**
+ * Чипы AMVGG вставляют тег в поле ввода: с пробелом, без дублирования.
+ * Возвращает получившееся значение поля (для теста).
+ */
+function insertTradeTag(tag) {
+  const input = $('msgInput');
+  if (!input) return '';
+  const clean = String(tag || '').trim();
+  if (AMVGG_TAGS.indexOf(clean) === -1) return input.value;
+  const current = String(input.value || '');
+  const words = current.trim();
+  // Уже есть этот тег отдельным словом — второй раз не вставляем.
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(`(^|\\s)${escaped}(\\s|$)`, 'i').test(` ${words} `)) return current;
+  let next;
+  if (!current.length) next = clean;
+  else if (/\s$/.test(current)) next = `${current}${clean}`;
+  else next = `${current} ${clean}`;
+  if (next.length > 200) next = next.slice(0, 200);
+  input.value = next;
+  try { input.focus(); } catch (_) { /* ignore */ }
+  return next;
+}
+
+function bindTradeChatUi() {
+  const input = $('tfQuery');
+  if (input) {
+    input.addEventListener('input', () => {
+      if (!input.value) {
+        resetTradeFilter();
+        return;
+      }
+      tradeFilterState.query = input.value;
+      applyTradeFilter();
+      // База догружается и перерисовывает ленту, когда придёт: до этого поиск
+      // по пету не может ничего найти (индекса ещё нет).
+      ensureTradeIndex().then((index) => {
+        if (index && tradeFilterState.query) renderMessages();
+      });
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        resetTradeFilter();
+        input.blur();
+      }
+    });
+  }
+  const reset = $('tfReset');
+  if (reset) reset.addEventListener('click', () => resetTradeFilter());
+
+  const side = $('tfSide');
+  if (side) {
+    side.addEventListener('click', (event) => {
+      const btn = event.target.closest('.tf-side-btn');
+      if (!btn) return;
+      tradeFilterState.side = btn.dataset.side || 'all';
+      applyTradeFilter();
+    });
+  }
+
+  const hunt = $('tfHunt');
+  if (hunt) {
+    hunt.addEventListener('click', () => {
+      if (state.trader.isTrader !== true) {
+        if (window.VoxlyPetHuntUI && typeof window.VoxlyPetHuntUI.notifyLocked === 'function') {
+          window.VoxlyPetHuntUI.notifyLocked();
+        }
+        return;
+      }
+      tradeFilterState.hunt = tradeFilterState.hunt !== true;
+      applyTradeFilter();
+    });
+  }
+
+  const tags = $('tradeTags');
+  if (tags) {
+    tags.addEventListener('click', (event) => {
+      const chip = event.target.closest('.trade-tag');
+      if (!chip) return;
+      insertTradeTag(chip.dataset.tag);
+    });
+  }
+
+  const pill = $('chatNewPill');
+  if (pill) pill.addEventListener('click', () => scrollFeedToBottom());
+
+  const box = $('chatBox');
+  if (box) {
+    // capture: пассивно и всегда после собственного позиционирования render.
+    box.addEventListener('scroll', onFeedScroll, OPTIONAL_FIELD);
+    // Курсор на сообщении — повод остановить прокрутку: читаем и жмём Go.
+    box.addEventListener('mouseenter', () => {
+      if (autoScrollPinned) {
+        autoScrollPinned = false;
+        updateNewPill();
+      }
+    });
+    box.addEventListener('mouseleave', () => {
+      if (isFeedAtBottom(box)) {
+        autoScrollPinned = true;
+        pendingNew = 0;
+      }
+      updateNewPill();
+    });
+  }
+}
+
 function switchTab(tab, element) {
   const isWfl = tab === 'wfl';
   if (!isWfl && !state.messages[tab]) return;
@@ -526,6 +846,18 @@ function switchTab(tab, element) {
   const target = element || document.querySelector(`.tab[data-tab="${tab}"]`);
   if (target) target.classList.add('active');
   $('overlay').classList.toggle('wfl-mode', isWfl);
+  // 0.9.19: фильтр ленты и чипы AMVGG живут только в «Общем Трейд-чате».
+  // Класс trade-mode рулит их CSS, [hidden] — тем же элементам для тестов и
+  // для сред без style.css.
+  $('overlay').classList.toggle('trade-mode', tab === 'trade');
+  setOptionalField($('tradeFilter'), tab === 'trade');
+  setOptionalField($('tradeTags'), tab === 'trade');
+  if (tab === 'trade') {
+    ensureTradeIndex();
+    updateTradeFilterUi();
+  }
+  const newPill = $('chatNewPill');
+  if (newPill && tab !== 'trade') newPill.hidden = true;
   updateInputPlaceholder();
 
   // The WFL tab needs 425 px so both 9-slot columns fit without scrolling;
@@ -1159,9 +1491,16 @@ function updateBannerShown() {
 
 // Main adds UPDATE_BANNER_HEIGHT to the WFL window when the banner is in
 // flow, so nine chips plus the add button keep fitting without a scrollbar.
+// 0.9.19: «Общий Трейд-чат» просит 510 px — там сверху панель фильтра, панель
+// «Охота за петом» и строка чипов AMVGG. «Текущий сервер»/«WFL» остаются на
+// компактной высоте (350/447 + баннер).
 function syncWindowHeight() {
   if (!window.chatAPI || typeof window.chatAPI.setWindowHeight !== 'function') return;
-  window.chatAPI.setWindowHeight(state.currentTab === 'wfl', updateBannerShown());
+  window.chatAPI.setWindowHeight(
+    state.currentTab === 'wfl',
+    updateBannerShown(),
+    state.currentTab === 'trade'
+  );
 }
 
 const updateBannerState = {
@@ -1572,6 +1911,7 @@ function bindEmojiPicker() {
 
 function bindUi() {
   bindEmojiPicker();
+  bindTradeChatUi();
   $('btnSend').addEventListener('click', () => sendMessage());
   $('btnCollapse').addEventListener('click', () => window.chatAPI.toggleCollapse());
   $('btnCancelReport').addEventListener('click', closeReport);
@@ -1681,6 +2021,9 @@ async function init() {
   startPlaytimeTracker();
 
   bindUi();
+  // Тестовый мост: Electron-тест (test-trade-chat.js) подменяет chatAPI/WFLUI
+  // до init(), поэтому здесь отдаём флаг «обработчики навешены».
+  if (window.__VOXLY_TEST_ENV) window.__voxlyBound = true;
   bindAutoFade();
   bindSocketEvents();
   bindUpdateBanner();
@@ -1733,5 +2076,20 @@ async function init() {
     console.error('[init:log]', err);
   }
 }
+
+// 0.9.19: app.js — классический скрипт под 'use strict', и его top-level
+// функции НЕ попадают в window. Для Electron-тестов (test-trade-chat.js)
+// выкладываем минимальный набор в window.__voxlyTest — сам рендерер его не
+// читает и от этого ничего не меняется.
+window.__voxlyTest = {
+  addMessage,
+  switchTab,
+  renderMessages,
+  insertTradeTag,
+  feedFilter,
+  tradeFilterState,
+  setTradeIndex: (index) => { tradeIndex = index; },
+  state: () => state
+};
 
 init();

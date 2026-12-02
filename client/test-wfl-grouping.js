@@ -192,7 +192,8 @@ check('плейсхолдер меняется по вкладке', () => {
   assert.ok(/trade:\s*'Кого меняете или ищете\? \(только трейды\)'/.test(appJs),
     '«Общий Трейд-чат» → трейдовый плейсхолдер');
   assert.ok(/function updateInputPlaceholder\(\)/.test(appJs), 'есть updateInputPlaceholder');
-  assert.ok(/switchTab\([^)]*\)\s*\{[\s\S]{0,900}?updateInputPlaceholder\(\);/.test(appJs),
+  // 0.9.19: трейд-фильтр добавил в switchTab ~700 символов до updateInputPlaceholder.
+  assert.ok(/switchTab\([^)]*\)\s*\{[\s\S]{0,2400}?updateInputPlaceholder\(\);/.test(appJs),
     'плейсхолдер обновляется внутри switchTab');
 });
 

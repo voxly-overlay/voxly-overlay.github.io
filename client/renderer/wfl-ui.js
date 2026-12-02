@@ -616,7 +616,10 @@
 
   function closeSearch() {
     state.search.open = false;
-    els.search.classList.remove('open');
+    // 0.9.19: до init() (или если WFL-панели в DOM нет) els.search === undefined.
+    // WFLUI.deactivate() вызывается из app.js::switchTab(), и без этой защиты
+    // любой переход во вкладку «Общий Трейд-чат» падал с TypeError.
+    if (els.search) els.search.classList.remove('open');
   }
 
   function updateSegments() {

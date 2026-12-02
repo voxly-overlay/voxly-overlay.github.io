@@ -41,7 +41,24 @@
       </button>
     </div>
 
+    <div class="trade-filter" id="tradeFilter" hidden>
+      <div class="trade-filter-row">
+        <div class="tf-search-wrap">
+          <input type="text" id="tfQuery" class="tf-search" maxlength="40" autocomplete="off" placeholder="🔍 Пет или ник...">
+          <button type="button" class="tf-reset" id="tfReset" title="Сбросить фильтр" hidden>×</button>
+        </div>
+        <div class="tf-side" id="tfSide" role="group" aria-label="Сторона сделки">
+          <button type="button" class="tf-side-btn active" data-side="all">Все</button>
+          <button type="button" class="tf-side-btn" data-side="want">Ищут</button>
+          <button type="button" class="tf-side-btn" data-side="offer">Предлагают</button>
+        </div>
+        <button type="button" class="tf-hunt" id="tfHunt" title="Оставить только сообщения из «Охоты за петом» (VIP)">🎯</button>
+      </div>
+    </div>
+
     <div class="chat-messages" id="chatBox"></div>
+
+    <button type="button" class="chat-new-pill" id="chatNewPill" hidden>↓ Новых: 0</button>
 
     <div class="wfl-panel" id="wflPanel">
       <div class="wfl-toolbar">
@@ -127,6 +144,13 @@
         <div class="pet-hunt-results" id="petHuntResults"></div>
         <div class="pet-hunt-status" id="petHuntStatus"></div>
       </div>
+    </div>
+
+    <div class="trade-tags" id="tradeTags" hidden>
+      <button type="button" class="trade-tag" data-tag="+ Add">+ Add</button>
+      <button type="button" class="trade-tag" data-tag="+ Small Add">+ Small Add</button>
+      <button type="button" class="trade-tag" data-tag="Upgrade">Upgrade</button>
+      <button type="button" class="trade-tag" data-tag="Downgrade">Downgrade</button>
     </div>
 
     <div class="chat-input-area">
@@ -254,6 +278,7 @@
   <script src="wfl-ui.js"></script>
   <script src="pet-hunt-core.js"></script>
   <script src="pet-hunt-ui.js"></script>
+  <script src="trade-filter-core.js"></script>
   <script src="join-link.js"></script>
   <script src="app.js"></script>
 </body>

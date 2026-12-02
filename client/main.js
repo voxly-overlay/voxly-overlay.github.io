@@ -40,6 +40,13 @@ const OVERLAY_HEIGHT = 350;
 // WFL needs the full 9-slot columns without scrolling: 350 -> 425 (0.7.4).
 // 0.8.6: +22 px for the Value Mode row (Frost | Ride Pot | Baseless) -> 447.
 const WFL_OVERLAY_HEIGHT = 447;
+// 0.9.19: «Общий Трейд-чат» просит 510 px — панель фильтра, «Охота за петом»
+// и строка чипов AMVGG. Только эта вкладка; server/wfl остаются компактными.
+const TRADE_OVERLAY_HEIGHT = 510;
+// Ручная высота: пользователь может растянуть окно (min 400, max 850).
+const MIN_OVERLAY_HEIGHT = 400;
+const MAX_OVERLAY_HEIGHT = 850;
+const MIN_OVERLAY_WIDTH = 360;
 const OFFSET_X = 14;
 const OFFSET_Y = 62;
 const COLLAPSED_HEIGHT = 38;
@@ -75,6 +82,14 @@ let overlayVisible = false;
 let overlayAllowed = false;
 let collapsed = false;
 let wflExpanded = false;
+// 0.9.19: активна вкладка «Общий Трейд-чат» (renderer сообщает через
+// set-window-height). От неё зависит базовая высота окна.
+let tradeExpanded = false;
+// Высота, которую пользователь выставил вручную (drag края окна).
+// null = авто-режим; сбрасывается при возврате к автоподбору.
+let customOverlayHeight = null;
+// true, пока main сам меняет размер окна (иначе 'resize' счёл бы это ручным).
+let resizingProgrammatically = false;
 let updateBannerVisible = false;
 
 let updateInfo = null;
@@ -326,10 +341,22 @@ function isRobloxReady() {
     Number(e.height) >= MIN_GAME_HEIGHT
   );
 }
+function autoOverlayHeight() {
+  if (wflExpanded) return WFL_OVERLAY_HEIGHT + (updateBannerVisible ? UPDATE_BANNER_HEIGHT : 0);
+  if (tradeExpanded) return TRADE_OVERLAY_HEIGHT + (updateBannerVisible ? UPDATE_BANNER_HEIGHT : 0);
+  return OVERLAY_HEIGHT;
+}
+function clampOverlayHeight(value) {
+  const n = Math.round(Number(value) || 0);
+  if (!n) return autoOverlayHeight();
+  return Math.min(MAX_OVERLAY_HEIGHT, Math.max(MIN_OVERLAY_HEIGHT, n));
+}
 function overlayHeight() {
   if (collapsed) return COLLAPSED_HEIGHT;
-  if (!wflExpanded) return OVERLAY_HEIGHT;
-  return WFL_OVERLAY_HEIGHT + (updateBannerVisible ? UPDATE_BANNER_HEIGHT : 0);
+  // 0.9.19: ручная высота главнее автоподбора, пока пользователь сам её не
+  // сбросит (свернёт окно или переключится на WFL — тот требует свои 447+).
+  if (customOverlayHeight && !wflExpanded) return clampOverlayHeight(customOverlayHeight);
+  return autoOverlayHeight();
 }
 function getRobloxClientDipPoint() {
   if (!isRobloxReady()) return null;
@@ -450,6 +477,15 @@ function computeOverlayPosition() {
     y: Math.min(Math.max(o, r.y), f),
   };
 }
+function setOverlayBounds(next) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  resizingProgrammatically = true;
+  try {
+    mainWindow.setBounds(next, !1);
+  } finally {
+    resizingProgrammatically = false;
+  }
+}
 function setOverlayPosition(e, t) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const o = mainWindow.getBounds(),
@@ -457,35 +493,47 @@ function setOverlayPosition(e, t) {
     r = o.width === OVERLAY_WIDTH && o.height === s,
     i = Math.abs(o.x - e) < POSITION_EPSILON && Math.abs(o.y - t) < POSITION_EPSILON;
   (r && i) ||
-    mainWindow.setBounds(
-      {
-        x: e,
-        y: t,
-        width: OVERLAY_WIDTH,
-        height: s,
-      },
-      !1,
-    );
+    setOverlayBounds({
+      x: e,
+      y: t,
+      width: OVERLAY_WIDTH,
+      height: s,
+    });
 }
 function setOverlayExpanded(expanded) {
   const next = Boolean(expanded);
   if (wflExpanded !== next) {
     wflExpanded = next;
+    // WFL диктует свою высоту — ручной размер трейд-вкладки снимаем.
+    if (next) customOverlayHeight = null;
     applyOverlayHeight();
   }
+}
+function setTradeExpanded(expanded) {
+  const next = Boolean(expanded);
+  if (tradeExpanded === next) return false;
+  tradeExpanded = next;
+  // Смена вкладки отдаёт высоту автоподбору: у «Текущего сервера» и WFL свои
+  // компактные размеры, свой ручной размер применяется на месте (см. resize).
+  customOverlayHeight = null;
+  return true;
 }
 function applyOverlayHeight() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const e = mainWindow.getBounds();
-  mainWindow.setBounds(
-    {
-      x: e.x,
-      y: e.y,
-      width: OVERLAY_WIDTH,
-      height: overlayHeight(),
-    },
-    !1,
-  );
+  // 0.9.19: высоту не отдаём «в размер меньше текущего», если пользователь уже
+  // растянул окно: 510 из ТЗ — минимум, а не принудительный размер. Так окно
+  // не сжимается при переключении вкладок, если его сознательно увеличили.
+  const base = overlayHeight();
+  const nextHeight = customOverlayHeight
+    ? clampOverlayHeight(customOverlayHeight)
+    : base;
+  setOverlayBounds({
+    x: e.x,
+    y: e.y,
+    width: OVERLAY_WIDTH,
+    height: nextHeight,
+  });
   const t = computeOverlayPosition();
   (t && setOverlayPosition(t.x, t.y), sendCollapsedState());
 }
@@ -500,15 +548,14 @@ function toggleCollapse() {
   if (!mainWindow || mainWindow.isDestroyed() || !overlayVisible) return;
   collapsed = !collapsed;
   const e = mainWindow.getBounds();
-  mainWindow.setBounds(
-    {
-      x: e.x,
-      y: e.y,
-      width: OVERLAY_WIDTH,
-      height: overlayHeight(),
-    },
-    !1,
-  );
+  // Разворот из полоски: ручной размер сохраняем, авто-высоту считаем заново.
+  if (!collapsed && customOverlayHeight) customOverlayHeight = clampOverlayHeight(customOverlayHeight);
+  setOverlayBounds({
+    x: e.x,
+    y: e.y,
+    width: OVERLAY_WIDTH,
+    height: overlayHeight(),
+  });
   const t = computeOverlayPosition();
   (t && setOverlayPosition(t.x, t.y), sendCollapsedState(), updateTrayMenu());
 }
@@ -703,7 +750,13 @@ function createWindow() {
     frame: !1,
     thickFrame: !1,
     transparent: !0,
-    resizable: !1,
+    // 0.9.19: окно можно растягивать по высоте; ширина держится 360-380,
+    // ручная высота запоминается (см. 'resize' ниже и overlayHeight()).
+    resizable: !0,
+    minWidth: MIN_OVERLAY_WIDTH,
+    maxWidth: OVERLAY_WIDTH,
+    minHeight: MIN_OVERLAY_HEIGHT,
+    maxHeight: MAX_OVERLAY_HEIGHT,
     skipTaskbar: !1,
     alwaysOnTop: !0,
     show: !1,
@@ -728,7 +781,23 @@ function createWindow() {
   const t = path.join(__dirname, 'assets', 'icon.png');
   (fs.existsSync(t) && mainWindow.setIcon(t),
     mainWindow.setAlwaysOnTop(!0, 'screen-saver'),
-    mainWindow.setMinimumSize(1, 1),
+    mainWindow.setMinimumSize(MIN_OVERLAY_WIDTH, MIN_OVERLAY_HEIGHT),
+    mainWindow.setResizable(!0),
+    // 0.9.19: ручная высота. Пока идёт наш собственный setBounds, resize — не
+    // пользовательский: флаг resizingProgrammatically отсекает ложные записи.
+    mainWindow.on('resize', () => {
+      if (resizingProgrammatically || !mainWindow || mainWindow.isDestroyed()) return;
+      if (collapsed) return;
+      const bounds = mainWindow.getBounds();
+      const target = clampOverlayHeight(bounds.height);
+      if (target !== bounds.height) {
+        resizingProgrammatically = true;
+        mainWindow.setBounds({ x: bounds.x, y: bounds.y, width: OVERLAY_WIDTH, height: target }, !1);
+        resizingProgrammatically = false;
+      }
+      customOverlayHeight = target;
+      sendCollapsedState();
+    }),
     mainWindow.setVisibleOnAllWorkspaces(!0, {
       visibleOnFullScreen: !0,
     }),
@@ -817,9 +886,16 @@ const et = app.requestSingleInstanceLock();
   ipcMain.on('overlay:toggle-collapse', () => toggleCollapse()),
   ipcMain.on('set-window-height', (e, t) => {
     if (!t || typeof t != 'object' || typeof t.wfl != 'boolean') return;
-    const o = (t.banner === !0) !== updateBannerVisible;
-    ((updateBannerVisible = t.banner === !0),
-      wflExpanded !== t.wfl ? setOverlayExpanded(t.wfl) : o && applyOverlayHeight());
+    const bannerChanged = (t.banner === !0) !== updateBannerVisible;
+    updateBannerVisible = t.banner === !0;
+    // 0.9.19: трейд-вкладка просит 510 px. Высоту применяем только когда
+    // «активный» режим реально сменился или пришёл/ушёл баннер обновления.
+    const tradeChanged = typeof t.trade === 'boolean' ? setTradeExpanded(t.trade) : false;
+    if (wflExpanded !== t.wfl) {
+      setOverlayExpanded(t.wfl);
+    } else if (bannerChanged || tradeChanged) {
+      applyOverlayHeight();
+    }
   }),
   ipcMain.handle('app:get-config', () => ({
     serverUrl: SERVER_URL,
