@@ -5,6 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Voxly • TRADER Admin</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
   <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
@@ -60,6 +61,11 @@
           <strong class="stat-value" id="statTotalKeys">—</strong>
           <span class="stat-sub" id="statKeysSub">в базе</span>
         </article>
+        <article class="stat-card accent">
+          <span class="stat-label">🚩 Открытых жалоб</span>
+          <strong class="stat-value" id="statOpenReports">—</strong>
+          <span class="stat-sub" id="statOpenReportsSub">ждут решения модератора</span>
+        </article>
         <article class="stat-card">
           <span class="stat-label">Жалоб за сессию</span>
           <strong class="stat-value" id="statReports">—</strong>
@@ -70,6 +76,22 @@
           <strong class="stat-value" id="statReferrals">—</strong>
           <span class="stat-sub" id="statReferralsSub">приглашено / квалифицировано</span>
         </article>
+      </section>
+
+      <section class="panel reports-panel">
+        <div class="keys-head">
+          <h2>🚩 Жалобы игроков</h2>
+          <div class="reports-head-actions">
+            <span class="pill" id="reportsPill">открытых: 0</span>
+            <button type="button" class="ghost small" id="btnClearClosed">Очистить закрытые</button>
+          </div>
+        </div>
+        <p class="panel-sub">
+          Лестница наказаний: 1-й инцидент → мут 1 ч · 2-й → мут 24 ч · 3-й и далее → бан HWID + IP.
+          Авто-эскалация срабатывает только по ≥3 уникальным HWID за 24 ч.
+        </p>
+        <div class="reports-list" id="reportsList"></div>
+        <p class="empty" id="reportsEmpty" hidden>Жалоб пока нет.</p>
       </section>
 
       <section class="panel">

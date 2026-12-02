@@ -1,17 +1,15 @@
 #!/usr/bin/env node
 /**
- * One-off Discord server setup for Voxly.
+ * One-off Discord server setup for Voxly (v2: closed showcase + embeds).
  *
  * Uses plain fetch against Discord REST API v10 — no discord.js, no deps.
  *
  * Usage:
- *   BOT_TOKEN="<bot token>" GUILD_ID="<server id>" node server/scripts/setup-discord.js
- *   ... or pass them as --token / --guild flags.
+ *   BOT_TOKEN="<токен>" GUILD_ID="<id сервера>" node server/scripts/setup-discord.js
  *
- * Never commit the token: pass it via env or the flags; nothing is written to disk.
- *
- * The script is idempotent: channels are looked up by name, existing ones are
- * reused (permissions/moderated are patched), pins are only added when absent.
+ * Never commit the token: pass it via env; nothing is written to disk.
+ * Idempotent: channels are looked up by name, permissions are patched,
+ * old bot "простыни" are deleted and replaced by pinned embed cards.
  */
 'use strict';
 
@@ -116,11 +114,10 @@ const P = {
   EMBED_LINKS: 1n << 14n,
   ATTACH_FILES: 1n << 15n,
   READ_MESSAGE_HISTORY: 1n << 16n,
-  USE_EXTERNAL_EMOJIS: 1n << 18n,
   ADD_REACTIONS: 1n << 6n,
   MENTION_EVERYONE: 1n << 17n,
-  MANAGE_MESSAGES: 1n << 13n,
   CREATE_PUBLIC_THREADS: 1n << 34n,
+  CREATE_PRIVATE_THREADS: 1n << 35n,
   SEND_MESSAGES_IN_THREADS: 1n << 38n
 };
 
@@ -128,109 +125,98 @@ function bits(...list) {
   return list.reduce((acc, bit) => acc | bit, 0n).toString();
 }
 
-/** allow/deny for @everyone. Read-only channels deny send-family bits explicitly. */
+/** allow/deny for @everyone. Read-only showcase: only view + history. */
 function everyoneOverwrites(allow, deny) {
   return [{ id: GUILD_ID, type: 0, allow: allow.toString(), deny: deny.toString() }];
 }
 
 const READ_ONLY = everyoneOverwrites(
-  P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY | P.ADD_REACTIONS,
-  P.SEND_MESSAGES | P.SEND_MESSAGES_IN_THREADS | P.CREATE_PUBLIC_THREADS | P.MENTION_EVERYONE
+  P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY,
+  P.SEND_MESSAGES | P.SEND_MESSAGES_IN_THREADS | P.CREATE_PUBLIC_THREADS |
+    P.CREATE_PRIVATE_THREADS | P.ADD_REACTIONS
 );
 
-const OPEN_CHAT = everyoneOverwrites(
-  P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES | P.ATTACH_FILES |
-    P.EMBED_LINKS | P.ADD_REACTIONS | P.USE_EXTERNAL_EMOJIS | P.SEND_MESSAGES_IN_THREADS,
-  P.MENTION_EVERYONE
-);
+const BRAND = 0xff6b00; // #FF6B00 — фирменный цвет Voxly
+const SITE = 'https://voxly-overlay.github.io';
 
 const CATEGORY_NAME = 'Voxly';
 
 const CHANNELS = [
   {
     name: 'инфо-и-скачать',
-    topic: 'Описание Voxly Overlay, первый запуск и статус обновлений.',
+    topic: 'Voxly Overlay: описание, первый запуск и вечная ссылка на актуальную версию.',
     overwrites: READ_ONLY
   },
   {
     name: 'vip-trader',
-    topic: 'Статус TRADER (VIP): авто-сканер трейдов и золотой ник в чате.',
+    topic: 'Статус TRADER (VIP): охота за петами, телепорт Go, градиенты и рефералы.',
     overwrites: READ_ONLY
   },
   {
-    name: 'баги-и-отзывы',
-    topic: 'Скриншоты и баг-репорты. Медленный режим: 30 секунд.',
-    overwrites: OPEN_CHAT,
-    rateLimitPerUser: 30
-  },
-  {
-    name: 'помощь',
-    topic: 'Вопросы по запуску оверлея и активации ключей TRADER.',
-    overwrites: OPEN_CHAT
+    name: 'правила-и-соглашение',
+    topic: 'Краткие правила общения и ссылки на полные юридические документы.',
+    overwrites: READ_ONLY
   }
 ];
 
-const POSTS = {
+// Старые открытые чаты, превращённые в витрину, удаляем.
+const REMOVED_CHANNELS = ['баги-и-отзывы', 'помощь'];
+
+const EMBEDS = {
   'инфо-и-скачать': [
-    '**🎮 Voxly Overlay — чат и торговля в Adopt Me**',
-    '',
-    '**Что это:** прозрачный оверлей поверх Roblox. Чат «Текущий сервер» + общий трейд-чат RU,' +
-      ' калькулятор WFL и скан трейда.',
-    '',
-    '**Первый запуск:**',
-    '1. Скачайте `Voxly-Portable-x64.exe` и положите в отдельную папку (переносить можно вместе с папкой).',
-    '2. Запустите — Windows спросит права администратора (нужно для оверлея над игрой).',
-    '3. Зайдите в Adopt Me: иконка появится в системном трее, а оверлей всплывёт над игрой.',
-    '4. Окно закрывается только через трей (правый клик → «Выход»).',
-    '',
-    '**Обновления ставятся автоматически:** клиент сам проверяет новую версию и показывает баннер' +
-      ' «Доступно обновление». Скачивать заново ничего не нужно.',
-    '',
-    '**Русский поиск:** в WFL можно искать по-русски — `череп`, `кристал эгг`, `райд зелье`.',
-    '',
-    'Проблемы — в #баги-и-отзывы, вопросы по установке — в #помощь.'
-  ].join('\n'),
+    {
+      title: 'Voxly — русский оверлей и WFL-калькулятор поверх Adopt Me!',
+      color: BRAND,
+      description:
+        '**Что умеет оверлей**\n' +
+        '💬 Русский чат по текущему серверу (`jobId`)\n' +
+        '🌐 «Общий Трейд-чат» между всеми игроками Voxly\n' +
+        '🧮 Встроенный WFL-калькулятор на **946 предметов** — русский и английский поиск, режимы `Frost | Ride Pot | Baseless`\n' +
+        '🛡️ Умная модерация: без мата, ссылок и спама\n' +
+        '📋 Копирование ника в 1 клик\n' +
+        '🎨 4 бесплатных цвета ника\n' +
+        '🔄 Авто-обновление с проверкой `SHA-256`\n\n' +
+        '**Как запустить (4 шага)**\n' +
+        '1️⃣ Скачать `Voxly-Overlay.exe` с официального сайта — вечная ссылка на актуальный релиз.\n' +
+        '2️⃣ Запустить файл. Если Windows SmartScreen насторожится: **«Подробнее» → «Выполнить в любом случае»**.\n' +
+        '3️⃣ Подтвердить права администратора — они нужны, чтобы рисовать оверлей поверх окна Roblox.\n' +
+        '4️⃣ Зайти в Adopt Me! — оверлей появится автоматически. Сворачивается и закрывается через иконку в системном трее.\n\n' +
+        '**Официальные ссылки**\n' +
+        `• Сайт: ${SITE}\n` +
+        `• Пользовательское соглашение: ${SITE}/terms.html\n` +
+        `• Правила использования: ${SITE}/rules.html\n\n` +
+        'Скачивать заново при обновлениях не нужно — клиент сам скачает и поставит новую версию.'
+    }
+  ],
   'vip-trader': [
-    '**⭐ Статус TRADER (VIP)**',
-    '',
-    'Что входит:',
-    '• Золотой ник и тег **TRADER** в чате — вас видно, вам доверяют.',
-    '• Авто-сканер трейдов (**Beta**): оверлей распознаёт предметы в открытом окне трейда,' +
-      ' заполняет WFL-калькулятор за вас и считает ценность сделки.',
-    '• Привязка ключа к вашему ПК — статус сохраняется после перезапуска и переустановки.',
-    '',
-    '**Как активировать:**',
-    '1. Откройте оверлей → кнопка **VIP** в шапке.',
-    '2. Вставьте ключ `VOXLY-XXXX-XXXX-XXXX` → «Активировать».',
-    '3. Ключ привязывается к этому ПК при первой активации, срок начинает идти с неё же.',
-    '',
-    '**Купить ключ:** <ссылка на покупку будет добавлена здесь>',
-    '',
-    'Сканер трейдов пока в Beta: возможны неточности на похожих петах. Баг-репорты — в #баги-и-отзывы.'
-  ].join('\n'),
-  'баги-и-отзывы': [
-    '**🐞 Баги, скриншоты и отзывы**',
-    '',
-    'Пишите сюда, если что-то работает криво. Чтобы починить быстрее, приложите:',
-    '• скриншот или короткое видео окна Voxly (и Roblox, если проблема в оверлее);',
-    '• версию из шапки оверлея (`Voxly v0.7.x`);',
-    '• что делали перед багом — какой трейд, какая вкладка, был ли скан.',
-    '',
-    'Медленный режим 30 секунд: одно вдумчивое сообщение вместо десяти мелких спасибо 🙏',
-    '',
-    'Отзывы и идеи тоже сюда — читаем всё.'
-  ].join('\n'),
-  'помощь': [
-    '**❓ Помощь по установке и ключам**',
-    '',
-    'Спрашивайте здесь:',
-    '• оверлей не появляется над игрой / не виден в игре;',
-    '• антивирус или SmartScreen ругается на Portable-сборку;',
-    '• ключ не активируется, ошибка `INVALID_KEY` / `HWID_MISMATCH` / `EXPIRED`;',
-    '• чат пишет «Восстанавливаем связь с сервером».',
-    '',
-    'Приложите текст ошибки и версию клиента — так ответим быстрее.'
-  ].join('\n')
+    {
+      title: 'TRADER (VIP) — охота за петами и трейд на автопилоте',
+      color: BRAND,
+      description:
+        '🔍 **Охота за петом** — отслеживайте до 3 желаемых петов со словоформами в реальном времени. Звуковой сигнал и подсветка **🎯 ОХОТА** не дадут пропустить сделку.\n\n' +
+        '🟢 **Телепорт в 1 клик (кнопка `Go`)** — мгновенный переход прямо на сервер продавца в Adopt Me! из общего трейд-чата.\n\n' +
+        '🎨 **Эксклюзивные градиенты рамки ника** — Золото, Неон, Мега-перелив и Алмаз в настройках профиля.\n\n' +
+        '🎁 **Реферальная программа (`VOX-XXXXXX`)** — приглашайте друзей и получайте бесплатные часы VIP-доступа.\n\n' +
+        '**Активация:** откройте оверлей → кнопка `VIP` в шапке → вставьте ключ `VOXLY-...` → «Активировать». Ключ привязывается к вашему ПК (HWID) и не сгорает после перезапуска.'
+    }
+  ],
+  'правила-и-соглашение': [
+    {
+      title: 'Правила общения и использования Voxly',
+      color: BRAND,
+      description:
+        '**Запрещено в чате оверлея:**\n' +
+        '⛔ Мат, оскорбления и травля участников\n' +
+        '🔗 Ссылки и реклама любых сторонних ресурсов\n' +
+        '📣 Спам, флуд и капс-крик\n' +
+        '🎣 Скам: обман при сделках, фейковые «продажи»\n' +
+        '💸 RMT — продажа предметов и петов за реальные деньги\n\n' +
+        'Нарушения приводят к блокировке чата, ключа или HWID.\n\n' +
+        '**Полные документы:**\n' +
+        `• Правила использования: ${SITE}/rules.html\n` +
+        `• Пользовательское соглашение: ${SITE}/terms.html`
+    }
+  ]
 };
 
 async function ensureCategory() {
@@ -260,42 +246,21 @@ async function removeVoiceChannels() {
 }
 
 /**
- * Removes the stock Discord scaffolding users always end up with: empty
- * default categories ("Текстовые каналы" / "Голосовые каналы" / Text Channels)
- * and the auto-created `#основной` / `#general` when it carries no messages.
- * Channels we created live under the Voxly category and are never touched.
+ * Удаляет старые открытые чаты (#баги-и-отзывы, #помощь): сервер переводится
+ * в закрытую витрину, обратная связь собирается вне Discord.
  */
-async function cleanupStockChannels() {
+async function removeLegacyChatChannels() {
   const channels = await api('GET', `/guilds/${GUILD_ID}/channels`);
-  const ours = new Set([CATEGORY_NAME, ...CHANNELS.map((c) => c.name)]);
-  const stockNames = new Set(['основной', 'general', 'текстовые каналы', 'голосовые каналы',
-    'text channels', 'voice channels', 'правила', 'rules']);
-
-  for (const ch of channels) {
-    const name = String(ch.name || '').toLowerCase();
-    if (ours.has(ch.name)) continue;
-    const isCategory = ch.type === 4;
-    const isEmptyCategory = isCategory && !channels.some((c) => c.parent_id === ch.id);
-    const isStockChannel = ch.type === 0 && stockNames.has(name);
-
-    if (!isEmptyCategory && !isStockChannel) continue;
-
-    if (isStockChannel) {
-      const msgs = await api('GET', `/channels/${ch.id}/messages?limit=10`).catch(() => []);
-      // type 7 (GUILD_MEMBER_JOIN) — служебная плашка о боте, не пользовательский контент.
-      const real = Array.isArray(msgs) ? msgs.filter((m) => m.type !== 7 && m.type !== 8) : [];
-      if (real.length > 0) {
-        console.log(`[чистка] #${ch.name}: есть сообщения, оставляю`);
-        continue;
-      }
-    }
+  const legacy = channels.filter((c) => c.type === 0 && REMOVED_CHANNELS.includes(c.name));
+  for (const ch of legacy) {
     try {
       await api('DELETE', `/channels/${ch.id}`);
-      console.log(`[чистка] удалён "${ch.name}" (${ch.id})`);
+      console.log(`[закрытие] удалён открытый чат #${ch.name} (${ch.id})`);
     } catch (err) {
-      console.error(`[чистка] не удалось удалить "${ch.name}": ${err.message}`);
+      console.error(`[закрытие] не удалось удалить #${ch.name}: ${err.message}`);
     }
   }
+  if (!legacy.length) console.log('[закрытие] открытых чатов из старой структуры нет');
 }
 
 async function ensureChannel(spec, categoryId) {
@@ -307,12 +272,12 @@ async function ensureChannel(spec, categoryId) {
     topic: spec.topic,
     parent_id: categoryId || null,
     permission_overwrites: spec.overwrites,
-    rate_limit_per_user: spec.rateLimitPerUser || 0
+    rate_limit_per_user: 0
   };
   const existing = channels.find((c) => c.type === 0 && c.name === spec.name);
   if (existing) {
     const updated = await api('PATCH', `/channels/${existing.id}`, payload);
-    console.log(`[канал] обновлён #${spec.name} (${existing.id})`);
+    console.log(`[канал] обновлён #${spec.name} (${existing.id}) — read-only витрина`);
     return updated;
   }
   const created = await api('POST', `/guilds/${GUILD_ID}/channels`, payload);
@@ -320,26 +285,31 @@ async function ensureChannel(spec, categoryId) {
   return created;
 }
 
-async function publishPost(channel) {
-  const text = POSTS[channel.name];
-  if (!text) return;
+/**
+ * Стирает старые текстовые «простыни» бота (в т.ч. с упоминанием устаревшего
+ * Voxly-Portable-x64.exe) и публикует вместо них embed-карточки.
+ */
+async function refreshPosts(channel) {
+  const cards = EMBEDS[channel.name];
+  if (!cards) return;
 
-  // Дедуп по реальной истории: GET /channels/:id/pins отдаёт {items:[...]} и на
-  // части серверов приходит пустым, поэтому сверяемся с последними сообщениями.
-  const recent = await api('GET', `/channels/${channel.id}/messages?limit=50`).catch(() => []);
-  const head = text.slice(0, 40);
-  const already = (Array.isArray(recent) ? recent : []).some(
-    (m) => m.author && m.author.bot && typeof m.content === 'string' &&
-      m.content.slice(0, 40) === head
-  );
-  if (already) {
-    console.log(`[пост] #${channel.name}: сообщение уже опубликовано, пропускаю`);
-    return;
+  const recent = await api('GET', `/channels/${channel.id}/messages?limit=100`).catch(() => []);
+  let deletedOld = 0;
+  for (const m of Array.isArray(recent) ? recent : []) {
+    const isBot = m.author && m.author.bot;
+    const mentionsOldExe = typeof m.content === 'string' && m.content.includes('Voxly-Portable-x64.exe');
+    if (isBot || mentionsOldExe) {
+      await api('DELETE', `/channels/${channel.id}/messages/${m.id}`).catch(() => {});
+      deletedOld++;
+      await sleep(250);
+    }
   }
+  if (deletedOld) console.log(`[пост] #${channel.name}: удалено старых сообщений: ${deletedOld}`);
 
-  const msg = await api('POST', `/channels/${channel.id}/messages`, { content: text });
+  const embedPayload = { embeds: cards };
+  const msg = await api('POST', `/channels/${channel.id}/messages`, embedPayload);
   await api('PUT', `/channels/${channel.id}/pins/${msg.id}`);
-  console.log(`[пост] #${channel.name}: опубликовано и закреплено (${msg.id})`);
+  console.log(`[пост] #${channel.name}: embed опубликован и закреплён (${msg.id})`);
 }
 
 async function setGuildIcon() {
@@ -373,13 +343,14 @@ async function main() {
   console.log(`[start] сервер ${GUILD_ID}, API v10`);
 
   const me = await api('GET', '/users/@me');
-  console.log(`[бот] авторизован как ${me.username}#${me.discriminator || '0'} (${me.id})`);
+  console.log(`[бот] авторизован как ${me.username} (${me.id})`);
 
   const guild = await api('GET', `/guilds/${GUILD_ID}`);
-  console.log(`[сервер] ${guild.name} (участников: ${guild.approximate_member_count || '?'})`);
+  console.log(`[сервер] ${guild.name}`);
 
   await setGuildIcon();
   await removeVoiceChannels();
+  await removeLegacyChatChannels();
 
   const category = await ensureCategory();
   const channels = [];
@@ -388,11 +359,8 @@ async function main() {
   }
 
   for (const ch of channels) {
-    await publishPost(ch);
+    await refreshPosts(ch);
   }
-
-  // Чистка стандартных заготовок — только после того, как наши каналы на месте.
-  await cleanupStockChannels();
 
   const infoChannel = channels.find((c) => c.name === 'инфо-и-скачать');
   const inviteUrl = await ensureInvite(infoChannel);
@@ -405,7 +373,7 @@ async function main() {
 main().catch(async (err) => {
   console.error('\n[ОШИБКА]', err.message);
   if (err.status === 401) console.error('→ Токен недействителен или сброшен. Перевыпустите в Developer Portal.');
-  if (err.status === 403) console.error('→ У бота нет прав. Нужны: Manage Channels, Manage Roles, Manage Guild, Create Instant Invite.');
+  if (err.status === 403) console.error('→ У бота нет прав. Нужны: Manage Channels, Manage Roles, Manage Guild, Create Instant Invite, Manage Messages.');
   if (err.status === 404) console.error('→ Бот не добавлен на сервер или GUILD_ID неверный.');
   process.exit(1);
 });

@@ -30,7 +30,8 @@
     },
     askCooldownUntil: 0,
     switchTab: null,
-    notify: null
+    notify: null,
+    onReady: null
   };
 
   const scan = {
@@ -106,6 +107,15 @@
     state.status = 'ready';
     state.updatedAt = payload.updatedAt || '';
     state.source = payload.source || origin;
+    // 0.9.5: база готова -> сообщаем подписчикам (чат перерисовывает иконки,
+    // которые не смог нарисовать до загрузки каталога).
+    if (typeof state.onReady === 'function') {
+      try {
+        state.onReady(state.items);
+      } catch (err) {
+        console.error('[wfl:onready]', err);
+      }
+    }
     renderAll();
     if (state.search.open) renderSearchResults();
     return true;
@@ -274,6 +284,27 @@
     }
   }
 
+  // 0.9.6: мини-иконка предмета в строке сделки. Единственный источник URL —
+  // VoxlyItemVisuals.getItemIconUrl (тот же, что в пикере и в чате), цепочка
+  // фолбэков — VoxlyItemVisuals.applyIconToImg.
+  function appendChipIcon(chip, item) {
+    const visuals = window.VoxlyItemVisuals;
+    if (!visuals || typeof visuals.iconFor !== 'function') return;
+    const icon = visuals.iconFor(item);
+    const src = typeof visuals.getItemIconUrl === 'function'
+      ? visuals.getItemIconUrl(item)
+      : (icon && icon.url);
+    if (!src) return;
+    const img = make('img', 'wfl-chip-icon');
+    img.alt = '';
+    img.draggable = false;
+    img.loading = 'eager'; // 0.9.8: как и в чате — окно может быть скрыто
+    img.decoding = 'async';
+    if (typeof visuals.applyIconToImg === 'function') visuals.applyIconToImg(img, icon);
+    else img.src = src;
+    chip.appendChild(img);
+  }
+
   function renderChips(side) {
     const container = side === 'offer' ? els.offerChips : els.wantChips;
     const list = sideEntries(side);
@@ -292,15 +323,20 @@
       const chip = make('div', grouped ? 'wfl-chip wfl-chip-grouped' : 'wfl-chip');
       if (grouped) chip.dataset.count = String(group.count);
 
-      appendTags(chip, item, group.variant, group.potion);
+      appendChipIcon(chip, item);
 
-      const name = make('span', 'wfl-chip-name', item.name);
-      name.title = grouped ? `${item.name} ×${group.count}` : item.name;
+      // 0.9.5: короткое имя зелий (Fly Potion / Ride Potion) и в списках сторон.
+      const shownName = window.WFL.shortPotionName(item.name);
+      const name = make('span', 'wfl-chip-name', shownName);
+      name.title = grouped ? `${shownName} ×${group.count}` : shownName;
       chip.appendChild(name);
 
       if (grouped) {
         chip.appendChild(make('span', 'wfl-chip-count', window.WFL.quantityLabel(group.count)));
       }
+
+      // 0.9.9: порядок как в чате — иконка, название, затем бейджи [M][F][R].
+      appendTags(chip, item, group.variant, group.potion);
 
       const price = grouped
         ? window.WFL.groupValue(group, state.byId)
@@ -539,15 +575,17 @@
 
       const row = make('button', 'wfl-result');
       row.type = 'button';
-      // 0.9.4: иконка предмета перед названием (источник — amvgg, как в сканере).
+      // 0.9.6: иконка предмета перед названием — тот же getItemIconUrl, что в
+      // строках сторон и в чате (серверная копия amvgg + цепочка фолбэков).
       const icon = window.VoxlyItemVisuals
         ? window.VoxlyItemVisuals.iconFor(item)
         : null;
       if (icon) {
         const img = make('img', 'wfl-result-icon');
         img.alt = '';
-        img.src = icon.url;
         img.draggable = false;
+        if (window.VoxlyItemVisuals.applyIconToImg) window.VoxlyItemVisuals.applyIconToImg(img, icon);
+        else img.src = icon.url;
         row.dataset.iconPrimary = icon.primary;
         if (icon.fallback) row.dataset.iconFallback = icon.fallback;
         row.appendChild(img);
@@ -697,6 +735,7 @@
   function init(options = {}) {
     state.switchTab = options.switchTab || null;
     state.notify = options.notify || null;
+    state.onReady = typeof options.onReady === 'function' ? options.onReady : null;
 
     els.panel = $('wflPanel');
     els.verdict = $('wflVerdict');

@@ -49,6 +49,7 @@ const RENDERER_DIR = path.join(ROOT, 'renderer');
 // Порядок загрузки в index.html — сохраняем его при минификации.
 const RENDERER_FILES = [
   'wfl-core.js',
+  'item-visuals.js',
   'wfl-ui.js',
   'pet-hunt-core.js',
   'pet-hunt-ui.js',
@@ -77,8 +78,9 @@ function copyDir(from, to) {
  * классов, поэтому `app.isPackaged`-ветки и отладочные логи не теряют
  * читаемость в стектрейсах.
  */
-function minifyFile(sourcePath, targetPath) {
-  const result = esbuild.transformSync(fs.readFileSync(sourcePath, 'utf8'), {
+function minifyFile(sourcePath, targetPath, { scope = false } = {}) {
+  const code = fs.readFileSync(sourcePath, 'utf8');
+  const result = esbuild.transformSync(code, {
     loader: 'js',
     minifyWhitespace: true,
     minifySyntax: true,
@@ -90,9 +92,21 @@ function minifyFile(sourcePath, targetPath) {
     charset: 'utf8',
     target: 'node18'
   });
+  let out = result.code;
+  // 0.8.9 — критично для рендерера. Все renderer/*.js грузятся в ОДНОЙ глобальной
+  // области (`<script src>`, не модули), поэтому `minifyIdentifiers` выдавал
+  // `const a` в app.js и `const a` в join-link.js → «Identifier 'a' has already
+  // been declared» на первом же файле, app.js не исполнялся вообще, и оверлей
+  // навсегда застревал на «Voxly • Подключение...». Оборачиваем минифицированный
+  // рендерер в IIFE: каждый файл получает собственный scope, публичный API
+  // (window.WFLUI / VoxlyPetHuntUI / VoxlyJoin) и глобальные события работают как
+  // раньше, а коллизии имён между файлами становятся невозможны.
+  if (scope) {
+    out = `(function(){\n${out}\n})();\n`;
+  }
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.writeFileSync(targetPath, result.code, 'utf8');
-  return { from: fs.statSync(sourcePath).size, to: Buffer.byteLength(result.code) };
+  fs.writeFileSync(targetPath, out, 'utf8');
+  return { from: fs.statSync(sourcePath).size, to: Buffer.byteLength(out) };
 }
 
 function main() {
@@ -119,13 +133,18 @@ function main() {
   for (const file of RENDERER_FILES) {
     const src = path.join(RENDERER_DIR, file);
     if (!fs.existsSync(src)) throw new Error(`staging: отсутствует renderer/${file}`);
-    const sizes = minifyFile(src, path.join(OUT, 'renderer', file));
+    const sizes = minifyFile(src, path.join(OUT, 'renderer', file), { scope: true });
     before += sizes.from;
     after += sizes.to;
   }
   // Любые другие JS/HTML/CSS в renderer (если появятся) копируются без правок.
+  // 0.9.10: только настоящий web-код. `.bak`/`.orig`/`.*.tmp` в renderer/ не
+  // должны попадать в asar — ранее копия `item-visuals.js.bak` уезжала в
+  // пакет вместе с боевым файлом.
+  const STAGING_SKIP_RE = /(\.bak|\.orig|\.old|\.tmp|\.swp|~)$/i;
   for (const entry of fs.readdirSync(RENDERER_DIR)) {
     if (RENDERER_FILES.includes(entry) || entry === 'index.html' || entry === 'style.css') continue;
+    if (STAGING_SKIP_RE.test(entry)) continue;
     const src = path.join(RENDERER_DIR, entry);
     if (fs.statSync(src).isFile()) fs.copyFileSync(src, path.join(OUT, 'renderer', entry));
   }

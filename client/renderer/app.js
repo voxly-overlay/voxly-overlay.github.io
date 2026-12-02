@@ -11,13 +11,26 @@ const FALLBACK_USER = {
 };
 
 const ADOPT_ME_PLACE_ID = '920587237';
+// 0.9.13: официальные плейсы Adopt Me! (universeId 383310974). Телепорт в
+// Trading Hub — это другой placeId, поэтому оверлей и «Текущий сервер» должны
+// считать «в игре» весь белый список, а не только основной остров.
+// Источник истины — window.VoxlyJoin.ADOPT_ME_PLACE_IDS (join-link.js).
+const ADOPT_ME_PLACES = Object.freeze({
+  920587237: 'Adopt Me!',
+  101395111990323: 'Trading Hub v2',
+  132388544979740: 'Trading Hub'
+});
+const ADOPT_ME_PLACE_IDS = Object.freeze(Object.keys(ADOPT_ME_PLACES));
+// 0.9.10: версия контракта item-visuals, которую умеет этот app.js.
+// Рендер ленты разрешён только когда window.VoxlyItemVisuals.RENDER_API_VERSION
+// совпадает: иначе в собранный asar уехала старая IIFE (0.9.4 — бейджи ДО
+// имени, без иконок), и чат должен показать строку как обычный текст.
+const ITEM_VISUALS_API_VERSION = '0.9.10';
 const IDLE_FADE_MS = 5000;
 const LOCAL_RULES_ID = 'local-rules';
 const CHAT_RULES_TEXT = '🛡 Правила Voxly: запрещены мат, оскорбления, обман (скам), любая реклама и ссылки на сторонние сайты/соцсети. Нарушители автоматически блокируются.';
 
-const PLACE_NAMES = {
-  920587237: 'Adopt Me!'
-};
+const PLACE_NAMES = ADOPT_ME_PLACES;
 
 const state = {
   currentTab: 'server',
@@ -49,6 +62,10 @@ const state = {
 function appVersion() {
   const match = /roblox-chat-overlay-client\/([\d.]+)/.exec(navigator.userAgent || '');
   return match ? match[1] : '0.0.0';
+}
+
+function isAdoptMePlace(placeId) {
+  return ADOPT_ME_PLACE_IDS.indexOf(String(placeId == null ? '' : placeId)) !== -1;
 }
 
 function placeLabel(placeId) {
@@ -114,15 +131,53 @@ function updateHeader() {
   $('statusDot').classList.toggle('offline', !state.connected);
 }
 
+// 0.9.7: иконки предметов должны быть абсолютными URL (страница — file://).
+// Держим базовый адрес сервера в VoxlyItemVisuals в актуальном состоянии.
+function syncItemVisualsServerBase(explicitUrl) {
+  const visuals = window.VoxlyItemVisuals;
+  if (!visuals || typeof visuals.setServerBase !== 'function') return null;
+  let url = explicitUrl;
+  if (!url) {
+    try {
+      url = window.chatAPI.getServerUrl();
+    } catch (err) {
+      url = '';
+    }
+  }
+  const applied = visuals.setServerBase(url);
+  // Сменился адрес — иконки в чате надо перерисовать с новыми URL.
+  if (applied !== syncItemVisualsServerBase.last) {
+    syncItemVisualsServerBase.last = applied;
+    chatLookupSource = null;
+    if (state.messages[state.currentTab]) renderMessages();
+  }
+  return applied;
+}
+syncItemVisualsServerBase.last = null;
+
 // 0.9.4: карта предметов для чата (иконки/бейджи). Держим в одном месте,
 // чтобы не пересобирать Map на каждое сообщение при каждой перерисовке.
 let chatLookupCache = null;
 let chatLookupSource = null;
+// 0.9.11: база цен живёт в window.WFLUI.items() (wfl-ui.js: «0.9.4: доступ к
+// базе цен для рендера чата»). Раньше здесь читался window.VoxlyWFL, которого
+// не существует: chatLookup() всегда возвращал ПУСТОЙ Map, поэтому в живом окне
+// предметы не распознавались и иконки не рисовались (видны были только бейджи).
+function wflItemsSource() {
+  if (window.WFLUI && typeof window.WFLUI.items === 'function') {
+    const items = window.WFLUI.items();
+    if (items && items.length) return items;
+  }
+  if (window.VoxlyWFL && typeof window.VoxlyWFL.items === 'function') {
+    const items = window.VoxlyWFL.items();
+    if (items && items.length) return items;
+  }
+  return null;
+}
+
 function chatLookup() {
   try {
-    const source = window.VoxlyWFL && typeof window.VoxlyWFL.items === 'function'
-      ? window.VoxlyWFL.items()
-      : null;
+    const source = wflItemsSource();
     if (!source) return chatLookupCache || new Map();
     if (chatLookupSource !== source) {
       chatLookupSource = source;
@@ -141,6 +196,9 @@ function renderMessages() {
   const box = $('chatBox');
   const list = state.messages[state.currentTab] || [];
   const fragment = document.createDocumentFragment();
+  // 0.9.5: один lookup на всю отрисовку. Раньше chatLookup() вызывался внутри
+  // forEach и Map пересобиралась на каждое сообщение.
+  const lookup = chatLookup();
 
   if (!list.length && !state.connectionDown) {
     const empty = document.createElement('div');
@@ -226,10 +284,13 @@ function renderMessages() {
       const text = document.createElement('span');
       // 0.9.4: безопасная сегментация — бейджи M/N/F/R, иконки предметов.
       // Только DOM-элементы (textContent), никакого innerHTML на message.text.
+      // 0.9.10: рендер разрешён только актуальной IIFE. Если в asar уехала
+      // старая item-visuals.js (0.9.4 — бейджи ДО имени, без иконок), чат
+      // рисует строку как обычный текст, а не «[F][R] Owl».
       const visuals = window.VoxlyItemVisuals;
-      if (visuals && visuals.renderInto) {
+      if (visuals && visuals.renderInto && visuals.RENDER_API_VERSION === ITEM_VISUALS_API_VERSION) {
         text.className = 'msg-text';
-        visuals.renderInto(text, ` ${message.text}`, { lookup: chatLookup() });
+        visuals.renderInto(text, ` ${message.text}`, { lookup });
       } else {
         text.textContent = ` ${message.text}`;
       }
@@ -239,6 +300,8 @@ function renderMessages() {
       // трейд-чате, и только если сервер прислал валидный jobId.
       if (state.currentTab === 'trade') {
         const join = (message.join && typeof message.join === 'object') ? message.join : {};
+        // 0.9.13: фолбэк только когда сервер вообще не прислал placeId —
+        // иначе «Go» уводил бы из Trading Hub на основной остров.
         const joinPlace = join.placeId || message.placeId || ADOPT_ME_PLACE_ID;
         const joinJob = join.jobId || message.jobId || '';
         const isOwn = String(message.author).toLowerCase() === String(state.user.username).toLowerCase();
@@ -443,7 +506,7 @@ function ensureRulesNotice(channel = state.currentTab) {
 // 0.9.0: плейсхолдер строки ввода зависит от активной вкладки.
 const INPUT_PLACEHOLDERS = {
   server: 'Написать в чат (ссылки и мат запрещены).',
-  trade: 'Напишите, кого меняете или ищете (только трейды)...',
+  trade: 'Кого меняете или ищете? (только трейды)',
   wfl: 'Написать в чат (ссылки и мат запрещены).'
 };
 
@@ -1169,7 +1232,7 @@ function isAdoptMeState(data) {
   return Boolean(
     data &&
     data.inGame === true &&
-    String(data.placeId || '') === ADOPT_ME_PLACE_ID &&
+    isAdoptMePlace(data.placeId) &&
     data.jobId
   );
 }
@@ -1228,6 +1291,8 @@ function applyLogState(data, notify) {
 function bindSocketEvents() {
   window.chatAPI.on('connect', () => {
     state.connected = true;
+    // 0.9.7: адрес сервера мог измениться — обновляем базу иконок.
+    syncItemVisualsServerBase();
     updateHeader();
     hideConnectionStatus();
   });
@@ -1484,6 +1549,10 @@ function bindUi() {
 
 async function init() {
   state.user.hwid = window.chatAPI.getHwid();
+  // 0.9.7: страница живёт на file://, поэтому иконки предметов обязаны быть
+  // абсолютными URL. Сначала узнаём адрес сервера и отдаём его рендереру
+  // визуалов — иначе относительный /api/amvgg-icons резолвился в file:///C:/…
+  syncItemVisualsServerBase();
   // Восстанавливаем сохранённый стиль ника ДО первого join, чтобы он ушёл
   // в auth и не «слетал» после перезапуска клиента.
   state.frameStyle = loadFrameStyle();
@@ -1494,6 +1563,7 @@ async function init() {
       state.version = String(config.version);
       updateHeader();
     }
+    if (config && config.serverUrl) syncItemVisualsServerBase(config.serverUrl);
   } catch (err) {
     console.error('[init:config]', err);
   }
@@ -1521,7 +1591,15 @@ async function init() {
   if (window.WFLUI) {
     window.WFLUI.init({
       switchTab: (tab) => switchTab(tab),
-      notify: (type, text) => pushNotice(type, text)
+      notify: (type, text) => pushNotice(type, text),
+      // 0.9.5: каталог цен грузится сразу при старте (не при открытии вкладки).
+      // Когда он готов — перерисовываем чат, чтобы иконки появились у сообщений,
+      // пришедших раньше базы.
+      onReady: () => {
+        chatLookupSource = null;
+        chatLookupCache = null;
+        if (state.currentTab !== 'wfl') renderMessages();
+      }
     });
   }
   updateHeader();

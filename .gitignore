@@ -24,6 +24,8 @@ server/data/*.json.bak
 !server/data/adoptme-values.builtin.json
 !server/data/adoptme-values.json
 !server/data/icon-hashes.json
+# 0.9.6: кеш иконок предметов с amvgg — рантайм-данные, не в репозиторий.
+server/data/item-icons-cache/
 *.sqlite
 *.sqlite3
 *.db
@@ -51,3 +53,7 @@ Tuna/*.exe
 
 # --- Сторонние бинарники (не исходники проекта)  ---
 Tuna/
+
+# --- Локальные артефакты Windows (ярлыки с абсолютными путями, отладочные пробы) ---
+*.lnk
+client/_probe.js

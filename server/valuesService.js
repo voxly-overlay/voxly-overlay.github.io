@@ -26,8 +26,15 @@ const REFRESH_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 30 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 25000;
 const MAX_HTML_BYTES = 15 * 1024 * 1024;
-// AMVGG "Frost" scale: Frost Dragon regular FR = 1.0, every pet is a fraction
-// of Frost Dragon (Turtle regular FR = 0.0901). Never rescale to arbitrary points.
+// AMVGG publishes every page on the **Baseless** scale: Frost Dragon regular is
+// 1.775 Baseless, Crystal Egg 0.0004, Ride-A-Pet Potion 0.007. The site's own
+// calculator headline shows that 1.775 constant. The other two modes on amvgg
+// are derived from Baseless with two fixed divisors:
+//   Frost    = baseless / 1.775    (Frost Dragon -> 1.0, Ride Pot -> 0.0039)
+//   Ride Pot = baseless / 0.007    (Ride Pot -> 1.0, 18x Crystal Egg -> 1.0286)
+// Never rescale to arbitrary points: the client divides by the same constants.
+const BASELESS_PER_FROST = 1.775;
+const BASELESS_RIDE_POTION = 0.007;
 const FROST_ANCHOR = 1;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
@@ -38,6 +45,13 @@ let refreshInFlight = null;
 
 function round4(value) {
   return Math.round(Number(value || 0) * 10000) / 10000;
+}
+
+// 0.9.1: 4 знака мало для мелких предметов — Crystal Egg на шкале amvgg это
+// 0.0004 Baseless = 0.00022535 Frost, и округление до 0.0002 ломает разницу
+// 18x Egg vs Ride Pot. Цены храним с 6 знаками, показываем красиво отдельно.
+function round6(value) {
+  return Math.round(Number(value || 0) * 1000000) / 1000000;
 }
 
 function parseNumber(value) {
@@ -90,14 +104,21 @@ function withRuNames(payload) {
   return { ...applyRuNames(payload).payload, ruNamesVersion: RU_NAMES_VERSION };
 }
 
+/** 0.9.1: applies the stale-duplicate cleanup to any database (disk or builtin). */
+function sanitizePayload(payload) {
+  if (!payload || !Array.isArray(payload.items)) return payload;
+  const items = normalizePotionDuplicates(payload.items);
+  return items.length === payload.items.length ? payload : { ...payload, items };
+}
+
 function loadFromDisk() {
   if (cache) return cache;
   try {
-    cache = withRuNames(validatePayload(loadJsonFile(VALUES_PATH)));
+    cache = sanitizePayload(withRuNames(validatePayload(loadJsonFile(VALUES_PATH))));
   } catch (err) {
     console.error('[values] main database is unavailable, using built-in fallback:', err.message);
     try {
-      cache = withRuNames(loadBuiltIn());
+      cache = sanitizePayload(withRuNames(loadBuiltIn()));
     } catch (fallbackErr) {
       console.error('[values] built-in fallback is unavailable:', fallbackErr.message);
       cache = { version: 1, source: 'empty', updatedAt: new Date().toISOString(), items: [] };
@@ -179,7 +200,9 @@ function parseAmvggItemsHtml(html) {
 }
 
 function flatValues(value) {
-  const flat = round4(parseNumber(value) || 0);
+  // 0.9.1: яйца/еда/подарки храним с 6 знаками — Crystal Egg это 0.000225,
+  // при 4 знаках он превращался в 0.0002 и ломал расчёт 18х Egg.
+  const flat = round6(parseNumber(value) || 0);
   const bucket = { noPot: flat, r: flat, f: flat, fr: flat };
   return { regular: { ...bucket }, neon: { ...bucket }, mega: { ...bucket } };
 }
@@ -206,7 +229,7 @@ function convertListItems(records, category, ruMap, resolveCategory) {
     const name = String((record && record.name) || '').trim();
     if (!name || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
-    const flat = round4(parseNumber(record.value) || 0);
+    const flat = baselessToFrost(record.value);
     if (!flat) continue;
     const resolvedCategory = typeof resolveCategory === 'function'
       ? resolveCategory(name, category)
@@ -243,16 +266,35 @@ function previousCategoryItems(items, page) {
   return (items || []).filter((item) => item && wanted.has(item.category));
 }
 
+/**
+ * 0.9.1: amvgg HTML carries raw **Baseless** numbers. Convert every record with
+ * one shared, explicit model so all categories (pets, eggs, food, gifts) land on
+ * the same scale and 18x Crystal Egg (0.0072) can never masquerade as 0.0072
+ * Frost — it becomes 0.00406 Frost / 1.0286 Ride Pot.
+ */
+function baselessToFrost(baseless) {
+  return round6((Number(baseless) || 0) / BASELESS_PER_FROST);
+}
+
 function scaleSourceValue(record) {
+  // Kept for compatibility: a record on the Frost scale needs no rescaling.
   const frostValue = parseNumber(record && record.regularValue);
   return frostValue ? FROST_ANCHOR / frostValue : 1;
 }
 
 function buildValuesFromRecord(record, scale) {
-  const scaled = (value, fallback) => {
+  // Source numbers are already Baseless (the same scale amvgg.com renders), so
+  // the canonical Baseless→Frost conversion is the only transform applied.
+  // `scale` stays in the signature for API compatibility but must not double
+  // divide (that turned Frost Dragon 1.775 into 0.5634 in the 0.9.1 build).
+  void scale;
+  const toFrost = (value) => {
     const n = parseNumber(value);
-    if (n === null) return fallback;
-    return round4(n * scale);
+    return n === null ? null : baselessToFrost(n);
+  };
+  const scaled = (value, fallback) => {
+    const n = toFrost(value);
+    return n === null ? fallback : n;
   };
 
   const regularFr = scaled(record.regularValue, 0);
@@ -318,6 +360,9 @@ function mergeBuiltInExtras(items, builtIn) {
     if (!extra || !extra.name) continue;
     if (names.has(extra.name.toLowerCase())) continue;
     // Non-pet items (Ride Potion, Fly Potion, ...) are not listed on amvgg.
+    // 0.9.1: the built-in "Ride Potion" carried a stale 0.0158 and shadowed the
+    // live Ride-A-Pet Potion (0.007) in every lookup. Never reintroduce it —
+    // `normalizePotionDuplicates` maps that alias onto the live potion instead.
     if (extra.category !== 'pet') {
       items.push(extra);
       names.add(extra.name.toLowerCase());
@@ -414,6 +459,7 @@ async function refreshFromAmvgg() {
       }
 
       mergeBuiltInExtras(items, builtIn);
+      items = normalizePotionDuplicates(items);
       if (items.length < 100) throw new Error(`amvgg produced only ${items.length} valid items`);
 
       // 0.7.7: финальный проход — у каждого предмета (включая пришедшие из
@@ -508,8 +554,67 @@ function getStatus() {
   };
 }
 
+/**
+ * 0.9.1/0.9.2: зелья в двух источниках называются по-разному. Живой amvgg знает
+ * `Ride-A-Pet Potion` (0.007 Baseless) и `Fly-A-Pet Potion` (0.013 Baseless), а
+ * встроенный fallback держит старые `Ride Potion` (0.0158) и `Fly Potion`
+ * (0.0463) — с завышенными ценами. Если оставить дубликаты, поиск по имени
+ * находит именно их и завышает стоимость в 2–6 раз.
+ *
+ * Проход оставляет канонические карточки, переназначает id дубликата на неё
+ * (старые сохранённые сделки продолжают резолвиться) и добавляет короткие
+ * поисковые алиасы `Ride Potion` / `Fly Potion` в `ruNames` канона.
+ */
+const POTION_ALIASES = [
+  { stale: 'ride potion', canonical: 'ride-a-pet potion' },
+  { stale: 'fly potion', canonical: 'fly-a-pet potion' }
+];
+
+function normalizePotionDuplicates(items) {
+  if (!Array.isArray(items)) return items;
+
+  // Канонический id по каждому алиасу + куда ушли устаревшие записи.
+  const byAlias = new Map();
+  for (const alias of POTION_ALIASES) {
+    const canonical = items.find((item) => item && String(item.name).toLowerCase() === alias.canonical);
+    if (canonical) byAlias.set(alias.stale, canonical);
+  }
+  if (!byAlias.size) return items;
+
+  const filtered = [];
+  const seen = new Set();
+  for (const item of items) {
+    if (!item || !item.name) continue;
+    const name = String(item.name).toLowerCase();
+    const canonical = byAlias.get(name);
+    if (canonical) {
+      // Устаревшая карточка: id переназначаем на канон, саму запись выбрасываем.
+      item.id = canonical.id;
+      continue;
+    }
+    if (seen.has(name)) continue; // прочие точные дубли имён
+    seen.add(name);
+    filtered.push(item);
+  }
+
+  // Короткие алиасы — чтобы «Fly Potion» / «Ride Potion» находили канон.
+  for (const [stale, canonical] of byAlias) {
+    if (!Array.isArray(canonical.ruNames)) canonical.ruNames = [];
+    const shortLabel = stale.replace(/\b\w/g, (c) => c.toUpperCase()); // 'fly potion' -> 'Fly Potion'
+    const tags = new Set(canonical.ruNames.map((tag) => String(tag).toLowerCase()));
+    if (!tags.has(stale)) canonical.ruNames.push(stale);
+    if (!tags.has(shortLabel.toLowerCase())) canonical.ruNames.push(shortLabel);
+  }
+  return filtered;
+}
+
 module.exports = {
   VALUES_PATH,
+  round6,
+  BASELESS_PER_FROST,
+  BASELESS_RIDE_POTION,
+  baselessToFrost,
+  normalizePotionDuplicates,
   withRuNames,
   ruNamesFor,
   AMVGG_URL,

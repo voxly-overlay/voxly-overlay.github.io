@@ -638,3 +638,194 @@ tbody tr:hover {
     max-width: none;
   }
 }
+/* ===== Reports (модерация жалоб) ========================================== */
+
+.reports-panel .reports-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.reports-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.report-card {
+  background: var(--panel-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-card.status-open {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.04);
+}
+
+.report-card.status-rejected {
+  opacity: 0.68;
+}
+
+.report-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.report-time {
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.report-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.report-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.report-name {
+  font-weight: 700;
+}
+
+.report-ladder {
+  font-size: 12px;
+}
+
+.report-meta {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.report-reason {
+  font-size: 13px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 2px solid rgba(239, 68, 68, 0.5);
+  border-radius: 6px;
+  word-break: break-word;
+}
+
+.report-context {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.report-context summary {
+  cursor: pointer;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  user-select: none;
+}
+
+.report-context summary:hover {
+  color: var(--gold);
+}
+
+.context-list {
+  padding: 4px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.context-msg {
+  font-size: 12.5px;
+  line-height: 1.4;
+  padding: 3px 8px;
+  border-radius: 5px;
+  color: #cbd5e1;
+  word-break: break-word;
+}
+
+.context-target {
+  background: rgba(239, 68, 68, 0.12);
+  border-left: 2px solid var(--red);
+  color: #fecaca;
+}
+
+.context-author {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.context-target .context-author {
+  color: #fca5a5;
+}
+
+.report-punishment {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.report-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.report-btn {
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.report-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.report-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.report-btn.warn {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+}
+
+.report-btn.mute {
+  border-color: rgba(59, 130, 246, 0.4);
+  background: rgba(59, 130, 246, 0.12);
+  color: #bfdbfe;
+}
+
+.report-btn.danger {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.10);
+  color: #fca5a5;
+}
+
+.report-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.report-btn.strong {
+  font-weight: 700;
+}

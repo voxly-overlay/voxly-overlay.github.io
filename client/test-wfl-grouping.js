@@ -134,11 +134,12 @@ check('WFL-сообщение группирует одинаковые пред
   const want = WFL.groupEntries(entryOf(ridePotion, 'regular', 'fr', 1))
     .map((g) => WFL.groupedName(WFL.chatName(index.get(g.itemId), g.variant, g.potion), g.count));
   const message = WFL.buildTradeMessage(offer, want);
-  // 0.9.4: без скобок, стрелка «→», короткое имя зелья.
+  // 0.9.12: без префикса «WFL:», без скобок, стрелка «→», короткое имя зелья.
   assert.strictEqual(
     message,
-    'WFL: Отдаю Crystal Egg ×6 → Мне дают Ride Potion'
+    'Отдаю Crystal Egg ×6 → Мне дают Ride Potion'
   );
+  assert.ok(!/^WFL:/.test(message), '0.9.12: префикс «WFL:» больше не добавляется');
   assert.ok(!/[\[\]]/.test(message), 'в сообщении нет квадратных скобок');
   assert.ok(!/->/.test(message), 'нет ASCII-стрелки ->');
   assert.ok(message.includes('→'), 'стрелка «→» на месте');
@@ -187,10 +188,11 @@ check('плейсхолдер меняется по вкладке', () => {
   const appJs = read('renderer/app.js');
   assert.ok(/server:\s*'Написать в чат \(ссылки и мат запрещены\)\.'/.test(appJs),
     '«Текущий сервер» → обычный плейсхолдер');
-  assert.ok(/trade:\s*'Напишите, кого меняете или ищете \(только трейды\)\.\.\.'/.test(appJs),
+  // 0.9.5: длинный текст обрезался в поле ввода — плейсхолдер сокращён.
+  assert.ok(/trade:\s*'Кого меняете или ищете\? \(только трейды\)'/.test(appJs),
     '«Общий Трейд-чат» → трейдовый плейсхолдер');
   assert.ok(/function updateInputPlaceholder\(\)/.test(appJs), 'есть updateInputPlaceholder');
-  assert.ok(/updateInputPlaceholder\(\);[\s\S]{0,80}?switchTab|switchTab\([\s\S]{0,400}?updateInputPlaceholder\(\);/.test(appJs),
+  assert.ok(/switchTab\([^)]*\)\s*\{[\s\S]{0,900}?updateInputPlaceholder\(\);/.test(appJs),
     'плейсхолдер обновляется внутри switchTab');
 });
 

@@ -38,11 +38,83 @@ const BLOCKED_CONTACTS = [
 ];
 
 // Short markers are matched by word boundaries only: adding "вк" as a
-// substring would block innocent words like "вклад".
+// substring would block innocent words like "вклад". Транслит/латиница тоже
+// идут сюда (а не в подстрочный BLOCKED_CONTACTS), иначе "ds"/"tg"/"vk" ломают
+// обычные латинские слова ("kids", "widgets"), а "инста"/"тикток" — формы слов.
 const BLOCKED_CONTACT_WORDS = [
-  'тг', 'tg', 'телега', 'телеграм', 'telegram',
-  'дс', 'ds', 'дискорд', 'вк', 'vk',
-  'ватсап', 'whatsapp', 'инста'
+  // русские
+  'тг', 'тгк', 'телега', 'телеграм', 'телеграмм',
+  'дс', 'дискорд', 'дискордик',
+  'вк', 'вконтакте',
+  'инст', 'инста', 'инстаграм',
+  'тикток', 'тт', 'ютуб', 'ют',
+  'ватсап', 'вайбер',
+  // латиница / транслит
+  'tg', 'tgk', 'telega', 'telegram', 'ds', 'discord',
+  'vk', 'vkontakte', 'inst', 'insta', 'tiktok', 'yt', 'youtube',
+  'whatsapp', 'viber'
+];
+
+// Маркеры площадок, которые надо ловить и с приставками: "в телеге",
+// "инсте", "из дискорда". Для них проверяем не только границы слова, но и
+// основу внутри слова с русским окончанием (см. hasPlatformStem).
+const BLOCKED_PLATFORM_STEMS = [
+  'тгк', 'телег', 'телегра', 'дискорд', 'вконтакт',
+  'инстагра', 'инсте', 'инсту', 'инстой', 'тикток', 'тиктока',
+  'ютуб', 'ватсап', 'вайбер'
+];
+
+// Номера и длинные коды: >= 7 цифр подряд, учитывая пробелы, дефисы, точки,
+// скобки и "+" между цифрами. Короткие числа (123, 2500) и дробные цены
+// (0.0072) под шаблон не попадают.
+const LONG_DIGIT_RUN = /(?<!\d)(?:\+?\d[\s\-().]*){7,}/;
+const PHONE_TEMPLATES = [
+  /(?<!\d)\+7(?:\D{0,2}\d){10}/,          // +7 999 123-45-67
+  /(?<!\d)\+?\d{10,15}(?!\d)/,            // 998746387746 / 79991234567
+  /(?<!\d)8[\s\-()]*9(?:\D{0,2}\d){8,}/,  // 8 999 123 45 67 / 8-999-...
+  /(?<!\d)998(?:\D{0,2}\d){9}/            // 998 xx xxx xx xx
+];
+
+// Цифры прописью: >= 3 числительных подряд, в т.ч. слитно
+// ("девятьчетырисемь122") и с цифрами вперемешку ("два 3 четыре").
+const NUMBER_WORDS = [
+  'ноль', 'один', 'одна', 'одно', 'два', 'две', 'три', 'четыре', 'четыри',
+  'пять', 'шесть', 'семь', 'восемь', 'девять'
+];
+const NUMBER_WORD_SEQUENCE = new RegExp(
+  `(?:${NUMBER_WORDS.join('|')}|\\d+)(?:[\\s._\\-]*(?:${NUMBER_WORDS.join('|')}|\\d+)){2,}`,
+  'i'
+);
+
+// 18+ / NSFW: стоп-слова оскорбительного/сексуального характера. Проверяются
+// ТОЛЬКО по границам слова (hasWord), поэтому "аналогия" не блокируется.
+// Включают связки вида "продам секс" — достаточно одного слова в связке.
+const ADULT_NSFW_WORDS = [
+  // 18+ RU
+  'секс', 'порно', 'хентай', 'эротик',
+  'минет', 'куни', 'анал', 'орал', 'мастурб', 'дроч', 'конч', 'сперм',
+  'пенис', 'вагин', 'сиськ', 'титьк', 'путан', 'шлюх', 'шалав',
+  // 18+ EN
+  'sex', 'porn', 'hentai', 'erotic', 'anal', 'oral', 'cum',
+  'penis', 'vagina', 'boobs', 'tits', 'whore', 'slut', 'dick', 'cock', 'pussy'
+];
+
+// Русские грубые глаголы: основы заданы так, чтобы входить в формы с
+// приставкой (вытрах/отсос/посос), но не в невинные слова:
+//   трах- → трах/трахаю/трахать/трахну/вытрах, НЕ "страх"/"страховка";
+//   сос-  → сосу/соси/сосать/сосет/сосёт/сосал + приставоч. отсос/посос,
+//           НЕ "сосед"/"сосна"/"сосиска"/"насос"/"пылесос".
+const ADULT_NSFW_STEMS = [
+  // трах-/вытрах- с любой русской формой на конце (трахаю, трахать, трахну).
+  // Страх/страховка/штраф не подходят: перед "трах" нет ни начала слова, ни
+  // приставки "вы" — см. проверку в findAdultNsfw.
+  'трах\\w*',
+  'вытрах\\w*',
+  // "соси" отдельно — после него не может идти буква ("сосиска" пропускается),
+  // а "сосу"/"сосёшь"/"сосал" — точные формы глагола.
+  'сос(?:у|и(?![а-яё])|ешь|ёт|ал|ут|ать|а[лн]?)',
+  '(?:от|по|под|рас|про)?сос(?:ал|ать|ут|ёт|ет)\\w*',
+  '(?:от|по|под|рас|про)сос\\w*'
 ];
 
 // Roots are intentionally broad: they catch most inflections.
@@ -108,6 +180,13 @@ function hasWord(text, word) {
   return new RegExp(`(^|[^а-яёa-z])${escaped}([^а-яёa-z]|$)`, 'i').test(text);
 }
 
+function hasPlatformStem(text, stem) {
+  const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Русская основа перед окончанием: "в телеге", "напиши в инсту" — ловим.
+  // Латинские буквы рядом не допускаем, чтобы не цеплять транслит-слова.
+  return new RegExp(`(^|[^а-яёa-z])${escaped}`, 'i').test(text);
+}
+
 function findBlockedContact(text) {
   const compact = compactText(text);
 
@@ -118,6 +197,33 @@ function findBlockedContact(text) {
   const lower = normalizeText(text);
   for (const word of BLOCKED_CONTACT_WORDS) {
     if (hasWord(lower, word)) return word;
+  }
+  for (const stem of BLOCKED_PLATFORM_STEMS) {
+    if (hasPlatformStem(lower, stem)) return stem;
+  }
+
+  return null;
+}
+
+/**
+ * Номера телефонов, длинные коды и цифры прописью.
+ * @returns {string|null} код: 'DIGIT_RUN' | 'NUMBER_WORDS'
+ */
+function findHiddenContacts(text) {
+  const raw = String(text ?? '');
+
+  if (LONG_DIGIT_RUN.test(raw)) return 'DIGIT_RUN';
+  if (PHONE_TEMPLATES.some((re) => re.test(raw))) return 'DIGIT_RUN';
+
+  // Точки/подчёркивания внутри последовательностей считаем разделителями,
+  // но "0.0072" не должно распадаться на числительные — цифровые токены
+  // при этом склеиваются обратно в одно число.
+  const lower = normalizeText(raw);
+  if (NUMBER_WORD_SEQUENCE.test(lower)) {
+    // "2 500" и "10 000" — числа, а не попытка спрятать цифры прописью;
+    // пропускаем, если в найденном фрагменте нет ни одного слова-числительного.
+    const match = lower.match(NUMBER_WORD_SEQUENCE);
+    if (match && /[а-яё]/i.test(match[0])) return 'NUMBER_WORDS';
   }
 
   return null;
@@ -136,6 +242,27 @@ function findProfanity(text) {
   const lower = normalizeText(text);
   if (INSULT_WORDS.some((word) => hasWord(lower, word))) return true;
   return TRANSLIT_PROFANITY_ROOTS.some((root) => hasLatinRoot(lower, root));
+}
+
+/**
+ * 18+ / NSFW: стоп-слова по границам слова + грубые глагольные формы.
+ * @returns {string|null} найденный маркер (для detail) или null
+ */
+function findAdultNsfw(text) {
+  const lower = normalizeText(text);
+
+  for (const word of ADULT_NSFW_WORDS) {
+    if (hasWord(lower, word)) return word;
+  }
+
+  // "трах" внутри слова допустим только с приставкой "вы" (вытрахнул) —
+  // иначе "страх", "страховка", "штраф" дали бы ложные срабатывания.
+  for (const stem of ADULT_NSFW_STEMS) {
+    const re = new RegExp(`(?<![а-яёa-z])${stem}`, 'i');
+    if (re.test(lower)) return stem;
+  }
+
+  return null;
 }
 
 function findScam(text) {
@@ -202,13 +329,33 @@ function checkMessage(input) {
     return {
       ok: false,
       code: 'CONTACT',
-      reason: 'Ссылки, домены, соцсети и контакты (@) строго запрещены.',
+      reason: 'Ссылки, домены, соцсети и контакты (@, ТГ, ДС) строго запрещены.',
       detail: contact
+    };
+  }
+
+  const hidden = findHiddenContacts(raw);
+  if (hidden) {
+    return {
+      ok: false,
+      code: hidden,
+      reason: 'Номера телефонов, длинные коды и цифры прописью строго запрещены.',
+      detail: hidden
     };
   }
 
   if (findProfanity(raw)) {
     return { ok: false, code: 'PROFANITY', reason: 'Сообщение содержит мат или оскорбления.' };
+  }
+
+  const nsfw = findAdultNsfw(raw);
+  if (nsfw) {
+    return {
+      ok: false,
+      code: 'NSFW',
+      reason: 'Контент 18+, NSFW и сексуальные предложения в чате запрещены.',
+      detail: nsfw
+    };
   }
 
   if (findScam(raw)) {
@@ -246,7 +393,9 @@ module.exports = {
   checkMessage,
   normalizeText,
   findBlockedContact,
+  findHiddenContacts,
   findProfanity,
+  findAdultNsfw,
   findScam,
   findBadEmoji
 };

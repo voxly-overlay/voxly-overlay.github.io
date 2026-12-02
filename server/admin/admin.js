@@ -12,6 +12,8 @@ const state = {
   referrals: null,
   query: '',
   generated: [],
+  reports: [],
+  reportsStats: null,
   pollTimer: null
 };
 
@@ -227,6 +229,14 @@ function renderStats() {
   $('statReports').textContent = String(stats.sessionReports);
   $('statReportsSub').textContent = `за последние 15 мин: ${stats.reportsLast15Min}`;
 
+  const reportAgg = stats.reports || {};
+  const openReports = Number(stats.openReports || reportAgg.open || 0);
+  if ($('statOpenReports')) $('statOpenReports').textContent = String(openReports);
+  if ($('statOpenReportsSub')) {
+    $('statOpenReportsSub').textContent =
+      `всего ${reportAgg.total || 0} · за 24 ч ${reportAgg.last24h || 0}`;
+  }
+
   const referrals = stats.referrals || {};
   const statReferrals = $('statReferrals');
   if (statReferrals) statReferrals.textContent = String(referrals.invited || 0);
@@ -418,25 +428,213 @@ function renderGenerated() {
   }
 }
 
+/* ===== Reports ============================================================ */
+
+const REPORT_STATUS_LABELS = {
+  open: 'Открыта',
+  warned: 'Предупреждён',
+  muted: 'Мут выдан',
+  banned: 'Забанен',
+  rejected: 'Отклонена (ложная)'
+};
+
+function formatTime(ts) {
+  if (!ts) return '—';
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return '—';
+  return `${pad2(date.getDate())}.${pad2(date.getMonth() + 1)}.${String(date.getFullYear()).slice(2)} ` +
+    `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+function badge(className, text) {
+  return el('span', `badge ${className}`, text);
+}
+
+function renderReportCard(report) {
+  const card = el('article', `report-card status-${report.status}`);
+  const head = el('div', 'report-head');
+  head.appendChild(el('span', 'report-time', formatTime(report.at)));
+  head.appendChild(badge(report.status === 'open' ? 'new' : 'expired', REPORT_STATUS_LABELS[report.status] || report.status));
+  const channelLabel = report.channel === 'trade' ? 'трейд-чат' : 'серверный чат';
+  head.appendChild(el('span', 'dim report-channel', channelLabel));
+  card.appendChild(head);
+
+  // На кого
+  const targetRow = el('div', 'report-row');
+  const targetLabel = el('span', 'report-label', 'На кого:');
+  targetRow.appendChild(targetLabel);
+  const targetName = el('strong', 'report-name', report.target.username || '—');
+  targetRow.appendChild(targetName);
+  if (report.target.isVip) targetRow.appendChild(badge('active', 'VIP'));
+  targetRow.appendChild(badge('new', `уник. жалоб: ${report.target.uniqueReporters24h || 0}`));
+  if (report.target.confirmedViolations > 0) {
+    targetRow.appendChild(badge('revoked', `нарушений: ${report.target.confirmedViolations}`));
+  }
+  if (report.target.ladder && report.status === 'open') {
+    targetRow.appendChild(el('span', 'dim report-ladder', `лестница → ${report.target.ladder.label}`));
+  }
+  if (report.target.online) targetRow.appendChild(badge('active', 'онлайн'));
+  card.appendChild(targetRow);
+
+  const targetMeta = el('div', 'report-meta');
+  targetMeta.appendChild(el('span', 'mono', `HWID: ${report.target.hwidMasked || '—'}`));
+  targetMeta.appendChild(el('span', 'mono', `IP: ${report.target.ip || '—'}`));
+  card.appendChild(targetMeta);
+
+  // От кого
+  const reporterRow = el('div', 'report-row');
+  reporterRow.appendChild(el('span', 'report-label', 'От кого:'));
+  reporterRow.appendChild(el('strong', 'report-name', report.reporter.username || '—'));
+  if (report.reporter.suspiciousReporter) {
+    reporterRow.appendChild(badge('revoked', '⚠️ Возможный слив / частый жалобщик'));
+  }
+  reporterRow.appendChild(el('span', 'dim report-ladder',
+    `жалоб всего: ${report.reporter.total || 0} · ложных: ${report.reporter.falseReportsCount || 0}`));
+  card.appendChild(reporterRow);
+
+  const reporterMeta = el('div', 'report-meta');
+  reporterMeta.appendChild(el('span', 'mono', `HWID: ${report.reporter.hwidMasked || '—'}`));
+  reporterMeta.appendChild(el('span', 'mono', `IP: ${report.reporter.ip || '—'}`));
+  reporterMeta.appendChild(el('span', 'mono', `за 24 ч: ${report.reporter.sentLast24h || 0}`));
+  card.appendChild(reporterMeta);
+
+  // Причина
+  const reasonBlock = el('div', 'report-reason');
+  reasonBlock.appendChild(el('span', 'report-label', 'Причина:'));
+  reasonBlock.appendChild(el('span', '', ` ${report.reason || '—'}`));
+  card.appendChild(reasonBlock);
+
+  // Контекст чата
+  const details = document.createElement('details');
+  details.className = 'report-context';
+  if (report.status === 'open') details.open = true;
+  const summary = document.createElement('summary');
+  summary.textContent = `Контекст чата (${(report.context || []).length} сообщ.)`;
+  details.appendChild(summary);
+  const list = el('div', 'context-list');
+  if (!report.context || !report.context.length) {
+    list.appendChild(el('p', 'dim', 'Сообщений в буфере не было.'));
+  } else {
+    for (const msg of report.context) {
+      const line = el('div', msg.isTarget ? 'context-msg context-target' : 'context-msg');
+      line.appendChild(el('span', 'context-author', `${msg.author}:`));
+      line.appendChild(el('span', '', ` ${msg.text}`));
+      list.appendChild(line);
+    }
+  }
+  details.appendChild(list);
+  card.appendChild(details);
+
+  if (report.punishment && report.punishment.label) {
+    card.appendChild(el('div', 'report-punishment',
+      `Решение: ${report.punishment.label}${report.resolvedAt ? ` · ${formatTime(report.resolvedAt)}` : ''}`));
+  }
+
+  // Кнопки действий — только для открытых жалоб
+  if (report.status === 'open') {
+    const actions = el('div', 'report-actions');
+    const mk = (label, action, cls, data) => {
+      const btn = el('button', `report-btn ${cls}`, label);
+      btn.type = 'button';
+      btn.dataset.reportId = report.id;
+      btn.dataset.action = action;
+      if (data) Object.assign(btn.dataset, data);
+      return btn;
+    };
+    actions.appendChild(mk('Отклонить (ложная)', 'reject', 'danger'));
+    actions.appendChild(mk('Предупредить', 'warn', 'warn'));
+    actions.appendChild(mk('Мут 1ч', 'mute', 'mute', { muteHours: '1' }));
+    actions.appendChild(mk('Мут 24ч', 'mute', 'mute', { muteHours: '24' }));
+    actions.appendChild(mk('Бан HWID + IP', 'ban', 'danger strong'));
+    card.appendChild(actions);
+  }
+
+  return card;
+}
+
+function renderReports() {
+  const list = $('reportsList');
+  if (!list) return;
+  list.textContent = '';
+  const rows = Array.isArray(state.reports) ? state.reports : [];
+  const empty = $('reportsEmpty');
+  if (empty) empty.hidden = rows.length > 0;
+
+  const openCount = rows.filter((r) => r.status === 'open').length;
+  const pill = $('reportsPill');
+  if (pill) pill.textContent = `открытых: ${openCount}`;
+
+  for (const report of rows) list.appendChild(renderReportCard(report));
+}
+
+async function handleReportAction(button) {
+  const id = button.dataset.reportId;
+  const action = button.dataset.action;
+  if (!id || !action) return;
+
+  if (action === 'ban') {
+    const ok = window.confirm('Забанить игрока навсегда по HWID + IP?');
+    if (!ok) return;
+  }
+
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = '…';
+  try {
+    const body = action === 'mute' ? { muteHours: Number(button.dataset.muteHours) === 24 ? 24 : 1 } : {};
+    const result = await api(`/api/admin/reports/${encodeURIComponent(id)}/${action}`, {
+      method: 'POST',
+      body
+    });
+    let message = 'Готово';
+    if (action === 'reject') message = `Жалоба отклонена. У отправителя ложных: ${result.reporterFalseCount || 0}`;
+    if (action === 'warn') message = result.delivered ? 'Предупреждение отправлено игроку.' : 'Жалоба закрыта (игрок офлайн).';
+    if (action === 'mute') message = `Выдан ${result.punishment && result.punishment.label ? result.punishment.label : 'мут'}.`;
+    if (action === 'ban') message = 'Игрок забанен по HWID + IP.';
+    showToast(message);
+    await refresh();
+  } catch (err) {
+    showToast(err.message);
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+async function handleClearClosed() {
+  const ok = window.confirm('Удалить все закрытые жалобы? Открытые останутся.');
+  if (!ok) return;
+  try {
+    const result = await api('/api/admin/reports/clear-closed', { method: 'POST' });
+    showToast(`Удалено закрытых: ${result.removed}`);
+    await refresh();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
 /* ===== Actions ============================================================ */
 
 async function refresh() {
   try {
-    const [stats, keys, updates, referrals] = await Promise.all([
+    const [stats, keys, updates, referrals, reports] = await Promise.all([
       api('/api/admin/stats'),
       api('/api/admin/keys'),
       api('/api/admin/updates').catch(() => null),
-      api('/api/admin/referrals').catch(() => null)
+      api('/api/admin/referrals').catch(() => null),
+      api('/api/admin/reports').catch(() => null)
     ]);
     state.stats = stats;
     state.keys = keys.keys || [];
     state.updates = updates;
     state.referrals = referrals;
+    state.reports = reports && Array.isArray(reports.rows) ? reports.rows : [];
+    state.reportsStats = reports && reports.stats ? reports.stats : null;
     if (keys.stats) state.stats.traders = keys.stats;
     renderStats();
     renderKeys();
     renderUpdates();
     renderReferrals();
+    renderReports();
     $('serverPill').classList.remove('offline');
     $('serverPillText').textContent = 'Сервер онлайн';
   } catch (err) {
@@ -545,6 +743,11 @@ function bindUi() {
   $('btnCopyAll').addEventListener('click', handleCopyAll);
   $('keysBody').addEventListener('click', handleTableClick);
   $('btnRefreshUpdates').addEventListener('click', handleRefreshUpdates);
+  $('btnClearClosed').addEventListener('click', handleClearClosed);
+  $('reportsList').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-report-id][data-action]');
+    if (button && !button.disabled) handleReportAction(button);
+  });
 
   $('searchInput').addEventListener('input', (event) => {
     state.query = event.target.value;

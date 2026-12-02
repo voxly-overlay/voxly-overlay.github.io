@@ -325,18 +325,27 @@ async function ensureRelease({ repo, token, version, dryRun, sha256 }) {
   return { tag, name, id: created.json.id, created: true, htmlUrl: created.json.html_url };
 }
 
+/**
+ * Тело релиза строится из `server/updates/latest.json` (`notes`), чтобы описание
+ * на GitHub всегда совпадало с тем, что получают авто-обновлением. Хардкод
+ * списка изменений раньше отставал от сборки на несколько версий (0.8.0 → 0.8.8).
+ */
 function releaseNotes(version) {
-  return [
-    `Voxly Overlay v${version}`,
-    '',
-    '- Постоянное имя `Voxly-Overlay.exe`: ярлык на рабочем столе и в автозагрузке больше не ломается при обновлении.',
-    '- Старый `Voxly.lnk` автоматически перенастраивается на текущий exe при каждом запуске.',
-    '- Палитра безопасных эмодзи 😊 в чате; сервер блокирует пошлые эмодзи и спам более 6 подряд.',
-    '- Русский поиск по всем 946 предметам базы (яйца, зелья, подарки).',
-    '- Общий трейд-чат бесплатен для всех сразу после запуска.',
-    '',
-    'Скачать: `Voxly-Overlay.exe` — портативная сборка без установки.'
-  ].join('\n');
+  let notes = '';
+  try {
+    const latestPath = path.join(__dirname, '..', 'updates', 'latest.json');
+    notes = String((JSON.parse(fs.readFileSync(latestPath, 'utf8')) || {}).notes || '').trim();
+  } catch (err) {
+    console.warn(`[deploy] latest.json не прочитан (${err.message}) — описание без списка изменений`);
+  }
+
+  const lines = [`Voxly Overlay v${version}`, ''];
+  if (notes) lines.push(notes, '');
+  lines.push(
+    'Скачать: `Voxly-Overlay.exe` — портативная сборка без установки.',
+    'Целостность файла проверяется по SHA-256 ниже: он же отдаётся в `/api/version`.'
+  );
+  return lines.join('\n');
 }
 
 /** Загружает asset: байты идут потоком в два запроса (POST + redirect на uploads). */

@@ -59,11 +59,69 @@ check('server: roblox:// url', () => {
 
 check('server.js attaches the validated join block to chat_message', () => {
   assert.ok(/const joinLink = require\('\.\/joinLink'\);/.test(serverSource), 'joinLink module not imported');
-  assert.ok(/const joinPlaceId = joinLink\.normalizePlaceId\(/.test(serverSource), 'joinPlaceId not normalised');
+  assert.ok(/const joinPlaceId = joinLink\.normalizeAdoptMePlaceId\(/.test(serverSource), 'joinPlaceId not normalised against ADOPT_ME_PLACE_IDS');
   assert.ok(/const joinJobId = isVip \? joinLink\.normalizeJobId\(current\.jobId\) : '';/.test(serverSource), 'joinJobId must come from the socket jobId and be gated by HWID VIP');
   assert.ok(/join: \{ placeId: joinPlaceId, jobId: joinJobId \}/.test(serverSource), 'join block missing from the message');
   const messageBlock = serverSource.slice(serverSource.indexOf('const message = {'), serverSource.indexOf("io.to(targetRoom).emit('chat_message'"));
   assert.ok(!/payload && payload\.join/.test(messageBlock), 'client payload must never supply placeId/jobId');
 });
 
-console.log('[test] 0.8.5 server join link: ' + pass + ' checks OK');
+// ---------------------------------------------------------------------------
+// 0.9.13: Trading Hub — белый список плейсов Adopt Me!
+// ---------------------------------------------------------------------------
+const HUB = '132388544979740';
+const HUB_V2 = '101395111990323';
+
+check('0.9.13: ADOPT_ME_PLACE_IDS ships all official Adopt Me! places', () => {
+  assert.deepStrictEqual(joinLink.ADOPT_ME_PLACE_IDS.slice().sort(), [PLACE, HUB_V2, HUB].sort());
+  assert.strictEqual(joinLink.isAdoptMePlaceId(PLACE), true);
+  assert.strictEqual(joinLink.isAdoptMePlaceId(HUB), true);
+  assert.strictEqual(joinLink.isAdoptMePlaceId(HUB_V2), true);
+  // Чужой плейс валиден как число, но не является плейсом Adopt Me!.
+  for (const foreign of ['123456789', '1818', '0']) {
+    assert.strictEqual(joinLink.isValidPlaceId(foreign), true);
+    assert.strictEqual(joinLink.isAdoptMePlaceId(foreign), false, 'whitelisted ' + foreign);
+  }
+  for (const bad of ['', '920-587', ' 920587237', '920587237 ', null, undefined, 920587237]) {
+    assert.strictEqual(joinLink.isAdoptMePlaceId(bad), false, 'accepted ' + JSON.stringify(bad));
+  }
+});
+
+check('0.9.13: labels name the hub', () => {
+  assert.strictEqual(joinLink.adoptMePlaceLabel(HUB), 'Trading Hub');
+  assert.strictEqual(joinLink.adoptMePlaceLabel(HUB_V2), 'Trading Hub v2');
+  assert.strictEqual(joinLink.adoptMePlaceLabel(PLACE), 'Adopt Me!');
+  assert.strictEqual(joinLink.adoptMePlaceLabel('123456789'), null);
+});
+
+check('0.9.13: normalizeAdoptMePlaceId keeps the hub, drops foreign places', () => {
+  assert.strictEqual(joinLink.normalizeAdoptMePlaceId(HUB), HUB);
+  assert.strictEqual(joinLink.normalizeAdoptMePlaceId(' ' + HUB + ' '), HUB);
+  assert.strictEqual(joinLink.normalizeAdoptMePlaceId(HUB_V2), HUB_V2);
+  assert.strictEqual(joinLink.normalizeAdoptMePlaceId('123456789'), PLACE);
+  assert.strictEqual(joinLink.normalizeAdoptMePlaceId(undefined), PLACE);
+  // fallback тоже обязан быть из белого списка
+  assert.strictEqual(joinLink.normalizeAdoptMePlaceId('123456789', 42), PLACE);
+});
+
+check('0.9.13: buildJoinUrl builds a hub deep link and never a foreign one', () => {
+  assert.strictEqual(joinLink.buildJoinUrl(HUB, JOB), `roblox://placeId=${HUB}&gameInstanceId=${JOB}`);
+  assert.strictEqual(joinLink.buildJoinUrl(HUB_V2, JOB), `roblox://placeId=${HUB_V2}&gameInstanceId=${JOB}`);
+  assert.strictEqual(joinLink.buildJoinUrl('', JOB), `roblox://placeId=${PLACE}&gameInstanceId=${JOB}`);
+  assert.strictEqual(joinLink.buildJoinUrl('123456789', JOB), `roblox://placeId=${PLACE}&gameInstanceId=${JOB}`);
+  assert.strictEqual(joinLink.buildJoinUrl(HUB, ''), null);
+});
+
+check('0.9.13: server.js validates placeId against the whitelist everywhere', () => {
+  // join
+  assert.ok(/placeId: joinLink\.normalizeAdoptMePlaceId\(auth\.placeId\)/.test(serverSource), 'join must whitelist auth.placeId');
+  // switch_room (телепорт в хаб / обратно)
+  assert.ok(/const nextPlaceId = joinLink\.normalizeAdoptMePlaceId\(payload\.placeId, current\.placeId\);/.test(serverSource), 'switch_room must whitelist the next place');
+  // Go-эндпоинт
+  const goBlock = serverSource.slice(serverSource.indexOf("socket.on('vip_join'"), serverSource.indexOf("socket.on('activate_trader'"));
+  assert.ok(/joinLink\.normalizeAdoptMePlaceId\(/.test(goBlock), 'Go endpoint must normalise placeId against the whitelist');
+  // Ни один сырой placeId из auth/payload не должен попадать в комнату.
+  assert.ok(!/String\(auth\.placeId \|\| '0'\)/.test(serverSource), 'raw auth.placeId must not reach the room name');
+});
+
+console.log('[test] 0.8.5/0.9.13 server join link: ' + pass + ' checks OK');

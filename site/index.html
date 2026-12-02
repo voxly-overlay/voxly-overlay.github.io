@@ -9,7 +9,7 @@
   <meta property="og:description" content="Общайся с игроками своего сервера, проверяй сделки по актуальным ценам 946 предметов и обновляйся автоматически.">
   <meta property="og:image" content="assets/discord-banner-680x240.png">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=ui3">
 </head>
 <body>
 
@@ -111,15 +111,17 @@
 
           <div class="vxl" role="region" aria-label="Демо оверлея Voxly">
             <div class="vxl__head">
-              <span class="vxl__title">Voxly</span>
-              <span class="vxl__sep">•</span>
-              <span class="vxl__stat">Сервер: <b>12</b></span>
-              <span class="vxl__sep">|</span>
-              <span class="vxl__stat">Онлайн: <b>148</b></span>
+              <div class="vxl__badge">
+                <span class="vxl__dot"></span>
+                <span class="vxl__server-text">Voxly • Сервер: <b>12</b> | Онлайн: <b>148</b></span>
+              </div>
               <div class="vxl__head-btns">
-                <button class="vxl__hbtn" type="button" data-demo-toast="Discord Voxly: discord.com/invite/CzxHVRduwF — там анонсы и поддержка.">Discord</button>
-                <button class="vxl__hbtn vxl__hbtn--vip" type="button" id="vxl-vip-btn" aria-expanded="false" aria-controls="vxl-panel-vip">VIP</button>
+                <button class="vxl__hbtn vxl__hbtn--discord" type="button" title="Discord-сервер Voxly" data-demo-toast="Discord Voxly: discord.com/invite/CzxHVRduwF — там анонсы и поддержка.">
+                  <svg class="vxl__hbtn-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.3 4.5A18 18 0 0 0 15.9 3l-.3.6a13.4 13.4 0 0 0-3.2 0L12.1 3a18 18 0 0 0-4.4 1.5C4.9 8.6 4.4 12.6 4.7 16.5a17.4 17.4 0 0 0 5.2 2.6l.6-1a11 11 0 0 1-1.8-.9l.4-.3a12.3 12.3 0 0 0 10 0l.4.3a11 11 0 0 1-1.8.9l.6 1a17.4 17.4 0 0 0 5.2-2.6c.4-4.5-.5-8.5-3.2-12zM9.5 14.2c-.8 0-1.5-.8-1.5-1.7s.7-1.7 1.5-1.7 1.5.8 1.5 1.7-.7 1.7-1.5 1.7zm5 0c-.8 0-1.5-.8-1.5-1.7s.7-1.7 1.5-1.7 1.5.8 1.5 1.7-.7 1.7-1.5 1.7z"/></svg>
+                </button>
+                <button class="vxl__hbtn vxl__hbtn--vip" type="button" id="vxl-vip-btn" aria-expanded="false" aria-controls="vxl-panel-vip">VIP <span class="vxl__hbtn-check" aria-hidden="true">✓</span></button>
                 <button class="vxl__hbtn vxl__hbtn--icon" type="button" id="vxl-settings-btn" aria-label="Настройки оверлея" aria-expanded="false" aria-controls="vxl-panel-settings">⚙️</button>
+                <button class="vxl__hbtn vxl__hbtn--icon" type="button" id="vxl-collapse-btn" aria-label="Свернуть демо" aria-expanded="true">▲</button>
               </div>
             </div>
 
@@ -166,22 +168,22 @@
             <div class="vxl__tabs" role="tablist">
               <button class="vxl__tab is-active" type="button" role="tab" data-tab-btn="server" aria-selected="true">Текущий сервер</button>
               <button class="vxl__tab" type="button" role="tab" data-tab-btn="trade" aria-selected="false">Общий Трейд-чат</button>
-              <button class="vxl__tab" type="button" role="tab" data-tab-btn="wfl" aria-selected="false">⇄ WFL</button>
+              <button class="vxl__tab vxl__tab--wfl" type="button" role="tab" data-tab-btn="wfl" aria-selected="false" title="WFL-калькулятор трейдов">
+                <svg class="vxl__tab-ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 8h13M17 8l-3.2-3.2M17 8l-3.2 3.2"></path>
+                  <path d="M20 16H7M7 16l3.2-3.2M7 16l3.2 3.2"></path>
+                </svg>
+                <span>WFL</span>
+              </button>
             </div>
 
             <!-- Текущий сервер -->
             <div class="vxl__pane is-active" data-pane="server">
               <div class="vxl__chat" id="vxl-chat-server" aria-live="polite"></div>
-              <form class="vxl__composer" id="vxl-form-server" autocomplete="off">
-                <input class="vxl__input" id="vxl-input-server" type="text" maxlength="120"
-                       placeholder="Написать на сервере…" aria-label="Сообщение в чат сервера">
-                <button class="vxl__send" type="submit">↵</button>
-              </form>
             </div>
 
             <!-- Общий Трейд-чат -->
             <div class="vxl__pane" data-pane="trade">
-              <div class="vxl__hint">Онлайн-трейд-чат: сюда попадает всё, что ты соберёшь в WFL-калькуляторе.</div>
               <div class="vxl__chat vxl__chat--trade" id="vxl-chat-trade" aria-live="polite"></div>
             </div>
 
@@ -210,6 +212,41 @@
 
               <button class="vxl__ask" type="button" id="vxl-ask">Спросить в трейд-чате</button>
             </div>
+
+            <!-- 🔍 Охота за петом VIP — только во вкладке «Общий Трейд-чат» -->
+            <div class="vxl__hunt" id="vxl-hunt" hidden>
+              <div class="vxl__hunt-head">
+                <span class="vxl__hunt-title">🔍 Охота за петом VIP</span>
+                <span class="vxl__hunt-vip" id="vxl-hunt-vip" title="Доступно со статусом TRADER (VIP)">VIP</span>
+                <label class="vxl__hunt-sound" id="vxl-hunt-sound-wrap" title="Звуковой сигнал при совпадении">
+                  <input type="checkbox" id="vxl-hunt-sound" checked>
+                  <span>🔔</span>
+                </label>
+                <button type="button" class="vxl__hunt-add" id="vxl-hunt-add" title="Добавить пета слежения">+</button>
+              </div>
+              <div class="vxl__hunt-chips" id="vxl-hunt-chips"></div>
+              <div class="vxl__hunt-hint" id="vxl-hunt-hint">Добавьте до 3 петов — сообщения с ними подсветятся</div>
+              <div class="vxl__hunt-search" id="vxl-hunt-search" hidden>
+                <input type="text" id="vxl-hunt-input" maxlength="40" autocomplete="off" placeholder="Поиск: cow, owl, frost…">
+                <button type="button" id="vxl-hunt-close" title="Закрыть">×</button>
+                <div class="vxl__hunt-results" id="vxl-hunt-results"></div>
+                <div class="vxl__hunt-status" id="vxl-hunt-status"></div>
+              </div>
+            </div>
+
+            <!-- Нижняя панель ввода — общая для «Текущий сервер» и «Общий Трейд-чат» -->
+            <form class="vxl__input-area" id="vxl-form" autocomplete="off">
+              <div class="vxl__emoji-wrap">
+                <button type="button" class="vxl__emoji-btn" id="vxl-emoji-btn" title="Безопасные эмодзи"
+                        aria-haspopup="true" aria-expanded="false" aria-controls="vxl-emoji-panel">😊</button>
+                <div class="vxl__emoji-panel" id="vxl-emoji-panel" role="dialog" aria-label="Палитра эмодзи" hidden></div>
+              </div>
+              <input type="text" class="vxl__input" id="vxl-msg-input" maxlength="200"
+                     placeholder="Написать в чат (ссылки и мат запрещены)." aria-label="Сообщение в чат">
+              <button type="submit" class="vxl__send" id="vxl-send" title="Отправить" aria-label="Отправить">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2.7 3.4 21 12 2.7 20.6l3-7.3L14 12 5.7 10.7l-3-7.3Z"/></svg>
+              </button>
+            </form>
           </div>
 
           <div class="vxl-demo__toast" id="vxl-toast" role="status" aria-live="polite"></div>
@@ -407,7 +444,7 @@
         <a href="rules.html">Правила использования</a>
         <a href="https://discord.com/invite/CzxHVRduwF" target="_blank" rel="noopener">Discord</a>
       </nav>
-      <p class="footer__legal-note">Используя сайт и ПО Voxly, вы безоговорочно принимаете <a href="terms.html">Пользовательское соглашение</a> и <a href="rules.html">Правила использования</a>.</p>
+      <p class="footer__legal-note">Используя сайт и ПО Voxly, вы принимаете <a href="terms.html">Пользовательское соглашение</a> и <a href="rules.html">Правила использования</a>.</p>
       <p class="footer__copy">© Voxly. Не аффилировано с Roblox Corporation и Uplift Games. Adopt Me! — торговая марка Uplift Games.</p>
     </div>
   </footer>
@@ -443,6 +480,6 @@
       onScroll();
     })();
   </script>
-  <script src="demo.js" defer></script>
+  <script src="demo.js?v=ui3" defer></script>
 </body>
 </html>

@@ -362,11 +362,12 @@
     const offer = (offerNames || []).filter(Boolean);
     const want = (wantNames || []).filter(Boolean);
 
-    // 0.9.4: чистый формат без квадратных скобок и ASCII-стрелки:
-    // «WFL: Отдаю MFR Giraffe → Мне дают Fly Potion».
+    // 0.9.12: чистый формат без префикса:
+    // «Отдаю MFR Giraffe → Мне дают Fly Potion».
     // Оценку (WIN/LOSE/FAIR) игрок видит в оверлее, в чат она не дублируется.
+    // Старые сообщения с «WFL: …» продолжают парситься: префикс — обычный текст.
     const make = (offerList, wantList) => (
-      `WFL: Отдаю ${offerList.join(' + ') || '—'} → Мне дают ${wantList.join(' + ') || '—'}`
+      `Отдаю ${offerList.join(' + ') || '—'} → Мне дают ${wantList.join(' + ') || '—'}`
     );
 
     let message = make(offer, want);

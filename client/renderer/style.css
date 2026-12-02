@@ -1381,6 +1381,17 @@ body {
   color: #f1f5f9;
 }
 
+/* 0.9.5: мини-иконка предмета в строках «Я отдаю» / «Мне дают».
+   Ровно 18×18, не сжимается — длинное имя всё равно обрезается по ellipsis. */
+.wfl-chip-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
 .wfl-chip-price {
   flex-shrink: 0;
   color: #a3e635;
@@ -2213,6 +2224,9 @@ body {
   gap: 1px;
   vertical-align: middle;
   margin-right: 2px;
+  /* 0.9.11: отступ слева — иначе бейджи слипались с именем пета («GiraffeMFR»)
+     и в чате, и при копировании строки. */
+  margin-left: 3px;
   line-height: 1;
 }
 

@@ -169,15 +169,16 @@ function testCoreMath() {
   assert.strictEqual(WFL.verdictFor(-15.01), 'BIG LOSE');
   assert.strictEqual(WFL.diffPercentFor(0, 0), 0);
 
-  // 0.9.4: чистый формат — без квадратных скобок, стрелка «→».
+  // 0.9.12: без служебного префикса «WFL:», без скобок, стрелка «→».
   const message = WFL.buildTradeMessage(
     ['FR Turtle'],
     ['NFR Unicorn', 'R Potion']
   );
   assert.strictEqual(
     message,
-    'WFL: Отдаю FR Turtle → Мне дают NFR Unicorn + R Potion'
+    'Отдаю FR Turtle → Мне дают NFR Unicorn + R Potion'
   );
+  assert.ok(!/^WFL:/.test(message), '0.9.12: префикс «WFL:» больше не добавляется');
   assert.ok(!/Оценка|как вам трейд/.test(message), 'в сообщении нет оценочного хвоста');
   assert.ok(!/[\[\]]/.test(message), 'в сообщении нет квадратных скобок');
   assert.ok(!/->/.test(message), 'нет ASCII-стрелки');

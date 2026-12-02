@@ -17,6 +17,7 @@ const SOCKET_EVENTS = [
   'joined',
   'room_changed',
   'you_muted',
+  'you_banned',
   'chat_history',
   'connection_rejected',
   'trader_status',
@@ -29,6 +30,9 @@ for (const event of SOCKET_EVENTS) socketListeners.set(event, new Set());
 
 const logListeners = new Set();
 const collapsedListeners = new Set();
+// 0.8.8: main.js re-broadcasts `overlay:visible` after it force-restores the
+// window following «Reconnect» in Roblox (same PID, Disconnected — Error 278).
+const overlayListeners = new Set();
 const updateListeners = {
   available: new Set(),
   progress: new Set(),
@@ -166,6 +170,10 @@ contextBridge.exposeInMainWorld('chatAPI', {
   onCollapsed: (callback) => {
     collapsedListeners.add(callback);
     return () => collapsedListeners.delete(callback);
+  },
+  onOverlayVisible: (callback) => {
+    overlayListeners.add(callback);
+    return () => overlayListeners.delete(callback);
   }
 });
 
@@ -185,6 +193,16 @@ ipcRenderer.on('overlay:collapsed', (_event, data) => {
       callback(data);
     } catch (err) {
       console.error('[collapsed]', err);
+    }
+  }
+});
+
+ipcRenderer.on('overlay:visible', (_event, data) => {
+  for (const callback of [...overlayListeners]) {
+    try {
+      callback(data);
+    } catch (err) {
+      console.error('[overlay]', err);
     }
   }
 });

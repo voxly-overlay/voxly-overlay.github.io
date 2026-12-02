@@ -19,9 +19,12 @@
  *   3. never lets the reconnect marker itself count as a leave.
  */
 
-const { parseLogText, startLogWatcher } = require('./logWatcher');
+const { parseLogText, startLogWatcher, shouldRestoreOverlay } = require('./logWatcher');
 
-const RECONNECT_RE = /(?:reconnect|rejoin|Reconnected to|connection to the game server was lost|LostConnection)/i;
+// 0.8.8: `rbxlx_signal_reconnect` is what the in-game «Reconnect» button writes
+// after `Disconnected — Error Code: 278`; it outranks the older LostConnection
+// wording because it is an explicit player action, not a network hint.
+const RECONNECT_RE = /(?:rbxlx_signal_reconnect|reconnect|rejoin|Reconnected to|connection to the game server was lost|LostConnection)/i;
 
 /**
  * True when the reconnect marker is the newest join/leave-class event in the
@@ -66,5 +69,6 @@ module.exports = {
   isReconnectEvent,
   applyReconnect,
   parseLogText,
+  shouldRestoreOverlay,
   startLogWatcher
 };

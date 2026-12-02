@@ -13,7 +13,7 @@ const {
   desktopCapturer,
   shell,
 } = require('electron');
-const { startLogWatcher } = require('./logWatcher');
+const { startLogWatcher, shouldRestoreOverlay } = require('./logWatcher');
 const { startWindowTracker } = require('./windowTracker');
 const { MIN_WIDTH: MIN_GAME_WIDTH, MIN_HEIGHT: MIN_GAME_HEIGHT } = require('./winRules');
 const { SERVER_URL } = require('./config');
@@ -23,6 +23,18 @@ const updater = require('./updater');
 const autostart = require('./autostart');
 
 const ADOPT_ME_PLACE_ID = '920587237';
+// 0.9.13: официальные плейсы Adopt Me! (universeId 383310974) — основной
+// остров, Trading Hub и Trading Hub v2. Телепорт внутри игры меняет placeId,
+// поэтому видимость оверлея считается по белому списку, а не по одному id.
+// Тот же список живёт в joinLink.ADOPT_ME_PLACE_IDS (сервер + рендер).
+const ADOPT_ME_PLACES = Object.freeze([
+  '920587237',
+  '101395111990323',
+  '132388544979740'
+]);
+function isAdoptMePlaceId(value) {
+  return ADOPT_ME_PLACES.indexOf(String(value == null ? '' : value).trim()) !== -1;
+}
 const OVERLAY_WIDTH = 380;
 const OVERLAY_HEIGHT = 350;
 // WFL needs the full 9-slot columns without scrolling: 350 -> 425 (0.7.4).
@@ -299,7 +311,7 @@ function isAdoptMeActive() {
   return !!(
     logState &&
     logState.inGame === !0 &&
-    String(logState.placeId || '') === ADOPT_ME_PLACE_ID &&
+    isAdoptMePlaceId(logState.placeId) &&
     logState.jobId
   );
 }
@@ -527,6 +539,47 @@ function updateOverlayVisibility() {
       }));
   updateTrayMenu();
 }
+// 0.8.8 — «Reconnect» in Roblox (Disconnected — Error Code: 278).
+// The game process and its HWND never change, so the window tracker reports
+// "nothing happened": the overlay was hidden while `inGame` was false and no
+// event ever asked for it back. Whenever the session moves (new log, new jobId,
+// reconnect/rejoin mark) re-assert the top-most band and re-show the window.
+function reassertOverlayTopMost() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setAlwaysOnTop(!0, 'screen-saver');
+  mainWindow.setVisibleOnAllWorkspaces(!0, { visibleOnFullScreen: !0 });
+}
+function restoreOverlayForSession() {
+  if (!mainWindow || mainWindow.isDestroyed()) return !1;
+  if (!isRobloxReady()) return !1;
+  reassertOverlayTopMost();
+  const pos = computeOverlayPosition();
+  pos && setOverlayPosition(pos.x, pos.y);
+  if (!overlayVisible) {
+    overlayVisible = !0;
+    overlayAllowed = true;
+    mainWindow.showInactive();
+    sendCollapsedState();
+  }
+  send('overlay:visible', { visible: !0, adoptMe: isAdoptMeActive(), restored: !0 });
+  updateTrayMenu();
+  return !0;
+}
+/**
+ * Called by the log watcher on every state change. Returns true when the
+ * overlay was force-restored.
+ */
+function handleLogSessionChange(previous, next) {
+  if (!shouldRestoreOverlay(previous, next)) return !1;
+  if ((next && next.jobId) || (previous && previous.jobId)) {
+    console.log('[overlay] сессия изменилась — восстанавливаю оверлей', {
+      from: previous && previous.jobId,
+      to: next && next.jobId,
+      reconnect: Boolean(next && next.reconnect),
+    });
+  }
+  return restoreOverlayForSession();
+}
 function autostartTarget() {
   return autostart.resolveTargetExecutable(process.env, process.execPath);
 }
@@ -725,13 +778,26 @@ const et = app.requestSingleInstanceLock();
         (logWatcher = startLogWatcher({
           intervalMs: 3e3,
           onUpdate: (e) => {
-            ((logState = e), send('log:update', e), updateOverlayVisibility());
+            const prev = logState;
+            logState = e;
+            send('log:update', e);
+            // 0.8.8: force-show first (session moved), then the normal gate.
+            handleLogSessionChange(prev, e);
+            updateOverlayVisibility();
           },
         })),
         (windowTracker = startWindowTracker({
           intervalMs: TRACK_INTERVAL_MS,
           onUpdate: (e) => {
-            ((robloxState = e), updateOverlayVisibility());
+            const prev = robloxState;
+            robloxState = e;
+            // The game window reappeared/was restored after the reconnect
+            // screen: re-assert top-most so the overlay is not left behind.
+            if (!prev || prev.found !== e.found || prev.visible !== e.visible ||
+                prev.hwnd !== e.hwnd || prev.minimized !== e.minimized) {
+              reassertOverlayTopMost();
+            }
+            updateOverlayVisibility();
           },
           onLog: (e) => {
             /error|exception|failed/i.test(e) && console.error('[windowTracker]', e.slice(0, 300));
@@ -760,6 +826,7 @@ const et = app.requestSingleInstanceLock();
     platform: process.platform,
     version: app.getVersion(),
     adoptMePlaceId: ADOPT_ME_PLACE_ID,
+    adoptMePlaceIds: ADOPT_ME_PLACES.slice(),
     discordInvite: (() => {
       try {
         const { getDiscordInvite: e } = require('./config');
@@ -803,7 +870,9 @@ ipcMain.handle('app:open-discord', async () => {
 ipcMain.handle('app:join-server', async (_event, payload) => {
   const placeId = String(payload && payload.placeId != null ? payload.placeId : '').trim();
   const jobId = String(payload && payload.jobId != null ? payload.jobId : '').trim();
-  if (!/^\d{1,20}$/.test(placeId)) {
+  // 0.9.13: только плейсы Adopt Me! из белого списка — main.js остаётся
+  // последним барьером перед shell.openExternal.
+  if (!isAdoptMePlaceId(placeId)) {
     return { ok: false, code: 'BAD_PLACE_ID', reason: 'Некорректный placeId.' };
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId)) {

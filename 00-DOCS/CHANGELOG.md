@@ -1,3 +1,270 @@
+## 2026-12-02 — v0.9.13: полная поддержка Trading Hub (белый список плейсов Adopt Me!)
+
+### 1. Что изменено
+
+1. **Определены официальные плейсы Adopt Me! (universeId `383310974`).**
+   - `920587237` — Adopt Me! (основной остров), `132388544979740` — Trading Hub, `101395111990323` — Trading Hub v2.
+   - Список получен из Roblox API (`develop.roblox.com/v1/universes/383310974/places`) и сверен с реальным логом игры: телепорт в хаб пишет `Joining game '<jobId>' place 132388544979740`, а `GameJoinLoadTime` — `universeid:383310974`.
+2. **Жёсткая проверка одного `placeId` заменена белым списком `ADOPT_ME_PLACE_IDS`.**
+   - `client/main.js`: `isAdoptMePlaceId()` в `isAdoptMeActive()` — оверлей больше не гаснет, когда игрок заходит в Trading Hub; `app:get-config` отдаёт `adoptMePlaceIds`.
+   - `client/renderer/app.js`: `ADOPT_ME_PLACES` / `ADOPT_ME_PLACE_IDS` / `isAdoptMePlace()`; `isAdoptMeState()` и подписи (`placeLabel`) знают хаб; вкладки «Текущий сервер», общий трейд-чат и авто-сканер продолжают работать без правок — они уже опираются на `placeId|jobId`.
+   - `client/renderer/join-link.js` и `server/joinLink.js`: `ADOPT_ME_PLACES`, `ADOPT_ME_PLACE_IDS`, `isAdoptMePlaceId()`, `adoptMePlaceLabel()`, `normalizeAdoptMePlaceId()`.
+3. **Парсер логов понимает телепорт внутри игры (`client/logWatcher.js`).**
+   - Immersive-телепорт пишет порядок: `doTeleport` → `Joining game '<новый jobId>' place <новый placeId>` → `Client:Disconnect`.
+   - Прежний `LEAVE_RE` включал `Client:Disconnect`, и оверлей гас сразу после телепорта в хаб. Теперь при живом маркере телепорта (`TELEPORT_RE`, новее последнего явного выхода) дисконнект не считается выходом: `inGame` остаётся `true`, `placeId`/`jobId` берутся из нового `Joining game`, а `GameJoinLoadTime` работает как фолбэк, если строки джойна ещё нет (лог обрезан HEAD/TAIL-окном).
+   - Явный выход (`leaveUGCGameInternal` / `navigation/home`) по-прежнему скрывает оверлей; «Перезайти» и AFK-реконнект не затронуты.
+4. **Кнопка `Go` ведёт в тот плейс, где находится автор сообщения.**
+   - `chat_message.join` собирается на сервере из комнаты отправителя: `placeId` нормализуется по белому списку (`normalizeAdoptMePlaceId`), поэтому из хаба ссылка ведёт в хаб (`roblox://placeId=132388544979740&gameInstanceId=<jobId>`).
+   - Фолбэк на `920587237` остаётся только для старых сообщений без `placeId`; сторонний плейс в ссылку попасть не может.
+5. **Валидация на сервере и в главном процессе.**
+   - `server/server.js`: `join` и `switch_room` нормализуют `placeId` по белому списку (телепорт хаб ⇄ остров переключает комнату на новый `jobId`).
+   - `client/main.js::app:join-server` перед `shell.openExternal` принимает только `ADOPT_ME_PLACES` (иначе `BAD_PLACE_ID`).
+6. **Тесты.**
+   - `client/test-join-link.js`: +9 проверок — паритет белого списка клиент/сервер, ссылка в хаб и фолбэк, телепорт в хаб сохраняет `inGame` и обновляет `placeId`/`jobId`, обратный телепорт, явный выход всё равно скрывает оверлей, одиночный `Client:Disconnect` скрывает оверлей, фолбэк по `GameJoinLoadTime`, гейты в `app.js`/`main.js`.
+   - `server/test-join-link.js`: +5 проверок — состав `ADOPT_ME_PLACE_IDS`, подписи, `normalizeAdoptMePlaceId`, `roblox://` для хаба и отказ для чужого плейса, валидация во всех трёх точках `server.js`.
+   - `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёный; `cd client && npm test` — зелёный.
+
+### 2. Сборка
+
+- `Voxly-Overlay.exe` — asar + IIFE-минификация, `build.portable.artifactName` без номера версии.
+- `Voxly-Overlay.exe`, 81 797 216 байт, PE `FileVersion` 0.9.13.
+- SHA-256: `a6d3e771ccb4c603e7752337b4edc74fe5dcd209ce7ed49c218b2f7d21c5ec03` — совпадает в `server/updates/latest.json`, в `/api/version`, в теле GitHub-релиза и в скачанном с `releases/latest/download` файле.
+
+## 2026-12-02 — v0.9.12: без префикса «WFL:» в чате, демо на сайте приведено к виду оверлея
+
+### 1. Что изменено
+
+1. **Убран префикс `WFL: ` из сообщений чата (`client/renderer/wfl-core.js`, `buildTradeMessage()`).**
+   - Было: `WFL: Отдаю MFR Giraffe → Мне дают Fly Potion`.
+   - Стало: `Отдаю MFR Giraffe → Мне дают Fly Potion`.
+   - Префикс добавлялся только в одном месте — `buildTradeMessage()`; WFL-калькулятор (`wfl-ui.js`) и авто-сканер трейдов вызывают именно его, сервер текст сделки не формирует и не переписывает.
+2. **Обратная совместимость сохранена без правок парсера.** `item-visuals.js`, `app.js` и `pet-hunt-core.js` не искали «WFL:» нигде: префикс всегда был обычным текстом перед первым предметом. Поэтому старые сообщения из истории (`WFL: Отдаю FR Owl → …`) продолжают рисоваться с иконками и бейджами `[IMG] Owl [F][R]` и участвуют в «Охоте за петом» ровно так же. Это закреплено проверкой в `test-chat-render-live.js`: старый и новый формат дают одинаковый набор иконок/предметов/бейджей, отличается только ведущее текстовое слово.
+3. **Демо-виджет на сайте (`site/index.html`, `site/demo.js`, `site/style.css`).**
+   - **Шапка:** `Voxly • Сервер: 12 | Онлайн: 148` + синяя кнопка `Discord` с SVG-иконкой, `VIP ✓` (оранжевая), `⚙️` (настройки) и `▲` (сворачивание демо до шапки, кнопка меняется на `▼`). Номеров версий и дат в шапке нет.
+   - **Сообщения:** добавлен `renderTradeText()` — тот же порядок, что в оверлее: `[иконка 18×18] Имя [M][N][F][R]`, бейджи переносятся ПОСЛЕ названия (в тексте они стоят перед именем), у бейджей `margin-left: 3px`, поэтому `GiraffeMFR` не слипается. Распознаются предметы и с бейджами (`FR Frost Dragon`), и без (`2 Cow`, `Safari Egg`, `Ride-A-Pet Potion`). Только DOM-узлы (`textContent`/`createTextNode`), `innerHTML` на пользовательский текст не используется.
+   - **Публикация из WFL:** вместо `WFL: отдаю … ⇄ получаю … (единица, вердикт)` в трейд-чат уходит формат оверлея `Отдаю … → Мне дают …`.
+   - **Иконки:** 11 картинок скачаны локально в `site/assets/pets/*.webp` (WebP, проверено по сигнатуре `RIFF….WEBP`) — сайт не тянет изображения с внешних доменов.
+   - **Ссылки:** только вечные `releases/latest` (и `/download`), без привязки к тегу или версии.
+4. **Демо-виджет сайта приведён к 100 % сходству с `client/renderer/` (только `/site`, без нового релиза .exe).**
+   - **Шапка 38 px как в оверлее:** зелёный `.vxl__dot` + `Voxly • Сервер: 12 | Онлайн: 148`; справа кнопки 24 px: Discord `#5865F2` с белой SVG, яркий градиент `VIP ✓`, `⚙️`, `▲`. Версий и дат нет.
+   - **Вкладки:** активная подчёркнута фирменным голубым `#38bdf8` (было оранжевое), WFL прижат вправо и получил SVG-иконку `⇄`.
+   - **Лента:** блок `🛡️ Правила Voxly: …` серым курсивом сверху ленты обеих вкладок; строки сообщений — одна карточка `TRADER` + цветной ник с двоеточием + текст сделки; бейджи `[M][N][F][R]` — кружки 13 px с `margin-left: 3px`, иконки петов 18 px; `Go` — компактная зелёная пилюля 15 px в конце строки вместо большой серой кнопки под сообщением.
+   - **Демо-сделки:** `FR Owl → NFR Frost Dragon`, `MFR Hedgehog → NFR Pelican`; иконки `hedgehog.webp` и `pelican.webp` добавлены локально (теперь 13 WebP в `site/assets/pets/`).
+   - **Панель `🔍 Охота за петом VIP`** на вкладке «Общий Трейд-чат»: VIP-бейдж, 🔔, `+`, подсказка «Добавьте до 3 петов…», поиск по каталогу, чипы с иконками, подсветка совпавших сообщений и `🎯 ОХОТА`.
+   - **Нижняя панель ввода (общая для двух чатов):** жёлтая `😊` открывает палитру из тех же 38 `SAFE_EMOJIS`, плейсхолдеры слово в слово как `INPUT_PLACEHOLDERS` оверлея, голубая кнопка `#0284c7` с белым самолётиком. Во WFL ввод скрыт (`wfl-mode`), как в оверлее.
+   - **Исправлен баг вёрстки:** `.vx-item-icon` был `display: block` — из-за этого каждая строка сделки рвалась на 6 строк; теперь `inline-block`, строка сходится в 2 линии (в оверлее при 738 px — в одну).
+
+### 2. Тесты и архитектура
+
+1. **Новый `client/test-site-demo.js` — 11 проверок:** демо публикует трейд без префикса и в формате `Отдаю → Мне дают`; есть `renderTradeText()`/`badgeLetters()`, порядок `img → item → tag` в `emitPet()`; нет `innerHTML`; все 11 иконок на месте и являются настоящим WebP; шапка содержит Discord с SVG, `VIP ✓`, `⚙️` и `▲`; обработчик и CSS свёртывания; в шапке и на страницах сайта нет номеров версий; все ссылки на релизы вечные.
+2. **Обновлены `client/test-item-visuals.js` и `client/test-wfl-grouping.js`** под новый формат `buildTradeMessage()` (плюс явные проверки `!/^WFL:/`).
+3. **`client/test-chat-render-live.js` — новая проверка обратной совместимости**: старые `WFL: …` парсятся с теми же иконками, бейджами и предметами, что и новые; префикс остаётся обычным текстом.
+4. **`npm test` (client) — `EXIT=0`**, `npm test` (server, `VALUES_DISABLE_REMOTE=1`) — `EXIT=0`.
+5. **Ручная проверка демо в реальном браузере:** все сценарии (вкладки `Текущий сервер` / `Общий Трейд-чат` / `⇄ WFL`, отправка сообщения, добавление петов, смена единиц, вердикт, публикация в трейд-чат, `Go` при free и VIP, панель `🔍 Охота за петом`, свёртывание) отработали без ошибок в консоли; все 7 иконок в ленте загрузились (`naturalWidth = 150`).
+
+### 3. Сборка
+
+- Версия поднята до `0.9.12` в `client/package.json`, `client/package-lock.json` (`version` + `packages[""].version`), `server/package.json`; все три файла остались в CRLF.
+- `npm run build` → `client/dist/Voxly-Overlay.exe`, `asar: true`, IIFE-минификация рендерера.
+- Релиз публикуется **вместе с сайтом**: `node server/scripts/deploy-github.js` (без `--skip-site`), потому что менялись `site/index.html`, `site/demo.js`, `site/style.css` и `site/assets/pets/*`.
+
+## 2026-12-02 — v0.9.11: иконки в ленте чата реально появились — источник каталога был неверным
+
+### 1. Что изменено
+
+1. **Настоящая причина «в живом клиенте `[F][R] Parrot` и `[N][F][R] Frost Dragon` без иконок даже у Safari Egg» — `chatLookup()` читал несуществующий глобал.**
+   - В `client/renderer/app.js` источником базы цен был `window.VoxlyWFL`. **Такого объекта не существует**: база живёт в `window.WFLUI.items()` (`wfl-ui.js`, там же исторический комментарий «0.9.4: доступ к базе цен для рендера чата»). `VoxlyWFL` в окне нет, поэтому `chatLookup()` **всегда** возвращал пустой `Map`.
+   - Следствие в `renderMessages()`: `lookup.size === 0` → `matchItem()` ничего не находит → бейджи рисуются как текст, а `<img class="vx-item-icon">` не создаётся вовсе. `Safari Egg` (без бейджей) оставался голым текстом именно по этой причине, а не из-за CSP/сети.
+   - Замер в живом окне Electron v0.9.10 (исходный exe, поднятый с `--remote-debugging-port`): `lookupFrom(window.VoxlyWFL)` → **0 записей**, `lookupFrom(window.WFLUI.items())` → **946 записей**. После подстановки исправленного источника та же живая страница отрисовала `IMG[blob] Parrot [F][R] → IMG[blob] Safari Egg` и `IMG[blob] Owl [F][R] → IMG[blob] Frost Dragon [N][F][R]`.
+2. **`client/renderer/app.js`.** Добавлена `wflItemsSource()`: сначала `window.WFLUI.items()` (если массив непустой), затем фолбэк на `window.VoxlyWFL.items()`, иначе `null`. `chatLookup()` работает только через неё. Кэш (`chatLookupCache`/`chatLookupSource`) и перерисовка по `onReady` не менялись — они были корректны.
+3. **`client/renderer/style.css`.** В `.vx-tag` добавлен `margin-left: 3px` рядом с существующим `margin-right: 2px`: бейджи больше не слипаются с именем пета (`GiraffeMFR` → `Giraffe MFR`) — и в чате, и при копировании строки. `build-staging/renderer/style.css` синхронизирован.
+4. **Что НЕ было причиной (проверено и исключено):** `item-visuals.js` в asar (версия `0.9.10`, `RENDER_API_VERSION` совпадает), гейт `ITEM_VISUALS_API_VERSION`, `GET /api/values` (200, 944 предмета), `GET /api/amvgg-icons/*.webp` через туннель Tuna (200 `image/webp` с заголовком `tuna-skip-browser-warning: 1`), CSP (`img-src … blob: https:` разрешает blob-иконки), `SERVER_URL` (дефолтный туннель, `server-config.json` рядом с exe отсутствует).
+
+### 2. Тесты и архитектура
+
+1. **Новый `client/test-chat-render-live.js` — 10/10.** В отличие от `test-chat-render.js` (изолированный `item-visuals.js`), этот тест исполняет в `vm`-песочнице **настоящий `client/renderer/app.js`** и вызывает его собственные `addMessage()` / `renderMessages()`:
+   - **холодная загрузка**: база пуста (`WFLUI.items()` → `[]`), сообщения приходят ДО каталога — пузыри рисуются текстом, `<img>` нет, бейджи `vx-tag` уже на месте;
+   - **каталог загрузился**: `loadCatalog()` + сброс кэша + `renderMessages()` (как делает `onReady`) — у каждого предмета появляется `<img class="vx-item-icon">` с `blob:`-URL;
+   - **порядок** на строках из живого скрина: `[IMG] Parrot [F][R]`, `[IMG] Safari Egg` (без бейджей), `[IMG] Owl [F][R]`, `[IMG] Frost Dragon [N][F][R]`;
+   - **CSS**: `margin-left: 3px` в `.vx-tag` и в `renderer/style.css`, и в `build-staging/renderer/style.css`;
+   - **антирегресс источника**: в `app.js` есть чтение `window.WFLUI.items()` и нет прямого `const source = window.VoxlyWFL…`.
+   Мини-DOM в тесте раскладывает `DocumentFragment` в детей (как реальный `appendChild`) и даёт полный заглушечный `chatAPI` (все методы, которые вызывает `app.js`).
+2. **`npm test` (client) — `EXIT=0`, все сьюты зелёные**; `test-chat-render-live.js` подключён в `package.json` между `test-chat-render.js` и `test-icon-live.js`.
+3. **`npm test` (server, `VALUES_DISABLE_REMOTE=1`) — `EXIT=0`** (smoke, values, trader, reports, icon-index, updater).
+
+### 3. Сборка
+
+- Версия поднята до `0.9.11` в `client/package.json`, `client/package-lock.json` (`version` + `packages[""].version`), `server/package.json`; все три файла остались в CRLF.
+- `npm run build` → `client/dist/Voxly-Overlay.exe`, `asar: true`, IIFE-минификация рендерера.
+- Проверка собранного `app.asar`: `renderer/app.js` содержит `WFLUI.items()`, `renderer/style.css` — `margin-left: 3px` (в `.vx-tag`), `renderer/item-visuals.js` минифицирован и в IIFE, `package.json` внутри — `0.9.11`.
+
+## 2026-12-02 — v0.9.10: бейджи ПОСЛЕ имени и иконка перед ним — реально в собранном exe
+
+### 1. Что изменено
+
+1. **Настоящая причина «после 0.9.9 в живом клиенте всё ещё `[F][R] Owl`, без иконки».**
+   - **Баг 1 — упаковка (`client/build-staging.js`).** `client/renderer/index.html` подключал `item-visuals.js`, но в списке `RENDERER_FILES` его не было. Файл попадал в `build-staging/` только через «ксерокс»-цикл «любые другие файлы renderer/ копируются как есть» — то есть **неминифицированный и без IIFE-обёртки**, а рядом уезжала брошенная копия `item-visuals.js.bak` от 0.9.4. В окне Electron исполнялась версия 0.9.4: бейджи до имени, иконок нет. Проверено прямо в `dist/win-unpacked/resources/app.asar`: `renderer/item-visuals.js.bak` присутствовал, а код соответствовал 0.9.4 (`img.loading = 'lazy'`, `iconFor()` без серверного прокси `/api/amvgg-icons/`).
+   - **Баг 2 — сам парсер (`appendSegmented`).** Даже с актуальным файлом порядок «иконка → имя → бейджи» был недостижим: блок одиночного тега (`/^[A-Za-z]{1,3}$/` → `badge(token)`) срабатывал и делал `continue` **до** попытки матча предмета. Поэтому `FR Owl` превращалось в `[F][R]` + `Owl` при любом содержимом asar. Теперь `standaloneTag` вычисляется, но эмитится только после того, как матч предмета не удался; при попадании токен-тег становится «ведущим тегом» (`detachLeadingTags` / words: 1) и печатается **после** названия.
+2. **`client/build-staging.js`.** `item-visuals.js` добавлен в `RENDERER_FILES` между `wfl-core.js` и `wfl-ui.js` (порядок совпадает с `index.html`), поэтому файл проходит esbuild с `minifyWhitespace/minifySyntax/minifyIdentifiers` + `keepNames` и оборачивается в IIFE, как остальной рендерер. Добавлен `STAGING_SKIP_RE = /(\.bak|\.orig|\.old|\.tmp|\.swp|~)$/i`: мусорные копии из `renderer/` больше не попадают в `build-staging/` и, следовательно, в asar.
+3. **`client/renderer/item-visuals.js`.** Порядок рендера: `[IMG] Имя [M][N][F][R]` — мини-иконка 18×18 перед названием, `×N` и цветные кружки за названием. Введён `RENDER_API_VERSION = '0.9.10'` (экспортируется в api: `VoxlyItemVisuals.RENDER_API_VERSION`).
+4. **`client/renderer/app.js`.** Объявлена `ITEM_VISUALS_API_VERSION = '0.9.10'`; лента чата вызывает `visuals.renderInto()` **только** при совпадении версий. Если в asar снова уедет старая IIFE (0.9.4 сообщает `'0.9.4'`), сообщение рисуется plain-text — пользователь не увидит «[F][R] Owl» вместо сделки.
+
+### 2. Тесты и архитектура
+
+1. **Новый `client/test-chat-render.js` — 17/17.** Закрывает обе половины регрессии:
+   - полный цикл отрисовки `WFL: Отдаю FR Owl → Мне дают FR Balloon Unicorn` через `renderInto` (как в `app.js`): блок `[IMG] Owl [F][R]` и `[IMG] Balloon Unicorn [F][R]`, ровно 2 иконки и 2 блока `.vx-tag`, буквы `F`/`R` в отдельных `vx-badge vx-fly`/`vx-badge vx-ride`, отсутствие сырого `FR`/`[F]` в тексте;
+   - `<img>` получает **валидный `blob:`-URL** (`createObjectURL` вызван ровно столько раз, сколько разных предметов), иконка не спрятана, fetch идёт на абсолютный `…/api/amvgg-icons/…` с заголовком `tuna-skip-browser-warning: 1`; одинаковые предметы делят один blob;
+   - `RENDER_API_VERSION` исходника и `ITEM_VISUALS_API_VERSION` в `app.js` совпадают; эмулируется «старая IIFE → plain-text»;
+   - **сборка**: `build-staging/renderer/` без `.bak/.orig/.old/.tmp/.swp/~`, `item-visuals.js` обёрнут в `(function(){` и минифицирован (<60 % исходника), `index.html` грузит его **до** `app.js`;
+   - **реальный прогон собранного бандла**: код из `build-staging/renderer/item-visuals.js` исполняется в `vm`-контексте, как в окне (`self === window`, есть `document`), публикует `window.VoxlyItemVisuals.RENDER_API_VERSION = '0.9.10'` и на базе `adoptme-values.json` строит тот же `[IMG] Owl [F][R]`.
+2. **`client/test-item-visuals.js` — два теста фиксировали старое поведение и переписаны:** `0.9.9: чат — иконка, название, затем бейджи` теперь ожидает `['icon','Giraffe','tags','icon','Cryptid','tags']` (раньше `['tags','icon',…]`) и дополнительно проверяет `tags` сразу после имени; текстовый слепок сообщения — `GiraffeMFR` вместо `MFR Giraffe`.
+3. **`npm test` (client) — 131 проверка, `EXIT=0`, 0 FAIL.** `test-chat-render.js` подключён между `test-item-visuals.js` и `test-icon-live.js`.
+4. **`npm test` (server, `VALUES_DISABLE_REMOTE=1`) — зелёный, `EXIT=0`** (smoke, values, trader, reports, icon-index, updater).
+
+### 3. Сборка
+
+- Версия поднята в `client/package.json`, `client/package-lock.json` (`version` + `packages[""].version`), `server/package.json` — все три файла остались в CRLF.
+- `npm run build` → `client/dist/Voxly-Overlay.exe` (постоянное имя из `build.portable.artifactName`), `asar: true`, IIFE-минификация рендерера.
+- Проверка asar: `renderer/item-visuals.js` минифицирован и в IIFE, `.bak` отсутствует, `package.json` внутри — `0.9.10`.
+
+## 2026-12-02 — v0.9.9: иконки через `fetch` + `blob:` (обход заглушки Tuna.am), новый порядок рендера
+
+### 1. Что изменено
+
+1. **Настоящая причина «в тесте `localhost:3000` иконки 150×150, в живом клиенте нет» — публичный туннель Tuna.am.** Живой клиент ходит не на `localhost`, а на `serverBase = https://….tuna.am`, и бесплатный туннель отдаёт на прямой браузерный запрос `<img>` (у него `User-Agent` и `Accept: image/avif,image/webp,…`) **HTML-страницу «Требуется подтверждение»** вместо `image/webp`. Проверено `curl`: без заголовков `200 image/webp` 4276 B (`RIFF…WEBP`), с браузерными заголовками `200 text/html` 4112 B, с `tuna-skip-browser-warning: 1` снова `200 image/webp`. `<img>` на таком ответе уходит в `onerror` и прячется — поэтому бейджи были видны, а иконок не было.
+2. **Клиент: загрузка через `fetch` + `blob:`, а не прямым `src` (`client/renderer/item-visuals.js`).** Иконка скачивается `fetch(url, { headers: { 'tuna-skip-browser-warning': '1' } })`, байты проверяются ДО создания `blob:`-URL (функция `readBlobHead` + `looksLikeImage`/`looksLikeHtml`: принимаются WEBP `RIFF….WEBP` и PNG `\x89PNG`, всё остальное — отказ), затем `URL.createObjectURL(blob)` и кеширование `blob:`-URL в `Map` по ключу URL. Таймаут — `ICON_FETCH_TIMEOUT_MS = 12000`. CSP дополнен: `img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*;`.
+3. **Цепочка фолбэков сохранена:** серверная копия `/api/amvgg-icons/<Name>.webp` → прямой `https://amvgg.com/items/<Name>.webp` → заглушка зелья `/api/item-icons/<potion>.webp` → скрыть `<img>`. Неудачная загрузка больше не «залипает» в кеше, но живой промис переиспользуется всеми ждущими; `onerror` до первого присвоения `src` игнорируется (иначе гонка с прошлым рендером хоронила живую иконку).
+4. **Сервер (`server/itemIconProxy.js`):** HTML-заглушка Tuna больше не попадает в кеш — `looksLikeImageBuffer()` проверяет `RIFF…WEBP`/`\x89PNG…`, иначе запрос отклоняется (502), а не отдаётся как картинка. Скачивание идёт с заголовком `tuna-skip-browser-warning: 1`.
+5. **Новый порядок элементов: иконка → имя → бейджи М/Н/Ф/Р.** И в ленте чата (`renderInto`), и в чипах WFL (`wfl-ui.js`) мини-иконка 18×18 идёт ПЕРЕД названием предмета, за названием — `×N` (если больше одного) и только потом цветные круглые значки `[M] [N] [F] [R]`. Бейджи, стоящие в исходном тексте ПЕРЕД предметом, рисуются как раньше — они не разрывают пару «иконка + название».
+
+### 2. Тесты и архитектура
+
+1. **Изоляция инстансов рендерера.** `item-visuals.js` теперь собирается фабрикой `createVisuals(deps)`: у каждого инстанса свой `document`, свой `fetch`, свой `URL` и СВОИ кеши `blobCache`/`objectUrlApi`. Прод-синглтон сохранён (`module.exports` / `window.VoxlyItemVisuals`, плюс `.createVisuals`) — обратная совместимость не нарушена. Это устранило гонку, когда «догоняющие» загрузки одного теста перебивали моки соседнего.
+2. **Глобальный экспорт для `file://`.** Внешняя IIFE объявляет `var globalRoot = typeof self !== 'undefined' ? self : globalThis;`, и в ветке без `module.exports` пишет `globalRoot.VoxlyItemVisuals = prod` — иначе рендерер по `file://` (прод-окно Electron) не публиковал API и `test-icon-live.js` падал.
+3. `client/test-item-visuals.js` — 40 проверок, все green: `newCase()` даёт каждый проверке собственный мир, `settle()` дожидается микротасков; добавлены тесты на `fetch`-путь с заголовком Tuna, на отказ от HTML-заглушки, на WEBP/PNG против HTML и на порядок «иконка → имя → бейджи».
+4. `test-icon-live.js` — 12/12, все 7 предметов грузятся 150×150 по `file://` без `ERR_FILE_NOT_FOUND`.
+
+## 2026-12-02 — v0.9.8: `loading="lazy"` больше не блокирует иконки чата в скрытом окне
+
+### 1. Что изменено
+
+1. **Настоящая причина «в WFL видно, в чате нет» (`client/renderer/item-visuals.js`).** После 0.9.7 URL иконок уже были абсолютными и корректными, но мини-иконки в ленте чата по-прежнему не появлялись, хотя в пикере и списках WFL те же предметы отображались. Разница была ровно в одном атрибуте: `iconImg()` (путь чата) ставил **`img.loading = 'lazy'`**, а иконки WFL (`wfl-ui.js`) создавались без него.
+   - Окно оверлея — скрытое/внеэкранное `file://`-окно Electron (`show:false`, показывается только над клиентом Roblox). Ленивая загрузка опирается на видимость элемента во вьюпорте; для картинок в скрытом окне загрузка просто не стартует, `onload` не приходит, а `onerror` тоже не срабатывает — элемент остаётся пустым. Именно поэтому бейджи (чистый CSS) были видны, а `<img>` — нет.
+   - Теперь `iconImg()` ставит **`loading='eager'` + `decoding='async'`** (картинка грузится сразу, декодирование не блокирует рендер), `referrerPolicy='no-referrer'` сохранён.
+   - В `wfl-ui.js` для `wfl-chip-icon` атрибут зафиксирован явно (`eager`/`async`), чтобы поведение обоих путей совпадало.
+2. **Проверен источник иконок.** `server/data/adoptme-values.json` не содержит поля с картинкой — WFL и чат всегда звали одну и ту же `VoxlyItemVisuals.iconFor()`, поэтому «в WFL работает» не означало другого источника. Сверка `server/data/icon-hashes.json` (944 записи) подтвердила, что шаблон `https://amvgg.com/items/<Name>.webp`, из которого строится `/api/amvgg-icons/<Name>.webp`, совпадает с реальными URL индекса для всех проверенных предметов (`Owl`, `Balloon Unicorn`, `Frost Dragon`, `Safari Egg`, `Crystal Egg`, `Fly-A-Pet Potion`). Правка прокси не требовалась.
+3. **Тесты.**
+   - `client/test-item-visuals.js` (**33 проверки**): новый кейс `0.9.8` — `iconImg()` не имеет `loading="lazy"`, ставит `eager`+`async`, а `src` ведёт на `/api/amvgg-icons/Owl.webp`.
+   - `client/test-icon-live.js` (**12 проверок**): список предметов расширен до реальных имён канона — `Owl`, `Balloon Unicorn`, `Frost Dragon`, `Safari Egg`, `Crystal Egg`, `Fly-A-Pet Potion`, `Ride-A-Pet Potion` (алиасы `Fly Potion`/`Ride Potion` — только в чате, в базе их нет). Живой Electron грузит staging-рендерер по `file://`, все семь иконок **150×150**, `ERR_FILE_NOT_FOUND` нет.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`, 0 FAIL).
+- `cd client && npm test` — зелёные (`EXIT=0`, 0 FAIL): `test-item-visuals` 33/33, `test-icon-live` 12/12.
+
+### 3. Сборка
+
+- Живой прогон: `Owl` и `Balloon Unicorn` загружаются (`naturalWidth 150`), как и остальные пять предметов.
+- Версия поднята в `client/package.json`, `client/package-lock.json` (`version` + `packages[""].version`), `server/package.json`.
+
+## 2026-12-02 — v0.9.7: абсолютные URL иконок (фикс file://), CSP и живой Electron-тест
+
+### 1. Что изменено
+
+1. **Иконки предметов больше не пропадают в реальном оверлее (`client/renderer/item-visuals.js`, `app.js`).** Причина, по которой в v0.9.6 бейджи `N/M/F/R` рисовались, а мини-иконки `18×18` — нет: `client/main.js` создаёт окно через **`mainWindow.loadFile(...)`**, поэтому origin страницы — `file://`. Относительный `src="/api/amvgg-icons/…"` от `getItemIconUrl()` резолвился в **`file:///C:/api/amvgg-icons/…`** → `ERR_FILE_NOT_FOUND`, срабатывал `onerror`, и `<img>` скрывался. Бейджи — чистый CSS, поэтому оставались видимыми.
+   - `iconFor()` теперь **всегда** строит абсолютный URL: `${serverBase}/api/amvgg-icons/<Name>.webp`. Если база сервера неизвестна — сразу прямой `https://amvgg.com/items/<Name>.webp`; относительного пути в цепочке нет никогда.
+   - Новый `setServerBase(url)` с валидацией (`только http(s)://`), нормализацией хвостовых слэшей и кэшем; мусорное значение сбрасывает базу.
+   - `app.js`: `syncItemVisualsServerBase()` прокидывает адрес в визуалы **на старте**, после `getConfig()` и на каждом событии `connect` (адрес мог смениться при переподключении); при смене базы кэш `chatLookup` сбрасывается и чат перерисовывается.
+   - Попутно исправлен дубль-шаг цепочки: без базы сервера `url` и `fallback` совпадали, и `onerror` тратил попытку на тот же самый URL.
+2. **CSP (`client/renderer/index.html`).** `img-src 'self' data: https://amvgg.com` → **`img-src 'self' data: https: http://localhost:* http://127.0.0.1:*`**: разрешены и туннельный `https:`, и локальный сервер на `:3000`; `data:` сохранён.
+3. **Тесты.**
+   - `client/test-item-visuals.js` (**32 проверки**): абсолютные URL + контракт `setServerBase`, «без базы → прямой amvgg, никакого `file:///C:/api`», проверка `img-src` (data/https/localhost/127.0.0.1/self), цепочка фолбэков `applyIconToImg` на абсолютных URL.
+   - Новый `client/test-icon-live.js` (**9 проверок**) — живой regression: (A) URL-резолвинг по правилам URL API в `file://`-контексте (контроль: относительный путь действительно даёт `file:///C:/api/…`, а абсолютный не искажается); (B) **настоящий Electron** грузит staging-рендерер по `file://` и требует `naturalWidth > 0` для `Safari Egg`, `Frost Dragon`, `Crystal Egg`, `Balloon Unicorn`, плюс отсутствие `ERR_FILE_NOT_FOUND`. Сервер поднимается изолированно на свободном порту со своим кешем иконок.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`).
+- `cd client && npm test` — зелёные (`EXIT=0`): `test-item-visuals` 32/32, `test-icon-live` 9/9, `test-staging-boot` 12/12.
+
+### 3. Сборка
+
+- Живой Electron-прогон подтвердил реальную загрузку: все четыре иконки **150×150**, `protocol: file:`, ошибок загрузки нет.
+- Версия поднята в `client/package.json`, `client/package-lock.json` (`version` + `packages[""].version`), `server/package.json`.
+
+## 2026-12-02 — v0.9.6: единый источник иконок предметов, изоляция smoke-теста от живого :3000
+
+### 1. Что изменено
+
+1. **Единая функция URL иконки — `getItemIconUrl(item)` (`client/renderer/item-visuals.js`).** Все три места, где рисуются картинки предметов, теперь берут `src` из одного источника: пикер поиска WFL, списки сторон «Я отдаю» / «Мне дают» (`client/renderer/wfl-ui.js`) и сообщения чата (`item-visuals.js` + `app.js`). Дублирующие обработчики `onerror` из `wfl-ui.js` удалены — цепочка фолбэков живёт в одном месте.
+2. **Иконки чата больше не пропадают (`server/itemIconProxy.js`, `server/server.js`).** На живом скрине v0.9.5 у `WFL: Отдаю Crystal Egg ×2 → Мне дают [F][R] Balloon Unicorn` бейджи `F`/`R` отрисовались, а мини-иконки `18×18` — нет (при этом в пикере те же предметы видны). Причина: `iconFor()` строил прямой hotlink `https://amvgg.com/items/<Name>.webp`; CSP его разрешает и `curl` отдаёт `200 image/webp` (5434 B для Crystal Egg, 6236 B для Balloon Unicorn), но в окне оверлея загрузка падала и `onerror` прятал `img`. Решение — своя копия на своём origin:
+   - новый маршрут `GET /api/amvgg-icons/<encodeURIComponent(Name)>.webp` (`server/itemIconProxy.js`): скачивает файл один раз и кладёт в `server/data/item-icons-cache/` (каталог в `.gitignore`), параллельные запросы одного предмета схлопываются в одно скачивание, таймаут 10 с, лимит 4 МБ, на диске держится не более 2000 файлов;
+   - валидация имени (`SAFE_NAME`, длина до 80) полностью исключает `../`, слэши и обратные слэши — SSRF невозможен; невалидное имя → `400`, недоступность amvgg → `502` **без кеширования ошибки**;
+   - `iconFor()` теперь возвращает `{ url: '/api/amvgg-icons/<Name>.webp', fallback: 'https://amvgg.com/items/<Name>.webp', fallback2: <заглушка зелья>, primary }`, а `applyIconToImg(img, icon)` ведёт цепочку **копия → прямой amvgg → заглушка зелья → скрыть**. Если сервер старее клиента (0.9.5 без маршрута), второй шаг подхватывает прямой amvgg — клиент не остаётся без иконок.
+3. **Изоляция smoke-теста от живого сервера (`server/test-smoke.js`).** `Tester2: сосед` / `Tester2: штраф` попадали в историю боевого трейд-чата `:3000`:
+   - порт больше не фиксированный — `pickFreePort()` берёт свободный порт у ОС (`net.createServer().listen(0)`, как в `test-vip-hwid.js`), переопределяется через `SMOKE_PORT`;
+   - жёсткая защита: `PORT === 3000` → исключение, прогон падает громко, а не пишет в живую историю;
+   - все файловые данные прогона уводятся в `os.tmpdir()`: `REPORTS_FILE`, `REPORT_STATS_FILE`, `REFERRALS_FILE` (баны, муты и история чата живут в памяти процесса), после прогона временные файлы удаляются.
+4. **Тесты.** `client/test-item-visuals.js` (30 проверок): новый кейс на живом формате сообщения — `WFL: Отдаю Crystal Egg ×2 → Мне дают FR Balloon Unicorn` создаёт **две** `<img>` с непустым `src`, совпадающим с `getItemIconUrl()` и с `src` пикера, бейджи `F`/`R` при этом остаются; отдельный кейс проверяет всю цепочку `applyIconToImg`; ожидания amvgg-URL заменены на `/api/amvgg-icons/…`. Новый `server/test-item-icons.js` (7 проверок): валидация имён (SSRF-траверсал, битый percent-encoding), путь кеша внутри `server/data/item-icons-cache`, отдача из кеша как `image/webp` с `nosniff`, `400` на небезопасное имя.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`), включая новый `test-item-icons`.
+- `cd client && npm test` — зелёные (`EXIT=0`): `test-item-visuals` 30/30.
+
+### 3. Сборка
+
+- `client/dist/Voxly-Overlay.exe` — PE `FileVersion = 0.9.6`, `MZ`; `asar: true` и IIFE-минификация staging сохранены.
+- Версия поднята в `client/package.json`, `client/package-lock.json` (`version` + `packages[""].version`), `server/package.json`.
+
+## 2026-12-02 — v0.9.5: иконки предметов в списках сторон WFL и в чате, компактный плейсхолдер
+
+### 1. Что изменено
+
+1. **Мини-иконки и короткие имена в списках сторон WFL (`client/renderer/wfl-ui.js`, `client/renderer/style.css`).** В строках «Я отдаю» / «Мне дают»:
+   - перед названием предмета выводится мини-иконка `18×18` (`.wfl-chip-icon`, `object-fit: contain`, `flex-shrink: 0`) из того же источника и с тем же `onerror`-fallback, что в пикере поиска — `VoxlyItemVisuals.iconFor()`: `https://amvgg.com/items/<Name>.webp`, для зелий `/api/item-icons/*.webp`;
+   - модификаторы остаются цветными мини-бейджами `M`/`N`/`F`/`R` (`appendTags`), идут сразу после иконки;
+   - имя зелий — короткое (`window.WFL.shortPotionName`): `Fly Potion` / `Ride Potion` вместо `Fly-A-Pet Potion` / `Ride-A-Pet Potion`;
+   - переполнения нет: `.wfl-chip-name` держит `flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis`, иконка и бейджи `flex-shrink: 0` — при длинном названии и `×18` строка обрезается многоточием, а не растягивает колонку.
+2. **Гарантированные иконки в ленте чата (`client/renderer/app.js`, `wfl-ui.js`, `item-visuals.js`).** Причина «пустых» `Pelican` / `Pink Egg` / `Crystal Egg ×18` / `Fly Potion`: сообщение отрисовывалось раньше, чем загружался каталог цен (`WFLUI.loadValues()` стартовал только при открытии вкладки `⇄ WFL`), а после загрузки чат никто не перерисовывал — `chatLookup()` отдавал пустой `Map`:
+   - **порядок загрузки** — `WFLUI.init()` вызывает `loadValues()` сразу при старте клиента (кэш → сеть), вкладку открывать не нужно; `applyPayload()` после успешной загрузки вызывает новый колбэк `state.onReady(items)`;
+   - **перерисовка** — `app.js` передаёт `onReady` в `WFLUI.init()`: сбрасывает кэш `chatLookupSource`/`chatLookupCache` и делает `renderMessages()`, поэтому иконки появляются у сообщений, пришедших до каталога;
+   - **нормализация имён** — новый `VoxlyItemVisuals.normalizeKey()`: регистр не важен, суффикс `×N` отбрасывается (`Crystal Egg ×18` → `crystal egg`), пробелы схлопываются; новый `iconForName(name, lookup)` ищет иконку по нормализованному ключу, а при промахе отбрасывает хвостовые слова (до 5) — так работают и алиасы `Fly Potion` ↔ `Fly-A-Pet Potion`, `Ride Potion` ↔ `Ride-A-Pet Potion` (короткие алиасы уже в `ruNames` канона);
+   - **исправлен обход токенов** в `appendSegmented()`: раньше `wordPos` (индекс в массиве слов) и `cursor` (индекс в сыром массиве слов/пробелов) расходились, и предмет после уже отрисованного предмета/бейджа мог не находиться. Теперь карта `positions` жёстко связывает слово с его позицией в `raw`, а пробел перед следующим токеном восстанавливается явно — текст (`Crystal Egg ×18`, `WFL: Отдаю MFR Giraffe → Мне дают Fly Potion`) не склеивается и не теряется;
+   - **`options` больше не теряются** при повторном `renderInto()`; в `renderMessages()` карта `lookup` строится один раз на всю отрисовку, а не на каждое сообщение.
+3. **Компактный плейсхолдер «Общий Трейд-чат» (`client/renderer/app.js`).** `Напишите, кого меняете или ищете (только трейды)...` → **`Кого меняете или ищете? (только трейды)`** — фраза целиком помещается в поле ввода.
+4. **Тесты.** `client/test-item-visuals.js` +9 проверок (28 всего): чат реально создаёт `<img>` с валидным amvgg-`src` для `Pelican`, `Pink Egg`, `Crystal Egg ×18`, `Fly Potion`, `Ride Potion`; `MFR Giraffe` → иконка + ровно три бейджа `M`/`F`/`R` с цветными классами; поиск без учёта регистра и с `×N`; текст сообщения не ломается; повторный `renderInto` не теряет иконку; `loadValues()` вызывается из `init()` и только там; `onReady` вызывается до `renderAll`; у строки стороны есть иконка перед бейджами; плейсхолдер сокращён. `client/test-wfl-grouping.js` — ожидания плейсхолдера под новый текст.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`).
+- `cd client && npm test` — зелёные (`EXIT=0`): `test-item-visuals` 28/28, `test-wfl-grouping` 27/27.
+
+### 3. Сборка
+
+- `client/dist/Voxly-Overlay.exe` — PE `FileVersion = 0.9.5`, `MZ`; `asar: true`, IIFE-минификация staging сохранены.
+- Версия поднята в `client/package.json`, `client/package-lock.json` (`version` + `packages[""].version`), `server/package.json`.
+
+## 2026-12-02 — v0.9.4: фильтр 18+/NSFW вдобавок к бейджам M/N/F/R и иконкам петов
+
+### 1. Что изменено
+
+1. **18+/NSFW-фильтр (`server/moderation.js`, зеркало в `site/demo.js`).** После теста, где прошли `секс`, `продам секс`, `sex`, `трахаю`, `сосу`, добавлен новый код отказа `NSFW` («Контент 18+, NSFW и сексуальные предложения в чате запрещены.»), проверка идёт сразу после `PROFANITY`:
+   - `ADULT_NSFW_WORDS` — 18+ RU+EN (`секс`, `порно`, `хентай`, `эротик`, `минет`, `куни`, `анал`, `орал`, `мастурб`, `дроч`, `конч`, `сперм`, `пенис`, `вагин`, `сиськ`, `титьк`, `путан`, `шлюх`, `шалав`, `sex`, `porn`, `hentai`, `erotic`, `anal`, `oral`, `cum`, `penis`, `vagina`, `boobs`, `tits`, `whore`, `slut`, `dick`, `cock`, `pussy`) проверяются **только по границам слова** — связка `продам секс` блокируется по слову `секс`, а `аналогия` проходит;
+   - `ADULT_NSFW_STEMS` — глаголы с жёсткой левой границей `(?<![а-яёa-z])`: `трах\w*`/`вытрах\w*` ловят `трахаю`, `трахать`, `трахну`, `вытрах…`, но **не** `страх`, `страховка`, `штраф`; `сос(?:у|и(?![а-яё])|ешь|ёт|ал|ут|ать|а[лн]?)` ловит `сосу`, `соси`, `сосать`, `сосет`, `сосёт`, `сосал`, но **не** `сосед`, `сосна`, `сосиска`; приставочные `(?:от|по|под|рас|про)?сос…` ловят `отсос`, `посос`, но **не** `насос`, `пылесос`.
+   - `server/server.js`: код `NSFW` добавлен в `FILTER_WARN_CODES`, поэтому за него тоже начисляется модерационный варн (3 варна → авто-мут 15 мин).
+2. **`server/test-smoke.js`.** +9 кейсов: блок `секс`, `продам секс`, `sex`, `трахаю`, `сосу`; пропуск `страх`, `штраф`, `сосед`, `сосиска`. Всего 75 кейсов модерации.
+3. **`client/renderer/item-visuals.js`.** Файл начинается ровно с `(function(){` — шапка-комментарий перенесена внутрь обёртки, `client/test-staging-boot.js` проходит без ошибок склейки scope.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`, `ALL SERVER TESTS PASSED`), `[test] moderation: 75 cases OK`.
+- `cd client && npm test` — зелёные (`EXIT=0`), включая `build-staging` (IIFE, отсутствие lexical-коллизий) и 12 проверок index/preload.
+
+### 3. Сборка
+
+- `client/dist/Voxly-Overlay.exe` — PE `FileVersion = 0.9.4`, `MZ`.
+- GitHub release `v0.9.4` перепубликован с обновлённым `/site` (`site/demo.js` — зеркало фильтра 18+/NSFW) — `deploy-github.js` без `--skip-site`.
+
 ## 2026-12-02 — v0.9.4: чат «как в Adopt Me!» — цветные бейджи M/N/F/R, иконки петов и чистая строка WFL-сделки
 
 ### 1. Что изменено

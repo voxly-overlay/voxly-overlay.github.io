@@ -206,4 +206,104 @@ check('nick colour rules were not touched by 0.8.5', () => {
   assert.ok(!/author\.style\.color = message\.color/.test(appJs), 'server palette must still be unused');
 });
 
-console.log('[test] 0.8.5 go-to-server link + nick copy: ' + pass + ' checks OK');
+// ===========================================================================
+// 0.9.13: Trading Hub — белый список плейсов Adopt Me!
+// ===========================================================================
+
+const HUB = '132388544979740';
+const HUB_V2 = '101395111990323';
+const HUB_JOB = '4a68de3c-b04c-4d5f-9b7e-5456ef59de54'; // реальный jobId из логов
+
+/* ===== 0.9.13 — клиент/серверный паритет белого списка =================== */
+
+check('0.9.13: client and server whitelist identical, hub included', () => {
+  assert.deepStrictEqual(
+    clientJoin.ADOPT_ME_PLACE_IDS.slice().sort(),
+    serverJoin.ADOPT_ME_PLACE_IDS.slice().sort()
+  );
+  assert.deepStrictEqual(
+    clientJoin.ADOPT_ME_PLACE_IDS.slice().sort(),
+    [PLACE, HUB, HUB_V2].sort()
+  );
+  assert.strictEqual(clientJoin.isAdoptMePlaceId(HUB), true);
+  assert.strictEqual(clientJoin.isAdoptMePlaceId(HUB_V2), true);
+  assert.strictEqual(clientJoin.isAdoptMePlaceId('123456789'), false);
+});
+
+check('0.9.13: client buildJoinUrl keeps the hub, falls back to main only for missing placeId', () => {
+  assert.strictEqual(clientJoin.buildJoinUrl(HUB, HUB_JOB), `roblox://placeId=${HUB}&gameInstanceId=${HUB_JOB}`);
+  assert.strictEqual(clientJoin.buildJoinUrl('', HUB_JOB), `roblox://placeId=${PLACE}&gameInstanceId=${HUB_JOB}`);
+  assert.strictEqual(clientJoin.buildJoinUrl('123456789', HUB_JOB), `roblox://placeId=${PLACE}&gameInstanceId=${HUB_JOB}`);
+  assert.strictEqual(clientJoin.buildJoinUrl(HUB, ''), null);
+});
+
+/* ===== 0.9.13 — парсер логов: телепорт в Trading Hub ===================== */
+
+const lw = require('./logWatcher.js');
+
+const TELEPORT_LOG = [
+  '2026-12-02T14:55:42.062Z,68439.062500,458c,6,Info [FLog::UgcExperienceController] UgcExperienceController: doTeleport: joinScriptUrl https://assetgame.roblox.com/Game/Join.ashx?ticketVersion=2&ticket=%7B%22PlaceId%22%3a132388544979740%2c%22SourcePlaceId%22%3a920587237%7D',
+  `2026-12-02T14:55:42.281Z,68439.281250,0170,6 [FLog::Output] ! Joining game '${HUB_JOB}' place ${HUB} at 10.17.7.21`,
+  '2026-12-02T14:55:42.281Z,68439.281250,0170,6 [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:132388544979740, join_time:0, universeid:383310974, sid:88616210-fd8e-46e5-8758-655f0eb8e280',
+  '2026-12-02T14:55:42.320Z,68439.320312,352c,6,Info [DFLog::NetworkClient] Client:Disconnect'
+].join('\n');
+const IN_GAME = { inGame: true, placeId: PLACE, jobId: '11111111-2222-3333-4444-555555555555', source: 'log', reconnect: false };
+
+check('0.9.13: teleport to Trading Hub keeps the overlay (inGame stays true)', () => {
+  const next = lw.parseLogText(TELEPORT_LOG, { ...IN_GAME });
+  assert.strictEqual(next.inGame, true, 'post-teleport Client:Disconnect must not hide the overlay');
+  assert.strictEqual(next.placeId, HUB);
+  assert.strictEqual(next.jobId, HUB_JOB);
+  assert.strictEqual(clientJoin.isAdoptMePlaceId(next.placeId), true);
+});
+
+check('0.9.13: teleport back to the main island restores the main placeId', () => {
+  const inHub = lw.parseLogText(TELEPORT_LOG, { ...IN_GAME });
+  const backLog = TELEPORT_LOG
+    .replace(new RegExp(HUB, 'g'), PLACE)
+    .replace(HUB_JOB, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+  const back = lw.parseLogText(backLog, { ...inHub });
+  assert.strictEqual(back.inGame, true);
+  assert.strictEqual(back.placeId, PLACE);
+  assert.strictEqual(back.jobId, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+});
+
+check('0.9.13: explicit leave (menu) still hides the overlay', () => {
+  const next = lw.parseLogText(TELEPORT_LOG + '\n2026-12-02T16:00:00Z [FLog::SingleSurfaceApp] leaveUGCGameInternal', { ...IN_GAME });
+  assert.strictEqual(next.inGame, false);
+});
+
+check('0.9.13: plain Client:Disconnect without teleport still hides the overlay', () => {
+  const next = lw.parseLogText(`Joining game 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' place 920587237\nClient:Disconnect`, { ...IN_GAME });
+  assert.strictEqual(next.inGame, false);
+});
+
+check('0.9.13: GameJoinLoadTime fallback works without a Joining game line', () => {
+  const text = `UgcExperienceController: doTeleport: ticket\n[FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:${HUB}, join_time:0, universeid:383310974, sid:88616210-fd8e-46e5-8758-655f0eb8e280, clienttime:1796223342.19`;
+  const next = lw.parseLogText(text, { ...IN_GAME });
+  assert.strictEqual(next.inGame, true);
+  assert.strictEqual(next.placeId, HUB);
+});
+
+check('0.9.13: renderer gates overlay state on the whitelist, not one id', () => {
+  assert.ok(/const ADOPT_ME_PLACES = Object\.freeze\(\{/.test(appJs), 'ADOPT_ME_PLACES missing in app.js');
+  assert.ok(/const ADOPT_ME_PLACE_IDS = Object\.freeze\(Object\.keys\(ADOPT_ME_PLACES\)\);/.test(appJs), 'ADOPT_ME_PLACE_IDS missing in app.js');
+  assert.ok(/function isAdoptMePlace\(placeId\)/.test(appJs), 'isAdoptMePlace() missing in app.js');
+  assert.ok(/isAdoptMePlace\(data\.placeId\)/.test(appJs), 'isAdoptMeState must use the whitelist');
+  assert.ok(appJs.includes(HUB) && appJs.includes(HUB_V2), 'hub placeIds missing from app.js');
+});
+
+check('0.9.13: main.js gates overlay visibility and join-server on the whitelist', () => {
+  assert.ok(/const ADOPT_ME_PLACES = Object\.freeze\(\[/.test(mainJs), 'ADOPT_ME_PLACES missing in main.js');
+  assert.ok(/function isAdoptMePlaceId\(value\)/.test(mainJs), 'isAdoptMePlaceId() missing in main.js');
+  assert.ok(/isAdoptMePlaceId\(logState\.placeId\)/.test(mainJs), 'overlay visibility must use the whitelist');
+  assert.ok(!/^\d\{1,20\}\$/.test('') && /if \(!isAdoptMePlaceId\(placeId\)\)/.test(mainJs), 'app:join-server must whitelist placeId');
+  assert.ok(/adoptMePlaceIds: ADOPT_ME_PLACES\.slice\(\)/.test(mainJs), 'app:get-config must expose adoptMePlaceIds');
+});
+
+check('0.9.13: Go button fallback only when the server sent no placeId', () => {
+  const block = appJs.slice(appJs.indexOf("const join = (message.join"), appJs.indexOf('const joinPlace =') + 400);
+  assert.ok(/const joinPlace = join\.placeId \|\| message\.placeId \|\| ADOPT_ME_PLACE_ID;/.test(block), 'fallback chain changed');
+});
+
+console.log('[test] 0.8.5/0.9.13 go-to-server link + nick copy: ' + pass + ' checks OK');

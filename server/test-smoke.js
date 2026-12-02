@@ -4,14 +4,34 @@
 
 const assert = require('assert');
 const http = require('http');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const fs = require('fs');
 const { spawn } = require('child_process');
 const { io } = require('socket.io-client');
 const { checkMessage } = require('./moderation');
 
-const PORT = 3107;
-const URL = `http://localhost:${PORT}`;
+// 0.9.6: тест НИКОГДА не должен попасть на живой сервер :3000 — иначе
+// `Tester2: сосед/штраф` засоряют историю боевого трейд-чата. Порт берём
+// свободный у ОС (как test-vip-hwid.js), а не фиксированный.
+let PORT = 0;
+let URL = '';
 const PLACE = '920587237';
 const JOB = 'test-job-1';
+
+// Свободный TCP-порт: слушаем 0, узнаём номер, отпускаем, сразу отдаём серверу.
+function pickFreePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.on('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
 
 function checkModerationCases() {
   const cases = [
@@ -55,6 +75,41 @@ function checkModerationCases() {
     ['инсталляция', true],
     ['вклад', true],
     ['debate', true],
+    // 0.9.3: маркеры мессенджеров, номера и цифры прописью.
+    ['тгк', false],
+    ['тгк moyapiska', false],
+    ['пиши в телеге', false],
+    ['моя инста: nick', false],
+    ['tgk nick', false],
+    ['дискордик', false],
+    ['в тиктоке', false],
+    ['998746387746', false],
+    ['+7 999 123-45-67', false],
+    ['8 999 123 45 67', false],
+    ['8-999-123-45-67', false],
+    ['девятьчетырисемь122', false],
+    ['два три четыре', false],
+    ['один 3 пять', false],
+    ['123', true],
+    ['2500', true],
+    ['2 500', true],
+    ['0.0072', true],
+    ['меняю черепаху', true],
+    ['подскажи цену', true],
+    ['коттедж', true],
+    ['отгадай', true],
+    ['аттака', true],
+    ['kids games', true],
+    // 0.9.4: 18+ / NSFW и грубые глаголы по границам слова.
+    ['секс', false],
+    ['продам секс', false],
+    ['sex', false],
+    ['трахаю', false],
+    ['сосу', false],
+    ['страх', true],
+    ['штраф', true],
+    ['сосед', true],
+    ['сосиска', true],
     ['x'.repeat(200), true],
     ['x'.repeat(201), false]
   ];
@@ -135,9 +190,25 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function main() {
   checkModerationCases();
 
+  // 0.9.6: фиксированный порт, но с защитой — если он занят (например, остался
+  // процесс прошлого прогона), падаем громко, а не пишем в чужую историю.
+  if (process.env.SMOKE_PORT) PORT = Number(process.env.SMOKE_PORT);
+  else PORT = await pickFreePort();
+  URL = `http://127.0.0.1:${PORT}`;
+  if (PORT === 3000) throw new Error('smoke test refuses the live port 3000');
+
   const child = spawn(process.execPath, ['server.js'], {
     cwd: __dirname,
-    env: { ...process.env, PORT: String(PORT), ADMIN_PASSWORD: 'test-smoke-admin' },
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      // 0.9.6: полная изоляция данных прогона. REPORTS_FILE/REPORT_STATS_FILE
+      // уводят жалобы, REFERRALS_FILE — рефералы; без этого тест писал в живые
+      // файлы рядом с :3000. Баны/муты/история чата живут в памяти процесса.
+      REPORTS_FILE: path.join(os.tmpdir(), `voxly-smoke-reports-${process.pid}.json`),
+      REPORT_STATS_FILE: path.join(os.tmpdir(), `voxly-smoke-report-stats-${process.pid}.json`),
+      REFERRALS_FILE: path.join(os.tmpdir(), `voxly-smoke-referrals-${process.pid}.json`)
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -194,6 +265,36 @@ async function main() {
     assert.strictEqual(messengerAck.code, 'CONTACT');
     console.log('[test] messenger markers OK');
 
+    // 0.9.3: три нарушения фильтра за 10 минут -> авто-мут 15 минут (Frank:
+    // отдельный HWID, чтобы не мешать сценарию жалоб на Dave).
+    const frank = await connect({ username: 'Frank', userId: '6', placeId: PLACE, jobId: JOB, hwid: 'hw-frank' });
+    sockets.push(frank);
+    await sleep(2700);
+    const firstWarnEvent = waitEvent(frank, 'system_warn', (w) => w.code === 'CONTACT');
+    const firstWarn = await emitAck(frank, 'chat_message', { text: 'тгк moyapiska', channel: 'server' });
+    assert.strictEqual(firstWarn.code, 'CONTACT');
+    assert.strictEqual(firstWarn.warnings, 1);
+    await firstWarnEvent;
+
+    await sleep(2700);
+    const secondWarn = await emitAck(frank, 'chat_message', { text: '998746387746', channel: 'server' });
+    assert.strictEqual(secondWarn.code, 'DIGIT_RUN');
+    assert.strictEqual(secondWarn.warnings, 2);
+
+    await sleep(2700);
+    const autoMuteWarn = waitEvent(frank, 'system_warn', (w) => w.code === 'AUTO_MUTE', 5000);
+    const thirdWarn = await emitAck(frank, 'chat_message', { text: 'девятьчетырисемь122', channel: 'server' });
+    assert.strictEqual(thirdWarn.code, 'AUTO_MUTE');
+    assert.ok(thirdWarn.mutedUntil > Date.now());
+    const autoMuteEvent = await autoMuteWarn;
+    assert.match(autoMuteEvent.reason, /авто-мут на 15 минут/);
+    const muteMinutes = Math.round((autoMuteEvent.mutedUntil - Date.now()) / 60000);
+    assert.strictEqual(muteMinutes, 15);
+
+    const frankMutedAck = await emitAck(frank, 'chat_message', { text: 'привет', channel: 'server' });
+    assert.strictEqual(frankMutedAck.code, 'MUTED');
+    console.log('[test] 3 filter violations -> 15 min auto-mute OK');
+
     // Three distinct reporters -> auto mute Dave for 60 minutes
     const mutedPromise = waitEvent(dave, 'you_muted', null, 5000);
     for (const reporter of [alice, bob, carol]) {
@@ -216,7 +317,7 @@ async function main() {
     dave.emit('switch_room', { placeId: PLACE, jobId: 'test-job-2' });
     const roomChanged = await waitEvent(dave, 'room_changed');
     assert.strictEqual(roomChanged.jobId, 'test-job-2');
-    await waitEvent(alice, 'online_count', (d) => d.count === 3);
+    await waitEvent(alice, 'online_count', (d) => d.count === 4);
     console.log('[test] room switch OK');
 
     // A leave decrements the app-wide counter. Dave is in test-job-2 now, so the
@@ -226,8 +327,8 @@ async function main() {
     // sockets minus the one that left) while the room count returns to 1.
     const eve = await connect({ username: 'Eve', userId: '5', placeId: PLACE, jobId: 'test-job-2', hwid: 'hw-eve' });
     sockets.push(eve);
-    await waitEvent(dave, 'online_count', (d) => d.count === 2 && d.totalOnline === 5);
-    const afterLeave = waitEvent(dave, 'online_count', (d) => d.count === 1 && d.totalOnline === 4);
+    await waitEvent(dave, 'online_count', (d) => d.count === 2 && d.totalOnline === 6);
+    const afterLeave = waitEvent(dave, 'online_count', (d) => d.count === 1 && d.totalOnline === 5);
     eve.close();
     const leaveSnapshot = await afterLeave;
     assert.strictEqual(leaveSnapshot.count, 1, 'room count drops back to 1 after Eve leaves');
@@ -241,6 +342,14 @@ async function main() {
   } finally {
     for (const socket of sockets) socket.close();
     child.kill('SIGTERM');
+    // Убираем временные файлы прогона, созданные этим запуском.
+    for (const file of [
+      path.join(os.tmpdir(), `voxly-smoke-reports-${process.pid}.json`),
+      path.join(os.tmpdir(), `voxly-smoke-report-stats-${process.pid}.json`),
+      path.join(os.tmpdir(), `voxly-smoke-referrals-${process.pid}.json`)
+    ]) {
+      try { fs.rmSync(file, { force: true }); } catch (_) { /* ignore */ }
+    }
   }
 }
 

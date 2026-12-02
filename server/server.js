@@ -29,6 +29,7 @@ const vipAccess = require('./vipAccess');
 const adminAuth = require('./adminAuth');
 const updateService = require('./updateService');
 const reportsService = require('./reportsService');
+const itemIconProxy = require('./itemIconProxy');
 
 const PORT = Number(process.env.PORT || 3000);
 const RATE_LIMIT_MS = 2500;
@@ -90,7 +91,7 @@ const MOD_AUTOMUTE_MS = 15 * 60 * 1000;
 // RATE_LIMIT/DUPLICATE/MUTED обрабатываются отдельными ветками.
 const FILTER_WARN_CODES = new Set([
   'CONTACT', 'DIGIT_RUN', 'NUMBER_WORDS',
-  'PROFANITY', 'SCAM', 'SEXUAL_EMOJI', 'SEXUAL_SEQUENCE', 'EMOJI_SPAM'
+  'PROFANITY', 'NSFW', 'SCAM', 'SEXUAL_EMOJI', 'SEXUAL_SEQUENCE', 'EMOJI_SPAM'
 ]);
 /** @type {Map<string, {count:number, resetAt:number}>} hwid (или ip) -> модерационные варны */
 const modWarns = new Map();
@@ -330,6 +331,12 @@ const POTION_ICON_FILES = new Map([
   ['ride-potion', 'ride-potion.webp'],
   ['fly-potion', 'fly-potion.webp']
 ]);
+// 0.9.6: иконки предметов с amvgg через свой origin (клиент берёт их из
+// /api/amvgg-icons/, а не hotlink'ом — тот путь не рисовался в оверлее).
+app.get('/api/amvgg-icons/:name', (req, res) => {
+  itemIconProxy.handleIconRequest(req, res);
+});
+
 app.get('/api/item-icons/:name', (req, res) => {
   const key = String((req.params && req.params.name) || '').toLowerCase().replace(/\.webp$/, '');
   const fileName = POTION_ICON_FILES.get(key);
@@ -742,7 +749,7 @@ io.on('connection', (socket) => {
     socketId: socket.id,
     username,
     userId: String(auth.userId || '').slice(0, 32),
-    placeId: String(auth.placeId || '0').slice(0, 32),
+    placeId: joinLink.normalizeAdoptMePlaceId(auth.placeId),
     jobId,
     hwid: String(auth.hwid || `sock_${socket.id}`).slice(0, 128),
     // IP берём только у самого сокета — клиент его не присылает.
@@ -800,9 +807,9 @@ io.on('connection', (socket) => {
     if (!jobId) {
       return respond({ ok: false, code: 'BAD_JOB_ID', reason: 'Некорректный jobId сервера Roblox.' });
     }
-    const placeId = joinLink.normalizePlaceId(
+    const placeId = joinLink.normalizeAdoptMePlaceId(
       payload && payload.placeId,
-      joinLink.normalizePlaceId(current.placeId, joinLink.DEFAULT_PLACE_ID)
+      joinLink.normalizeAdoptMePlaceId(current.placeId, joinLink.DEFAULT_PLACE_ID)
     );
     return respond({ ok: true, placeId, jobId, url: joinLink.buildJoinUrl(placeId, jobId) });
   });
@@ -1058,7 +1065,7 @@ io.on('connection', (socket) => {
     // 0.8.5: «Go» на сервер отправителя. placeId — только цифры (по умолчанию
     // Adopt Me!), jobId — UUID текущего сервера Roblox или пустая строка.
     // В payload с клиента эти поля не принимаем: комнату и job знает сервер.
-    const joinPlaceId = joinLink.normalizePlaceId(current.placeId, current.placeId || joinLink.DEFAULT_PLACE_ID);
+    const joinPlaceId = joinLink.normalizeAdoptMePlaceId(current.placeId, current.placeId || joinLink.DEFAULT_PLACE_ID);
     // Free не публикует jobId: без активного VIP в базе байтов UUID в рассылке нет.
     const joinJobId = isVip ? joinLink.normalizeJobId(current.jobId) : '';
 
@@ -1095,7 +1102,7 @@ io.on('connection', (socket) => {
     const current = users.get(socket.id);
     if (!current) return;
 
-    const nextPlaceId = String(payload.placeId ?? current.placeId).trim().slice(0, 32) || '0';
+    const nextPlaceId = joinLink.normalizeAdoptMePlaceId(payload.placeId, current.placeId);
     const nextJobId = String(payload.jobId || '').trim().slice(0, 64);
     if (!nextJobId) {
       socket.emit('system_warn', { code: 'BAD_ROOM', reason: 'Не передан jobId для смены комнаты.' });

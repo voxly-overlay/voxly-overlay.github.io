@@ -154,6 +154,81 @@ check('applyReconnect only marks reconnect states', () => {
   assert.strictEqual(watcher.applyReconnect(state, 'Rejoined game').reconnect, true);
 });
 
+console.log('robloxWatcher — «Reconnect» after Disconnected — Error Code: 278 (0.8.8)');
+
+const ERR278 = 'Disconnected from the game server: Error Code: 278';
+
+check('rejoin mark after a leave puts the player back in game', () => {
+  const previous = { inGame: true, placeId: '920587237', jobId: 'job-aaa', source: 'log', reconnect: false };
+  const text = `${JOIN}\n${ERR278}\nClient:Disconnect\nLOG: rbxlx_signal_reconnect`;
+  const next = watcher.parseLogText(text, previous);
+  // The leave used to win over everything -> inGame=false -> overlay stayed hidden.
+  assert.strictEqual(next.inGame, true);
+  assert.strictEqual(next.reconnect, true);
+  assert.strictEqual(next.jobId, 'a8f3c1d2-1111-4222-8333-944455556666');
+});
+
+check('the rejoin mark is recognised as a reconnect event', () => {
+  assert.strictEqual(watcher.isReconnectEvent(`${ERR278}\nClient:Disconnect\nrbxlx_signal_reconnect`), true);
+  assert.strictEqual(watcher.isReconnectEvent('Client:Disconnect'), false);
+});
+
+check('a leave AFTER the rejoin mark still hides the overlay', () => {
+  const text = `rbxlx_signal_reconnect\n${ERR278}\nClient:Disconnect`;
+  const next = watcher.parseLogText(text, { inGame: true, reconnect: false });
+  assert.strictEqual(next.inGame, false);
+  assert.strictEqual(next.reconnect, false);
+});
+
+check('shouldRestoreOverlay fires on a new session, not on idle polls', () => {
+  const first = { inGame: true, jobId: 'job-1', logFile: 'a.log', sessionMark: 'a.log|100|1' };
+  const idle = { inGame: true, jobId: 'job-1', logFile: 'a.log', sessionMark: 'a.log|100|1' };
+  const rejoined = { inGame: true, jobId: 'job-1', logFile: 'a.log', sessionMark: 'a.log|900|1|1' };
+  const newRoom = { inGame: true, jobId: 'job-2', logFile: 'a.log', sessionMark: 'a.log|900|2|0' };
+  assert.strictEqual(watcher.shouldRestoreOverlay(first, idle), false);
+  assert.strictEqual(watcher.shouldRestoreOverlay(first, rejoined), true);
+  assert.strictEqual(watcher.shouldRestoreOverlay(first, newRoom), true);
+  assert.strictEqual(watcher.shouldRestoreOverlay({ inGame: false }, first), true);
+  assert.strictEqual(watcher.shouldRestoreOverlay(first, { inGame: false }), false);
+});
+
+// End-to-end: same PID, the session log is REWRITTEN in place (same path,
+// smaller size) — the exact shape of a reconnect — and the watcher must expose
+// the new jobId and a changed sessionMark so main.js force-shows the overlay.
+check('log rewritten in place (same path) is treated as a fresh session', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voxly-reconnect-'));
+  const logPath = path.join(dir, '0.606.0_20261201T120000Z_Player_aaa_last.log');
+  const oldText = `${JOIN}\n${ERR278}\nClient:Disconnect\n`.padEnd(4096, '.');
+  const newText = `LOG: rbxlx_signal_reconnect\nJoining game 'a8f3c1d2-1111-4222-8333-944455556666' place 920587237\n`;
+
+  const prevDir = process.env.ROBLOX_CHAT_LOG_DIR;
+  process.env.ROBLOX_CHAT_LOG_DIR = dir;
+  try {
+    fs.writeFileSync(logPath, oldText);
+    const lw = require('./logWatcher');
+    const watcherHandle = lw.startLogWatcher({ intervalMs: 60000, onUpdate: () => {} });
+    const before = watcherHandle.getState();
+    assert.strictEqual(before.inGame, false, 'old log must start disconnected');
+
+    // Roblox truncates and rewrites the same _last.log on reconnect.
+    fs.writeFileSync(logPath, newText);
+    const after = watcherHandle.pollNow();
+    watcherHandle.stop();
+
+    assert.strictEqual(after.inGame, true, 'overlay must be allowed back in game');
+    assert.strictEqual(after.jobId, 'a8f3c1d2-1111-4222-8333-944455556666');
+    assert.notStrictEqual(after.sessionMark, before.sessionMark);
+    assert.strictEqual(lw.shouldRestoreOverlay(before, after), true);
+  } finally {
+    if (prevDir === undefined) delete process.env.ROBLOX_CHAT_LOG_DIR;
+    else process.env.ROBLOX_CHAT_LOG_DIR = prevDir;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} checks passed`);
 if (process.exitCode) {
   console.error('FAILED');
