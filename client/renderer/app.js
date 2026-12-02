@@ -1236,17 +1236,28 @@ function applyLogState(data, notify) {
 
   const previous = { ...state.user };
   state.inGame = data.inGame === true;
+  const nextPlaceId = String(data.placeId || state.user.placeId);
+  // 0.9.16: телепорт в Trading Hub меняет placeId раньше, чем в логе
+  // появляется новый jobId. Прежний UUID принадлежит серверу основного
+  // острова, поэтому он не должен попасть ни в auth (комната), ни в `Go`
+  // для хаба: до строки `Joining game '<hubJob>'` держим комнату закрытой.
+  const placeChanged = isAdoptMePlace(nextPlaceId) &&
+    nextPlaceId !== String(state.user.placeId) &&
+    String(state.user.placeId) !== '';
+  const nextJobId = placeChanged
+    ? String(data.jobId || '')
+    : String(data.jobId || state.user.jobId);
   state.user = {
     ...state.user,
     username: data.username || state.user.username,
     userId: String(data.userId || state.user.userId),
-    placeId: String(data.placeId || state.user.placeId),
-    jobId: String(data.jobId || state.user.jobId)
+    placeId: nextPlaceId,
+    jobId: nextJobId
   };
 
   updateHeader();
 
-  const active = isAdoptMeState(data);
+  const active = isAdoptMeState(data) && Boolean(state.user.jobId);
   const nextKey = active ? `${state.user.placeId}|${state.user.jobId}` : '';
   const previousKey = state.gameKey;
   state.gameKey = nextKey;

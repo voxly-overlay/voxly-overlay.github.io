@@ -156,8 +156,17 @@ function serverRoom(placeId, jobId) {
   return `server_${placeId}_${jobId}`;
 }
 
-function gameRoom(placeId) {
-  return `game_${placeId}`;
+// 0.9.16: единый «Общий Трейд-чат RU» — одна комната на всю вселенную Adopt Me!.
+// Телепорт остров ⇄ Trading Hub меняет placeId, но трейд-лента у покупателя и
+// продавца общая: иначе сообщение из хаба не доходит до острова и наоборот.
+// Фактический placeId/jobId отправителя НЕ теряется — он живёт в сообщении
+// (`placeId` и `join: { placeId, jobId }`) и используется кнопкой «Go».
+const ADOPT_ME_UNIVERSE_ID = '383310974'; // universeId Adopt Me!
+// Параметр оставлен намеренно: все точки, где раньше строился ключ по плейсу
+// (`socket.join`, история, `io.to`), продолжают передавать placeId игрока, и
+// ключ не зависит от того, на каком плейсе вселенной он сейчас находится.
+function gameRoom() {
+  return `game_universe_${ADOPT_ME_UNIVERSE_ID}`;
 }
 
 function publicUser(user) {
@@ -1108,14 +1117,18 @@ io.on('connection', (socket) => {
       socket.emit('system_warn', { code: 'BAD_ROOM', reason: 'Не передан jobId для смены комнаты.' });
       return;
     }
-
+    // 0.9.16: jobId принадлежит инстансу КОНКРЕТНОГО плейса. Клиент не
+    // присылает пару «новый плейс + jobId старого» (app.js держит комнату
+    // закрытой до строки `Joining game`), поэтому здесь достаточно normalise.
     if (nextPlaceId === current.placeId && nextJobId === current.jobId) return;
 
     const oldPlaceId = current.placeId;
     const oldJobId = current.jobId;
 
     socket.leave(serverRoom(oldPlaceId, oldJobId));
-    socket.leave(gameRoom(oldPlaceId));
+    // 0.9.16: глобальная комната одна на всю вселенную Adopt Me! — телепорт
+    // остров ⇄ хаб и смена jobId НЕ должны выкидывать игрока из трейд-ленты.
+    if (gameRoom(oldPlaceId) !== gameRoom(nextPlaceId)) socket.leave(gameRoom(oldPlaceId));
 
     current.placeId = nextPlaceId;
     current.jobId = nextJobId;

@@ -55,7 +55,19 @@ const CONNECT_LOG_RE = /(?:Connected to|Connecting to|rbxlx_signal_reconnect|Joi
 // Это НЕ выход из игры: placeId/jobId меняются, inGame остаётся true, поэтому
 // оверлей не должен мигать и комната на сервере переключается по новому jobId.
 const TELEPORT_RE = /(?:doTeleport|rbxlx_teleport|TeleportService|teleportToPlaceInstance|finishTeleportWithJoinScriptPayload)/i;
-const JOIN_LOAD_TIME_RE = /GameJoinLoadTime\]\s*Report game_join_loadtime:\s*placeid:(\d+)(?:[^\r\n]*?\bjobid[:\s]+([0-9a-f-]{20,}))?/gi;
+// 0.9.16: строка Roblox может нести и sid — это jobId сервера, к которому
+// игрока только что подключили. Без него телепорт-маркер давал новый placeId
+// при старом jobId, и сообщение уходило в комнату хаба со старым jobId.
+// Строка целиком разбирается в extractJoinLoadTime(): поля sid/jobid ищутся
+// только с якорем на запятую внутри той же строки.
+const JOIN_LOAD_TIME_RE = /GameJoinLoadTime\]\s*Report game_join_loadtime:\s*(placeid:(\d+)[^\r\n]*)/gi;
+// Внутри одной строки game_join_loadtime поля идут через запятую:
+//   placeid:…, join_time:…, universeid:…, referral_page:…, sid:…, clienttime:…
+// Ищем только поля с жёсткими якорями «, jobid:» / «, sid:» — посторонние UUID
+// из соседних ключей (или из строки `AnalyticsSessionId is …`) не подходят.
+const LOAD_TIME_JOBID_RE = /(?:^|,)\s*jobid\s*:\s*([0-9a-f-]{20,})/i;
+const LOAD_TIME_SID_RE = /(?:^|,)\s*sid\s*:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+const ROBLOX_JOB_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function getLogsDir() {
   return process.env.ROBLOX_CHAT_LOG_DIR || path.join(process.env.LOCALAPPDATA || '', 'Roblox', 'logs');
@@ -184,6 +196,25 @@ function normalizeLogText(text) {
       .replace(/%26/gi, '&');
   }
   return normalized;
+}
+
+/**
+ * 0.9.16: последняя строка `Report game_join_loadtime: …` в окне лога.
+ * Возвращает { placeId, jobId, index } — index это позиция начала строки в
+ * тексте, чтобы сравнивать её со временем телепорта.
+ * jobId берётся из поля `sid` (Roblox кладёт туда jobId инстанса) или из
+ * явного `jobid`-поля внутри той же строки; пустая строка, если их нет.
+ */
+function extractJoinLoadTime(text) {
+  const match = lastMatch(JOIN_LOAD_TIME_RE, text);
+  if (!match) return null;
+  const tail = String(match[1] || '');
+  const jobField = LOAD_TIME_JOBID_RE.exec(tail);
+  const sidField = LOAD_TIME_SID_RE.exec(tail);
+  const job = String((jobField && jobField[1]) || (sidField && sidField[1]) || '').trim();
+  // Только настоящий UUID Roblox: поле может быть обрезано окном TAIL.
+  const jobId = ROBLOX_JOB_RE.test(job) ? job : '';
+  return { placeId: match[2], jobId, index: match.index };
 }
 
 function extractUserFields(text) {
@@ -407,11 +438,30 @@ function parseLogText(text, previous = FALLBACK, identity = null) {
   const hardLeaveIndex = lastIndexMatch(HARD_LEAVE_RE, text);
   const teleporting = teleportIndex >= 0 && teleportIndex > hardLeaveIndex;
   if (teleporting) {
-    const loadTime = lastMatch(JOIN_LOAD_TIME_RE, text);
+    const loadTime = extractJoinLoadTime(text);
+    // 0.9.16: строка `Joining game` авторитетнее: внутри одной Roblox-сессии
+    // после телепорта лог может остаться с прежним jobId (AFK-реконнект в тот
+    // же инстанс), а sid несёт идентификатор, отличный от jobId сервера.
+    // GameJoinLoadTime-фолбэк применяется только когда новой строки джойна нет
+    // в том же окне (лог обрезан HEAD/TAIL-окном).
     if (loadTime && loadTime.index > teleportIndex) {
-      state.placeId = loadTime[1];
-      if (loadTime[2]) state.jobId = loadTime[2];
-      found = true;
+      // Строка джойна нового плейса уже разобрана выше и авторитетнее sid:
+      // в ней jobId — это именно gameInstanceId. sid же совпадает с jobId
+      // только тогда, когда Roblox сам об этом пишет; полагаться на него
+      // можно лишь как на фолбэк, когда строка джойна выпала из окна лога.
+      const joinInWindow = joinIndex >= 0 && joinIndex < loadTime.index;
+      const sameNewPlace = joinInWindow && join[2] === loadTime.placeId;
+      state.placeId = loadTime.placeId;
+      if (joinInWindow && sameNewPlace) {
+        // jobId уже стоит из `Joining game` — ничего не перезаписываем.
+        found = true;
+      } else {
+        // Нет новой строки джойна: jobId старого плейса брать нельзя.
+        // sid из той же строки — единственная зацепка; нет её — сбрасываем.
+        const nextJob = loadTime.jobId;
+        if (!nextJob || nextJob !== state.jobId) state.jobId = nextJob;
+        found = true;
+      }
     }
   }
 
@@ -568,6 +618,7 @@ module.exports = {
   readHead,
   readTail,
   parseLogText,
+  extractJoinLoadTime,
   extractJobAndPlace,
   extractUser,
   extractUserFields,
