@@ -532,6 +532,104 @@
 
   /* ===================== Общий трейд-чат ===================== */
 
+  // 0.9.12: визуализация «как в оверлее» — [иконка пета] Имя [N][F][R].
+  // Бейджи в тексте стоят ПЕРЕД именем (FR Parrot), в чате переносятся ПОСЛЕ
+  // названия, как в item-visuals.js. Совместимо со старым префиксом «WFL:».
+  var PET_ICON_SLUG = {
+    'Frost Dragon': 'frost-dragon',
+    'Cow': 'cow',
+    'Turtle': 'turtle',
+    'Ride-A-Pet Potion': 'ride-a-pet-potion',
+    'Cryptid': 'cryptid',
+    'Kitsune': 'kitsune',
+    'Shark Puppy': 'shark-puppy',
+    'Bat Dragon': 'bat-dragon',
+    Owl: 'owl',
+    Parrot: 'parrot',
+    'Safari Egg': 'safari-egg'
+  };
+  var BADGE_KIND = { M: 'mega', N: 'neon', F: 'fly', R: 'ride' };
+
+  // «NFR» / «FR» / «M» -> ['N','F','R'] (порядок как в игре: M, N, F, R).
+  function badgeLetters(tag) {
+    var up = String(tag || '').toUpperCase();
+    var out = [];
+    if (up.indexOf('M') !== -1) out.push('M');
+    if (up.indexOf('N') !== -1) out.push('N');
+    if (up.indexOf('F') !== -1) out.push('F');
+    if (up.indexOf('R') !== -1) out.push('R');
+    return out;
+  }
+
+  function badgeNode(letters) {
+    var wrap = el('span', 'vx-tag');
+    letters.forEach(function (letter) {
+      wrap.appendChild(el('span', 'vx-badge vx-' + BADGE_KIND[letter], letter));
+    });
+    return wrap;
+  }
+
+  // Длинные имена первыми, чтобы «Bat Dragon» не съелся как «Dragon».
+  var PET_NAME_LIST = Object.keys(PET_ICON_SLUG).sort(function (a, b) { return b.length - a.length; });
+
+  /**
+   * Раскладывает текст сообщения на узлы DOM: иконка → имя → бейджи.
+   * Только textContent, никакого innerHTML на пользовательский ввод.
+   * Предмет без бейджа («Safari Egg», «2 Cow») тоже получает иконку и имя.
+   */
+  var PLAIN_RE = new RegExp('^(' +
+    PET_NAME_LIST.map(function (n) { return n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')');
+  var BADGE_RE = new RegExp('^([A-Za-z]{1,3})\\s+(' +
+    PET_NAME_LIST.map(function (n) { return n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')');
+
+  function emitPet(body, petName, letters) {
+    var img = document.createElement('img');
+    img.className = 'vx-item-icon';
+    img.src = 'assets/pets/' + PET_ICON_SLUG[petName] + '.webp';
+    img.alt = '';
+    img.setAttribute('draggable', 'false');
+    img.setAttribute('loading', 'lazy');
+    body.appendChild(img);
+    body.appendChild(el('span', 'vx-item', petName));
+    if (letters && letters.length) body.appendChild(badgeNode(letters));
+  }
+
+  function renderTradeText(body, text) {
+    var source = String(text || '');
+    var cursor = 0;
+
+    while (cursor < source.length) {
+      var rest = source.slice(cursor);
+
+      // 1. Бейджи перед именем предмета: «FR Parrot», «NFR Frost Dragon».
+      var m = BADGE_RE.exec(rest);
+      if (m && badgeLetters(m[1]).length) {
+        var after = rest.slice(m[0].length);
+        if (!after || /[^A-Za-z]/.test(after.charAt(0))) {
+          emitPet(body, m[2], badgeLetters(m[1]));
+          cursor += m[0].length;
+          continue;
+        }
+      }
+
+      // 2. Предмет без бейджей: «Safari Egg», «2 Cow».
+      var p = PLAIN_RE.exec(rest);
+      if (p) {
+        var tail = rest.slice(p[0].length);
+        var prev = cursor > 0 ? source.charAt(cursor - 1) : '';
+        // Не рвём слова посередине: перед именем — не буква.
+        if (/[^A-Za-z]|^$/.test(prev) && (!tail || /[^A-Za-z]/.test(tail.charAt(0)))) {
+          emitPet(body, p[1], null);
+          cursor += p[0].length;
+          continue;
+        }
+      }
+
+      body.appendChild(document.createTextNode(source.charAt(cursor)));
+      cursor += 1;
+    }
+  }
+
   function tradeMessage(opts) {
     var row = el('div', 'vxl__msg' + (opts.system ? ' vxl__msg--sys' : ''));
     var top = el('div', 'vxl__msg-top');
@@ -557,7 +655,8 @@
     row.appendChild(top);
 
     var body = el('div', 'vxl__text');
-    body.textContent = opts.text;
+    if (opts.rich) renderTradeText(body, opts.text);
+    else body.textContent = opts.text;
     row.appendChild(body);
 
     if (opts.go) {
@@ -595,13 +694,15 @@
 
   tradeMessage({
     nick: 'HAWWKE',
-    text: 'Отдаю Frost Dragon 🐉 — ищу 2 Cow + Turtle. Онлайн, сервер 41.',
+    rich: true,
+    text: 'Отдаю FR Frost Dragon → Мне дают 2 Cow + Turtle. Онлайн, сервер 41.',
     hunt: true,
     go: true
   });
   tradeMessage({
     nick: 'Pixel_Trade',
-    text: 'Меняю мега-небулу на 3 Ride-A-Pet Potion 🤝',
+    rich: true,
+    text: 'Отдаю NFR Parrot → Мне дают 3 Ride-A-Pet Potion 🤝',
     hunt: true,
     go: true
   });
@@ -612,7 +713,8 @@
   });
   tradeMessage({
     nick: 'Anyuta',
-    text: 'Меняю Cryptid 🦇 — предлагайте оверпей в ответ'
+    rich: true,
+    text: 'Отдаю R Cryptid → Мне дают Safari Egg'
   });
 
   /* ===================== WFL-калькулятор ===================== */
@@ -770,8 +872,8 @@
       tradeMessage({
         nick: 'Ты',
         me: true,
-        text: 'WFL: отдаю ' + sideText(state.give) + ' ⇄ получаю ' + sideText(state.get) +
-              ' (единица: ' + UNIT_LABELS[state.unit] + ', вердикт: ' + label + ')'
+        rich: true,
+        text: 'Отдаю ' + sideText(state.give) + ' → Мне дают ' + sideText(state.get)
       });
 
       activateTab('trade');
@@ -910,6 +1012,19 @@
 
   var settingsBtn = document.getElementById('vxl-settings-btn');
   var vipBtn = document.getElementById('vxl-vip-btn');
+
+  // 0.9.12: кнопка ▲ сворачивает демо до шапки, как в оверлее.
+  var collapseBtn = document.getElementById('vxl-collapse-btn');
+  if (collapseBtn) {
+    collapseBtn.addEventListener('click', function () {
+      var shell = collapseBtn.closest('.vxl');
+      if (!shell) return;
+      var collapsed = shell.classList.toggle('is-collapsed');
+      collapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      collapseBtn.textContent = collapsed ? '▼' : '▲';
+      collapseBtn.setAttribute('aria-label', collapsed ? 'Развернуть демо' : 'Свернуть демо');
+    });
+  }
   var panels = Array.prototype.slice.call(root.querySelectorAll('[data-panel]'));
 
   function closePanels() {
