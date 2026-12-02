@@ -26,10 +26,22 @@ function flag(name) {
 }
 
 function readToken() {
-  const token = (process.env.BOT_TOKEN || flag('token') || '').trim();
+  let token = (process.env.BOT_TOKEN || flag('token') || '').trim();
+
+  // Локальный секрет (в .gitignore): BOT_TOKEN=... / GUILD_ID=... по строкам.
+  if (!token) {
+    const secretFile = path.resolve(__dirname, '..', 'discord.secret.env');
+    if (fs.existsSync(secretFile)) {
+      const raw = fs.readFileSync(secretFile, 'utf8');
+      const m = raw.match(/^\s*BOT_TOKEN\s*=\s*(.+)$/m);
+      if (m) token = m[1].trim().replace(/^["']|["']$/g, '');
+    }
+  }
+
   if (!token) {
     throw new Error(
-      'BOT_TOKEN не задан. Запуск: BOT_TOKEN="<токен>" GUILD_ID="<id сервера>" node server/scripts/setup-discord.js'
+      'BOT_TOKEN не задан. Запуск: BOT_TOKEN="<токен>" GUILD_ID="<id сервера>" node server/scripts/setup-discord.js ' +
+        '(или положите строку BOT_TOKEN=... в server/discord.secret.env — файл в .gitignore)'
     );
   }
   // A bot token has exactly 3 dot-separated segments. A snowflake ID must be all digits.
@@ -44,7 +56,15 @@ function readToken() {
 }
 
 function readGuildId() {
-  const id = (process.env.GUILD_ID || flag('guild') || '').trim();
+  let id = (process.env.GUILD_ID || flag('guild') || '').trim();
+  if (!id) {
+    const secretFile = path.resolve(__dirname, '..', 'discord.secret.env');
+    if (fs.existsSync(secretFile)) {
+      const raw = fs.readFileSync(secretFile, 'utf8');
+      const m = raw.match(/^\s*GUILD_ID\s*=\s*(\d+)\s*$/m);
+      if (m) id = m[1];
+    }
+  }
   if (!id) throw new Error('GUILD_ID не задан (ID сервера: правый клик по серверу -> Копировать ID сервера).');
   if (!/^\d{17,20}$/.test(id)) {
     throw new Error(
@@ -136,7 +156,7 @@ const READ_ONLY = everyoneOverwrites(
     P.CREATE_PRIVATE_THREADS | P.ADD_REACTIONS
 );
 
-const BRAND = 0xff6b00; // #FF6B00 — фирменный цвет Voxly
+const BRAND = 0xf59e0b; // #F59E0B — оранжево-золотистая палитра
 const SITE = 'https://voxly-overlay.github.io';
 
 const CATEGORY_NAME = 'Voxly';
@@ -145,6 +165,11 @@ const CHANNELS = [
   {
     name: 'инфо-и-скачать',
     topic: 'Voxly Overlay: описание, первый запуск и вечная ссылка на актуальную версию.',
+    overwrites: READ_ONLY
+  },
+  {
+    name: 'новости',
+    topic: 'Статус проекта Voxly: что уже работает и что в разработке.',
     overwrites: READ_ONLY
   },
   {
@@ -163,16 +188,44 @@ const CHANNELS = [
 const REMOVED_CHANNELS = ['баги-и-отзывы', 'помощь'];
 
 const EMBEDS = {
+  'новости': [
+    {
+      title: '📢 Статус проекта Voxly: что работает и что в разработке',
+      color: BRAND,
+      fields: [
+        {
+          name: '✅ Что уже работает сейчас',
+          value:
+            '• Локальный чат по текущему серверу (`jobId`) и единый **«Общий Трейд-чат RU»**, объединяющий игроков с **основного острова Adopt Me!** и из **Trading Hub**\n' +
+            '• **Визуализация предметов в чате:** автоматические иконки петов и предметов с бейджами **M / N / F / R** прямо в ленте сообщений\n' +
+            '• **Встроенный WFL-калькулятор** (база актуальных цен `amvgg.com`, русский и английский поиск, режимы `Frost | Ride Pot | Baseless`)\n' +
+            '• **TRADER (VIP):** 🔍 **Охота за петом** (до 3 петов со словоформами + звук и подсветка), 🟢 **кнопка `Go`** (мгновенный телепорт на сервер или в Trading Hub продавца), эксклюзивные градиенты рамки ника и реферальная программа `VOX-XXXXXX`\n' +
+            '• **Безопасность и порядок:** умная модерация (анти-спам, мат, ссылки), 40 безопасных эмодзи, система жалоб с защитой от ложных репортов и авто-обновление с проверкой `SHA-256`',
+          inline: false
+        },
+        {
+          name: '🛠️ Что сейчас в разработке',
+          value:
+            '• **Авто-сканер трейдов (доработка):** улучшение распознавания сложных сделок на экране\n' +
+            '• **Мониторинг новых петов Adopt Me!:** автоматическое отслеживание выхода новых питомцев и уведомления игроков в оверлее\n' +
+            '• **Магазин VIP-доступа и расширение кастомизации:** автоматическая покупка ключей, новые стили оформления профиля и дополнительные фильтры для трейдеров',
+          inline: false
+        }
+      ]
+    }
+  ],
   'инфо-и-скачать': [
     {
       title: 'Voxly — русский оверлей и WFL-калькулятор поверх Adopt Me!',
       color: BRAND,
       description:
         '**Что умеет оверлей**\n' +
-        '💬 Русский чат по текущему серверу (`jobId`)\n' +
-        '🌐 «Общий Трейд-чат» между всеми игроками Voxly\n' +
-        '🧮 Встроенный WFL-калькулятор на **946 предметов** — русский и английский поиск, режимы `Frost | Ride Pot | Baseless`\n' +
-        '🛡️ Умная модерация: без мата, ссылок и спама\n' +
+        '💬 Локальный чат по текущему серверу (`jobId`)\n' +
+        '🌐 «Общий Трейд-чат RU» — объединяет игроков с **основного острова Adopt Me!** и из **Trading Hub**\n' +
+        '🖼️ **Иконки петов и предметов** с бейджами **M / N / F / R** прямо в ленте сообщений\n' +
+        '🧮 Встроенный WFL-калькулятор (база актуальных цен `amvgg.com`, русский и английский поиск, режимы `Frost | Ride Pot | Baseless`)\n' +
+        '🛡️ Умная модерация: анти-спам, мат, ссылки + **40 безопасных эмодзи**\n' +
+        '🚩 Система жалоб с защитой от ложных репортов\n' +
         '📋 Копирование ника в 1 клик\n' +
         '🎨 4 бесплатных цвета ника\n' +
         '🔄 Авто-обновление с проверкой `SHA-256`\n\n' +
@@ -185,6 +238,7 @@ const EMBEDS = {
         `• Сайт: ${SITE}\n` +
         `• Пользовательское соглашение: ${SITE}/terms.html\n` +
         `• Правила использования: ${SITE}/rules.html\n\n` +
+        '🟢 Файл проходит проверку в **Kaspersky OpenTIP** — зелёный статус и ссылка на отчёт есть на официальном сайте.\n\n' +
         'Скачивать заново при обновлениях не нужно — клиент сам скачает и поставит новую версию.'
     }
   ],
@@ -194,8 +248,9 @@ const EMBEDS = {
       color: BRAND,
       description:
         '🔍 **Охота за петом** — отслеживайте до 3 желаемых петов со словоформами в реальном времени. Звуковой сигнал и подсветка **🎯 ОХОТА** не дадут пропустить сделку.\n\n' +
-        '🟢 **Телепорт в 1 клик (кнопка `Go`)** — мгновенный переход прямо на сервер продавца в Adopt Me! из общего трейд-чата.\n\n' +
-        '🎨 **Эксклюзивные градиенты рамки ника** — Золото, Неон, Мега-перелив и Алмаз в настройках профиля.\n\n' +
+        '🟢 **Кнопка `Go` — телепорт в 1 клик** — мгновенно переносит как на обычный сервер Adopt Me!, так и сразу в нужный **Trading Hub** продавца из общего трейд-чата.\n\n' +
+        '🤖 **Авто-сканер трейдов (Beta)** — распознаёт содержимое окна обмена на экране и подсказывает состав сделки.\n\n' +
+        '🎨 **Эксклюзивное оформление** — градиенты рамки ника (Золото, Неон, Мега-перелив, Алмаз) и **особый стиль пузыря сообщения** в настройках профиля.\n\n' +
         '🎁 **Реферальная программа (`VOX-XXXXXX`)** — приглашайте друзей и получайте бесплатные часы VIP-доступа.\n\n' +
         '**Активация:** откройте оверлей → кнопка `VIP` в шапке → вставьте ключ `VOXLY-...` → «Активировать». Ключ привязывается к вашему ПК (HWID) и не сгорает после перезапуска.'
     }
@@ -210,7 +265,9 @@ const EMBEDS = {
         '🔗 Ссылки и реклама любых сторонних ресурсов\n' +
         '📣 Спам, флуд и капс-крик\n' +
         '🎣 Скам: обман при сделках, фейковые «продажи»\n' +
-        '💸 RMT — продажа предметов и петов за реальные деньги\n\n' +
+        '💸 RMT — продажа предметов и петов за реальные деньги\n' +
+        '🚩 Ложные жалобы и спам репортами — используйте кнопку жалоб только по делу\n\n' +
+        '**Защита от ложных жалоб:** система проверяет каждый репорт. За ложные жалобы и спам репортами наказание приходит автоматически: **предупреждение → мут и блокировка кнопки жалоб**.\n\n' +
         'Нарушения приводят к блокировке чата, ключа или HWID.\n\n' +
         '**Полные документы:**\n' +
         `• Правила использования: ${SITE}/rules.html\n` +
@@ -312,6 +369,57 @@ async function refreshPosts(channel) {
   console.log(`[пост] #${channel.name}: embed опубликован и закреплён (${msg.id})`);
 }
 
+/**
+ * Порядок внутри категории: #инфо-и-скачать сверху, сразу под ним — #новости,
+ * далее #vip-trader и #правила-и-соглашение. Идемпотентно (position по порядку).
+ */
+async function arrangeChannelOrder(channelIds) {
+  for (let i = 0; i < channelIds.length; i++) {
+    await api('PATCH', `/channels/${channelIds[i]}`, { position: i });
+    await sleep(300);
+  }
+  console.log(`[порядок] ${channelIds.length} каналов выстроены в инфо-секции`);
+}
+
+/**
+ * Итоговая проверка через API: все каналы на месте, @everyone read-only,
+ * в каждом ровно одно embed-сообщение от бота (без дублей).
+ */
+async function verifyChannels(channels) {
+  console.log('\n[проверка] каналы, права и embed-сообщения:');
+  let ok = true;
+
+  const guildChannels = await api('GET', `/guilds/${GUILD_ID}/channels`);
+  for (const spec of CHANNELS) {
+    const live = guildChannels.find((c) => c.type === 0 && c.name === spec.name);
+    if (!live) {
+      console.error(`  ✗ #${spec.name}: канал не найден`);
+      ok = false;
+      continue;
+    }
+
+    const ow = (live.permission_overwrites || []).find((o) => o.id === GUILD_ID);
+    const allow = ow ? BigInt(ow.allow) : 0n;
+    const deny = ow ? BigInt(ow.deny) : 0n;
+    const canView = (allow & P.VIEW_CHANNEL) !== 0n;
+    const canSend = (allow & P.SEND_MESSAGES) !== 0n && (deny & P.SEND_MESSAGES) !== 0n;
+    const readOnly = canView && !canSend;
+
+    const msgs = await api('GET', `/channels/${live.id}/messages?limit=100`).catch(() => []);
+    const botEmbeds = (Array.isArray(msgs) ? msgs : []).filter(
+      (m) => m.author && m.author.bot && Array.isArray(m.embeds) && m.embeds.length > 0
+    );
+
+    const status = readOnly && botEmbeds.length === 1;
+    ok = ok && status;
+    console.log(
+      `  ${status ? '✓' : '✗'} #${spec.name} (${live.id}) — ${readOnly ? 'read-only' : 'права НЕ read-only'}, ` +
+        `embed-сообщений бота: ${botEmbeds.length}`
+    );
+  }
+  return ok;
+}
+
 async function setGuildIcon() {
   const iconPath = path.resolve(__dirname, '..', '..', 'client', 'assets', 'icon.png');
   if (!fs.existsSync(iconPath)) {
@@ -362,12 +470,19 @@ async function main() {
     await refreshPosts(ch);
   }
 
+  // Инфо-секция: #инфо-и-скачать → #новости → #vip-trader → #правила-и-соглашение.
+  await arrangeChannelOrder(channels.map((c) => c.id));
+
   const infoChannel = channels.find((c) => c.name === 'инфо-и-скачать');
   const inviteUrl = await ensureInvite(infoChannel);
 
+  const verified = await verifyChannels(channels);
+
   console.log('\n================ ГОТОВО ================');
   console.log(`invite: ${inviteUrl}`);
+  console.log(`проверка: ${verified ? 'ВСЁ ОК' : 'ЕСТЬ РАСХОЖДЕНИЯ (см. выше)'}`);
   console.log('=======================================');
+  if (!verified) process.exitCode = 2;
 }
 
 main().catch(async (err) => {
