@@ -870,10 +870,11 @@ img { max-width: 100%; display: block; }
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px;
-  background: rgba(2, 6, 23, .85);
-  border-bottom: 1px solid rgba(148, 163, 184, .16);
-  font-size: 11.5px;
+  padding: 6px 10px;
+  height: 38px;
+  background: rgba(255, 255, 255, .05);
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  font-size: 12px;
   color: #94a3b8;
   white-space: nowrap;
 }
@@ -882,57 +883,105 @@ img { max-width: 100%; display: block; }
 .vxl__sep { color: #475569; }
 .vxl__stat b { color: #e2e8f0; }
 
+.vxl__badge {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.vxl__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a3e635;
+  box-shadow: 0 0 6px #a3e635;
+  flex-shrink: 0;
+}
+
+.vxl__server-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #f1f5f9;
+  font-size: 10.5px;
+  line-height: 1;
+  letter-spacing: -.2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vxl__server-text b { color: #fff; font-weight: 700; }
+
 .vxl__head-btns {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-left: auto;
+  gap: 3px;
+  margin-left: 6px;
+  flex-shrink: 0;
 }
 
+/* Кнопки шапки — 24px, как в оверлее */
 .vxl__hbtn {
-  padding: 3px 8px;
-  border: 1px solid rgba(148, 163, 184, .28);
-  background: rgba(148, 163, 184, .1);
-  color: #cbd5e1;
-  border-radius: 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background .15s ease, border-color .15s ease, transform .1s ease;
-}
-
-.vxl__hbtn:hover { background: rgba(148, 163, 184, .22); border-color: rgba(148, 163, 184, .45); }
-.vxl__hbtn:active { transform: scale(.96); }
-
-/* 0.9.12: синяя кнопка Discord с иконкой — как в оверлее. */
-.vxl__hbtn--discord {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding-left: 6px;
-  background: rgba(88, 101, 242, .2);
-  border-color: rgba(88, 101, 242, .55);
-  color: #c7ccff;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .08);
+  color: #ddd;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, transform .1s ease, filter .15s ease;
 }
 
-.vxl__hbtn--discord:hover { background: rgba(88, 101, 242, .32); border-color: rgba(88, 101, 242, .8); }
-.vxl__hbtn-ico { width: 12px; height: 12px; flex-shrink: 0; }
+.vxl__hbtn:hover { filter: brightness(1.15); background: rgba(255, 255, 255, .14); }
+.vxl__hbtn:active { transform: scale(.94); }
 
+/* 0.9.12: кнопка Discord — фирменный #5865F2 с белой иконкой */
+.vxl__hbtn--discord {
+  background: #5865f2;
+  box-shadow: 0 2px 8px rgba(88, 101, 242, .3);
+  color: #fff;
+}
+
+.vxl__hbtn--discord:hover { background: #4752c4; filter: brightness(1.05); }
+.vxl__hbtn-ico { width: 15px; height: 15px; flex-shrink: 0; fill: #fff; display: block; }
+
+/* VIP ✓ — яркая жёлто-оранжевая, как trader-btn в оверлее */
 .vxl__hbtn--vip {
-  background: rgba(245, 158, 11, .16);
-  border-color: rgba(245, 158, 11, .45);
-  color: #fbbf24;
+  width: auto;
+  min-width: 34px;
+  padding: 0 6px;
+  gap: 0;
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .6px;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, .25);
 }
 
-.vxl__hbtn--vip:hover { background: rgba(245, 158, 11, .28); border-color: rgba(245, 158, 11, .7); }
-.vxl__hbtn-check { font-size: 9px; margin-left: 1px; }
-.vxl__hbtn--icon { padding: 2px 6px; font-size: 12px; }
+.vxl__hbtn--vip:hover { background: linear-gradient(90deg, #f59e0b, #ef4444); filter: brightness(1.1); }
+.vxl__hbtn-check { font-size: 10px; margin-left: 2px; }
 
 /* 0.9.12: свёрнутое демо показывает только шапку. */
 .vxl.is-collapsed .vxl__tabs,
 .vxl.is-collapsed .vxl__pane,
-.vxl.is-collapsed .vxl__panel { display: none; }
+.vxl.is-collapsed .vxl__panel,
+.vxl.is-collapsed .vxl__hunt,
+.vxl.is-collapsed .vxl__input-area { display: none; }
+
+/* 0.9.12: нижняя панель ввода скрыта во WFL — как в оверлее (wfl-mode). */
+.vxl.wfl-mode .vxl__input-area,
+.vxl.wfl-mode .vxl__hunt { display: none; }
 
 /* 0.9.12: визуализация предметов в ленте — как в оверлее
    ([иконка] Имя [M][N][F][R]). */
@@ -944,6 +993,8 @@ img { max-width: 100%; display: block; }
   margin-right: 3px;
   object-fit: contain;
   background: rgba(255, 255, 255, .06);
+  /* 0.9.12: inline, иначе block рвёт строку «TRADER + ник: + текст сделки» */
+  display: inline-block;
   flex-shrink: 0;
 }
 
@@ -984,43 +1035,51 @@ img { max-width: 100%; display: block; }
 /* --- Вкладки --- */
 .vxl__tabs {
   display: flex;
-  gap: 2px;
-  padding: 6px 6px 0;
-  background: rgba(15, 23, 42, .6);
+  gap: 6px;
+  padding: 6px 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
   align-items: stretch;
 }
 
 .vxl__tab {
-  flex: 1 1 0;
-  min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
-  height: 30px;
-  padding: 0 4px;
+  gap: 4px;
+  padding: 5px 10px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: #64748b;
+  color: #cbd5e1;
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-  text-align: center;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.2;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   cursor: pointer;
-  transition: color .15s ease, border-color .15s ease, background .15s ease;
-  border-radius: 6px 6px 0 0;
+  transition: color .2s ease, border-color .2s ease;
 }
 
-.vxl__tab:hover { color: #cbd5e1; background: rgba(148, 163, 184, .08); }
+.vxl__tab:hover { color: #fff; }
 
+/* 0.9.12: фирменный голубой акцент активной вкладки, как в оверлее */
 .vxl__tab.is-active {
-  color: #fbbf24;
-  border-bottom-color: var(--amber);
-  background: rgba(245, 158, 11, .08);
+  color: #fff;
+  font-weight: 600;
+  border-bottom-color: #38bdf8;
+}
+
+/* ⇄ WFL — прижат вправо, как в реальном оверлее */
+.vxl__tab--wfl { margin-left: auto; }
+
+.vxl__tab-ico {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* --- Панели --- */
@@ -1030,119 +1089,199 @@ img { max-width: 100%; display: block; }
 .vxl__chat {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 2px;
   height: 258px;
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #f8fafc;
   scrollbar-width: thin;
-  scrollbar-color: #334155 transparent;
+  scrollbar-color: rgba(148,163,184,.3) transparent;
 }
 
 .vxl__chat--trade { height: 300px; }
-.vxl__chat::-webkit-scrollbar { width: 6px; }
-.vxl__chat::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+.vxl__chat::-webkit-scrollbar { width: 4px; }
+.vxl__chat::-webkit-scrollbar-thumb { background: rgba(148,163,184,.3); border-radius: 4px; }
 
+/* Строка сообщения — как .msg в оверлее: ник, двоеточие и текст в одну строку */
 .vxl__msg {
-  display: grid;
-  gap: 1px;
-  padding: 5px 7px;
-  border-radius: 7px;
-  background: rgba(148, 163, 184, .05);
-  animation: vxlIn .22s ease;
+  position: relative;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: #f8fafc;
+  line-height: 1.25;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  animation: vxlIn .18s ease;
 }
 
+.vxl__msg:hover { background: rgba(255, 255, 255, .06); }
+
 @keyframes vxlIn {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .vxl__msg-top {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  font-weight: 800;
+  display: inline;
+  font-size: 13px;
+  font-weight: 400;
 }
 
-.vxl__nick { font-weight: 800; }
+.vxl__nick {
+  font-weight: 700;
+  margin-right: 5px;
+  cursor: pointer;
+}
+.vxl__nick:hover { text-decoration: underline; text-underline-offset: 2px; }
 .vxl__nick--a { color: #f472b6; }
 .vxl__nick--b { color: #60a5fa; }
 .vxl__nick--c { color: #34d399; }
 .vxl__nick--d { color: #fbbf24; }
 .vxl__nick--e { color: #c084fc; }
 .vxl__nick--me { color: #f8fafc; }
-.vxl__nick--trader {
-  color: #fbbf24;
-  text-shadow: 0 0 10px rgba(245, 158, 11, .55);
-}
-.vxl__nick--trader::before { content: "\2605 "; }
+.vxl__nick--trader { color: #fbbf24; font-weight: 700; }
 
+/* Бейдж TRADER — ровно как .trader-tag в оверлее */
 .vxl__badge-vip {
-  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 12px;
+  min-height: 12px;
+  box-sizing: border-box;
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  color: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .02em;
+  padding: 0 4px;
   border-radius: 4px;
-  background: rgba(245, 158, 11, .18);
-  border: 1px solid rgba(245, 158, 11, .5);
-  color: #fbbf24;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: .4px;
+  margin-right: 4px;
+  vertical-align: middle;
+  flex-shrink: 0;
 }
 
+/* 🎯 ОХОТА — как .pet-hunt-badge */
 .vxl__poke {
-  padding: 0 5px;
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(239, 68, 68, .18);
-  border: 1px solid rgba(239, 68, 68, .55);
-  color: #fca5a5;
+  background: linear-gradient(90deg, #f59e0b, #d97706);
+  color: #fff;
   font-size: 9px;
   font-weight: 800;
-  animation: pulse 1.6s infinite;
+  vertical-align: middle;
 }
 
-.vxl__text { color: #cbd5e1; font-size: 12px; line-height: 1.45; word-break: break-word; }
-.vxl__text b { color: #f8fafc; }
+.vxl__text {
+  display: inline;
+  color: #f8fafc;
+  font-size: 13px;
+  line-height: 1.25;
+  word-break: break-word;
+  vertical-align: middle;
+}
+.vxl__text b { color: #fff; }
 
+/* Системное сообщение (правила чата) — .system-msg оверлея */
 .vxl__msg--sys {
-  background: rgba(56, 189, 248, .08);
-  border-left: 2px solid var(--blue);
+  padding: 2px 6px;
+  background: none;
 }
-.vxl__msg--sys .vxl__text { color: #7dd3fc; }
+.vxl__msg--sys .vxl__text {
+  color: #94a3b8;
+  font-size: 11px;
+  font-style: italic;
+}
+
+/* 🛡️ Правила Voxly — серый курсивный блок сверху ленты */
+.vxl__msg--rules {
+  padding: 3px 6px;
+  background: rgba(148, 163, 184, .07);
+  border-left: 2px solid rgba(148, 163, 184, .35);
+  border-radius: 6px;
+}
+.vxl__msg--rules .vxl__text {
+  color: #94a3b8;
+  font-size: 11px;
+  font-style: italic;
+  line-height: 1.4;
+}
 
 /* Системное предупреждение модератора */
 .vxl__msg--mod {
-  background: rgba(239, 68, 68, .12);
-  border: 1px solid rgba(245, 158, 11, .38);
-  border-left: 3px solid rgba(239, 68, 68, .85);
-}
-.vxl__msg--mod .vxl__text { color: #fcd34d; font-weight: 600; }
-.vxl__msg--mod .vxl__nick {
-  color: #fbbf24;
-  text-shadow: none;
-}
-.vxl__msg--mod .vxl__nick::before { content: "\1F6E1 \FE0F "; }
-
-.vxl__go-row {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 5px;
-}
-
-.vxl__go {
-  padding: 4px 14px;
-  border: 0;
+  padding: 4px 8px;
+  background: rgba(239, 68, 68, .15);
   border-radius: 6px;
-  background: linear-gradient(180deg, #22c55e 0%, #16a34a 100%);
-  color: #052e16;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 900;
-  cursor: pointer;
-  box-shadow: 0 2px 10px -2px rgba(34, 197, 94, .8);
-  transition: transform .1s ease, filter .15s ease;
+}
+.vxl__msg--mod .vxl__text { color: #f87171; font-size: 11px; font-weight: 400; }
+.vxl__msg--mod .vxl__nick { color: #f87171; }
+
+/* VIP-пузыри: градиент + левая полоска (как .msg.frame-vip_* в оверлее) */
+.vxl__msg.frame-vip_gold {
+  background: linear-gradient(90deg, rgba(245, 158, 11, .20), rgba(239, 68, 68, .07));
+  border-left: 2px solid #f59e0b;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, .28);
+  padding-left: 7px;
+}
+.vxl__msg.frame-vip_gold .vxl__nick { color: #fbbf24; }
+.vxl__msg.frame-vip_neon {
+  background: linear-gradient(90deg, rgba(163, 230, 53, .17), rgba(163, 230, 53, .05));
+  border-left: 2px solid #a3e635;
+  box-shadow: inset 0 0 0 1px rgba(163, 230, 53, .30);
+  padding-left: 7px;
+}
+.vxl__msg.frame-vip_neon .vxl__nick { color: #bef264; }
+.vxl__msg.frame-vip_mega {
+  background: linear-gradient(90deg, rgba(217, 70, 239, .20), rgba(59, 130, 246, .12));
+  border-left: 2px solid #d946ef;
+  box-shadow: inset 0 0 0 1px rgba(217, 70, 239, .28);
+  padding-left: 7px;
+}
+.vxl__msg.frame-vip_mega .vxl__nick { color: #e879f9; }
+.vxl__msg.frame-vip_diamond {
+  background: linear-gradient(90deg, rgba(103, 232, 249, .18), rgba(255, 255, 255, .06));
+  border-left: 2px solid #67e8f9;
+  box-shadow: inset 0 0 0 1px rgba(103, 232, 249, .35);
+  padding-left: 7px;
+}
+.vxl__msg.frame-vip_diamond .vxl__nick { color: #67e8f9; }
+
+/* Подсветка «Охоты за петом» — как .msg.pet-hunt-hit */
+.vxl__msg.is-hunt-hit {
+  background: rgba(52, 211, 153, .14);
+  border-left: 2px solid #34d399;
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, .4);
 }
 
-.vxl__go:hover { filter: brightness(1.12); }
+/* Кнопка Go — компактная зелёная пилюля в конце строки (.go-btn) */
+.vxl__go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 5px;
+  padding: 0 6px;
+  height: 15px;
+  background: #16a34a;
+  border: 1px solid #22c55e;
+  border-radius: 8px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .2px;
+  cursor: pointer;
+  vertical-align: middle;
+  white-space: nowrap;
+  transition: background .15s ease, transform .1s ease;
+}
+
+.vxl__go:hover { background: #22c55e; }
 .vxl__go:active { transform: scale(.94); }
 
 .vxl__hint {
@@ -1152,51 +1291,256 @@ img { max-width: 100%; display: block; }
   line-height: 1.4;
 }
 
-/* --- Композер --- */
-.vxl__composer {
+/* ===== 🔍 Охота за петом VIP (панель над вводом) ===== */
+.vxl__hunt {
+  flex-shrink: 0;
+  padding: 4px 8px 5px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(15, 23, 42, .5);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  position: relative;
+}
+
+.vxl__hunt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vxl__hunt-title { color: #fbbf24; font-size: 11px; font-weight: 700; }
+
+.vxl__hunt-vip {
+  background: rgba(148, 163, 184, .2);
+  border-radius: 4px;
+  color: #94a3b8;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+}
+
+.vxl__hunt-vip.is-active {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  color: #fff;
+}
+
+.vxl__hunt-sound {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  cursor: pointer;
+}
+.vxl__hunt-sound input { display: none; }
+.vxl__hunt-sound span { font-size: 12px; }
+.vxl__hunt-sound input:not(:checked) + span { filter: grayscale(1); opacity: .5; }
+
+.vxl__hunt-add {
+  background: rgba(245, 158, 11, .2);
+  border: 1px solid rgba(245, 158, 11, .5);
+  border-radius: 5px;
+  color: #fbbf24;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 7px;
+}
+
+.vxl__hunt-add:hover { background: rgba(245, 158, 11, .32); }
+
+.vxl__hunt-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+
+.vxl__hunt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  border: 1px solid rgba(251, 191, 36, .45);
+  border-radius: 5px;
+  background: rgba(251, 191, 36, .15);
+  color: #fde68a;
+  font-size: 10px;
+}
+
+.vxl__hunt-chip-remove {
+  background: transparent;
+  border: none;
+  color: #fbbf24;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 0;
+  line-height: 1;
+}
+
+.vxl__hunt-hint { color: #64748b; font-size: 10px; line-height: 1.3; }
+
+.vxl__hunt-search {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 8px;
+  background: rgba(15, 17, 22, .98);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .55);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vxl__hunt-search input {
+  padding: 4px 7px;
+  border: 1px solid rgba(148, 163, 184, .3);
+  border-radius: 6px;
+  background: rgba(2, 6, 23, .85);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.vxl__hunt-search input:focus { border-color: rgba(56, 189, 248, .65); }
+
+.vxl__hunt-search #vxl-hunt-close {
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0 2px;
+}
+
+.vxl__hunt-results {
+  max-height: 120px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.vxl__hunt-result {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vxl__hunt-result:hover { background: rgba(148, 163, 184, .14); }
+.vxl__hunt-status { color: #64748b; font-size: 10px; }
+.vxl__hunt-status:empty { display: none; }
+
+/* --- Нижняя панель ввода --- */
+.vxl__input-area {
   display: flex;
   gap: 6px;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(148, 163, 184, .14);
+  padding: 6px 8px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  flex-shrink: 0;
 }
+
+.vxl__emoji-wrap { position: relative; display: flex; flex-shrink: 0; }
+
+.vxl__emoji-btn {
+  width: 32px;
+  padding: 0;
+  border: 1px solid rgba(251, 191, 36, .5);
+  border-radius: 8px;
+  background: rgba(251, 191, 36, .18);
+  color: #fde68a;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+}
+
+.vxl__emoji-btn:hover,
+.vxl__emoji-btn[aria-expanded="true"] {
+  background: rgba(251, 191, 36, .3);
+  border-color: #fbbf24;
+}
+
+.vxl__emoji-panel {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: 232px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  background: rgba(15, 17, 22, .98);
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .55);
+}
+
+.vxl__emoji-panel[hidden] { display: none; }
+
+.vxl__emoji-panel button {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1;
+  padding: 3px 0;
+  cursor: pointer;
+}
+
+.vxl__emoji-panel button:hover { background: rgba(148, 163, 184, .18); }
 
 .vxl__input {
   flex: 1;
   min-width: 0;
   padding: 7px 10px;
-  border: 1px solid rgba(148, 163, 184, .25);
+  border: 1px solid rgba(255, 255, 255, .15);
   border-radius: 8px;
-  background: rgba(2, 6, 23, .75);
-  color: #e2e8f0;
+  background: rgba(0, 0, 0, .45);
+  color: #fff;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 13px;
   outline: none;
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 
-.vxl__input::placeholder { color: #64748b; }
+.vxl__input::placeholder { color: #64748b; font-size: 12px; }
 
-.vxl__input:focus {
-  border-color: rgba(56, 189, 248, .65);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, .12);
-}
+.vxl__input:focus { border-color: #38bdf8; }
 
+/* Голубая кнопка отправки с самолётиком (#0284c7, как в оверлее) */
 .vxl__send {
   flex: 0 0 auto;
   width: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   border: 0;
   border-radius: 8px;
-  background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+  background: #0284c7;
   color: #fff;
-  font-size: 15px;
-  font-weight: 900;
-  font-family: inherit;
   cursor: pointer;
-  transition: filter .15s ease, transform .1s ease;
+  transition: background .15s ease, transform .1s ease;
 }
 
-.vxl__send:hover { filter: brightness(1.1); }
+.vxl__send svg { width: 15px; height: 15px; display: block; }
+.vxl__send:hover { background: #0369a1; }
 .vxl__send:active { transform: scale(.94); }
 
 /* --- WFL --- */
