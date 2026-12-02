@@ -72,12 +72,6 @@ function placeLabel(placeId) {
   return PLACE_NAMES[String(placeId)] || (placeId ? `Place ${placeId}` : 'Roblox');
 }
 
-function shortJob(jobId) {
-  if (!jobId) return '—';
-  const clean = String(jobId).replace(/[^a-z0-9]/gi, '');
-  return clean.slice(0, 4).toUpperCase() || '—';
-}
-
 function buildAuth() {
   return {
     username: state.user.username || 'Guest_RU',
@@ -1270,9 +1264,11 @@ function applyLogState(data, notify) {
 
     if (notify && reconnected) {
       pushNotice('system', '🔄 Roblox: переподключение к серверу');
-    } else if (notify && previousKey && nextKey !== previousKey) {
-      pushNotice('system', `🔄 Roblox: новый сервер ${shortJob(state.user.jobId)}`);
     }
+    // 0.9.14: строка «🔄 Roblox: новый сервер XXXX» в ленту больше не
+    // пишется. Смена jobId/Hub по-прежнему переключает комнату и обновляет
+    // шапку — пользователю это видно по счётчикам, а системная строка только
+    // засоряла переписку.
   } else if (state.connected) {
     window.chatAPI.disconnect();
     state.connected = false;

@@ -1161,7 +1161,8 @@ img { max-width: 100%; display: block; }
   padding: 0 4px;
   border-radius: 4px;
   margin-right: 4px;
-  vertical-align: middle;
+  /* Как в оверлее: оптическое центрирование по строке, не по baseline. */
+  vertical-align: -2px;
   flex-shrink: 0;
 }
 

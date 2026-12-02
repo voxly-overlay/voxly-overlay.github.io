@@ -1,3 +1,28 @@
+## 2026-12-02 — v0.9.14: чат без системной строки о смене сервера, бейдж TRADER по центру
+
+### 1. Что изменено
+
+1. **Убрана системная строка `🔄 Roblox: новый сервер XXXX` из ленты чата (`client/renderer/app.js`).**
+   - Было: `applyLogState()` при смене `placeId|jobId` писала в ленту `pushNotice('system', `🔄 Roblox: новый сервер ${shortJob(jobId)}`)` — при переходе на другой сервер Adopt Me! и при телепорте в Trading Hub это засоряло «Сервер» и «Общий Трейд-чат RU».
+   - Стало: строка не выводится вовсе; неиспользуемый хелпер `shortJob()` удалён.
+   - **Логика сохранена полностью:** `chatAPI.switchRoom(buildAuth())` по-прежнему вызывается при смене `jobId`, при `reconnect` и при смене ника; `state.gameKey` обновляется, сокет переподключается к комнате нового сервера, а шапка оверлея показывает актуальные `Сервер: N | Онлайн: M`.
+   - В ленте осталось только уведомление о переподключении `🔄 Roblox: переподключение к серверу` (AFK-кик / «Перезайти») — оно помогало и не спамило.
+2. **Бейдж `TRADER` выровнен по вертикальному центру строки (`client/renderer/style.css`, `site/style.css`).**
+   - Причина смещения: у `inline-flex`-бокса `vertical-align: middle` выравнивает midline по baseline родителя + половине x-height; при `line-height: 1.25` и шрифте 13 px бейдж высотой 12 px садился заметно ниже ника и текста.
+   - Решение: `vertical-align: -2px` (сдвиг на оптическую середину строки), `display: inline-flex`, `align-items/justify-content: center`, `line-height: 1`, `height: 12px` без изменения высоты строки и `padding`/`margin`, поэтому перенос строк и плотность ленты не поехали.
+   - Проверено для обычных сообщений, золотого ника трейдера и VIP-пузырей с градиентом (бейдж — обычный inline-flex внутри `.msg`, фон пузыря его не сдвигает); ширина оверлея 380 px не изменилась.
+   - Демо-виджет сайта: `.vxl__badge-vip` приведён к тому же значению `vertical-align: -2px` (было `middle`) — сайт и клиент рисуют бейдж одинаково.
+3. **Тесты.**
+   - Новый `client/test-chat-ui.js` (входит в `npm test`): 9 проверок — в `app.js` нет push-строки о новом сервере и мёртвого `shortJob`; сохранены `switchRoom`, флаг `reconnect`, условие смены ключа и reconnect-уведомление; staging-сборка идентична исходникам; `.trader-tag` / `.vxl__badge-vip` имеют `inline-flex` + `align-items: center` + `line-height: 1` + `vertical-align: -2px` (и не `middle`), высота 12 px; выравнивание оверлея и сайта совпадает.
+   - `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёный (exit 0).
+   - `cd client && npm test` — зелёный (exit 0, включая новый `test-chat-ui.js`).
+
+### 2. Сборка
+
+- `Voxly-Overlay.exe` — asar + IIFE-минификация, `build.portable.artifactName` без номера версии.
+- `Voxly-Overlay.exe`, 81 797 334 байт, PE `FileVersion` 0.9.14.
+- SHA-256: `62736dfcfdb57655be7d0af5a4130bbac9a0fa0871ca1759f3ce8d1b034bae39` — совпадает в `client/dist/`, `server/updates/`, `server/updates/latest.json`, `/api/version` и в теле GitHub-релиза.
+
 ## 2026-12-02 — v0.9.13: полная поддержка Trading Hub (белый список плейсов Adopt Me!)
 
 ### 1. Что изменено
