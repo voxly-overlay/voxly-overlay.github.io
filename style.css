@@ -989,12 +989,13 @@ img { max-width: 100%; display: block; }
   width: 18px;
   height: 18px;
   border-radius: 4px;
+  /* 0.9.12: inline-block + vertical-align — иначе block рвёт строку
+     «TRADER + ник: + текст сделки» на несколько строк. */
+  display: inline-block;
   vertical-align: middle;
   margin-right: 3px;
   object-fit: contain;
   background: rgba(255, 255, 255, .06);
-  /* 0.9.12: inline, иначе block рвёт строку «TRADER + ник: + текст сделки» */
-  display: inline-block;
   flex-shrink: 0;
 }
 
@@ -1446,6 +1447,8 @@ img { max-width: 100%; display: block; }
 /* --- Нижняя панель ввода --- */
 .vxl__input-area {
   display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 6px;
   padding: 6px 8px;
   border-top: 1px solid rgba(255, 255, 255, .08);
@@ -1454,13 +1457,21 @@ img { max-width: 100%; display: block; }
 
 .vxl__emoji-wrap { position: relative; display: flex; flex-shrink: 0; }
 
+/* 😊 — 34×34 в одну строку с input, без белого фона */
 .vxl__emoji-btn {
-  width: 32px;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  flex: 0 0 auto;
   padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid rgba(251, 191, 36, .5);
   border-radius: 8px;
-  background: rgba(251, 191, 36, .18);
+  background: rgba(251, 191, 36, .16);
   color: #fde68a;
+  font-family: inherit;
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
@@ -1991,8 +2002,16 @@ img { max-width: 100%; display: block; }
   .vxl__chat--trade { height: 240px; }
   .vxl__trade { grid-template-columns: 1fr; }
   .vxl__head { font-size: 10.5px; }
-  .vxl__hbtn { padding: 3px 6px; font-size: 9.5px; }
-  .vxl__tab { font-size: 10px; padding: 0 2px; }
+  .vxl__server-text { font-size: 9.5px; }
+  .vxl__hbtn { width: 22px; min-width: 22px; height: 22px; font-size: 11px; }
+  .vxl__hbtn--vip { width: auto; min-width: 30px; padding: 0 4px; font-size: 9px; }
+  .vxl__tab { font-size: 10.5px; padding: 4px 6px; }
+  /* Композер на узком экране остаётся одной строкой: input ужимается. */
+  .vxl__input-area { gap: 4px; padding: 5px 6px; }
+  .vxl__emoji-btn { width: 30px; height: 30px; min-width: 30px; font-size: 14px; }
+  .vxl__input { padding: 6px 8px; }
+  .vxl__input::placeholder { font-size: 11px; }
+  .vxl__send { width: 30px; }
 
   /* Длинные подписи кнопок не должны распирать страницу по горизонтали. */
   .hero__copy { width: 100%; max-width: 100%; }
