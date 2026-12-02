@@ -190,6 +190,7 @@ const REMOVED_CHANNELS = ['баги-и-отзывы', 'помощь'];
 const EMBEDS = {
   'новости': [
     {
+      key: 'status',
       title: '📢 Статус проекта Voxly: что работает и что в разработке',
       color: BRAND,
       fields: [
@@ -207,6 +208,43 @@ const EMBEDS = {
           name: '🛠️ Что сейчас в разработке',
           value:
             '• **Авто-сканер трейдов (доработка):** улучшение распознавания сложных сделок на экране',
+          inline: false
+        }
+      ]
+    },
+    {
+      key: 'trade-filters',
+      title: '🔍 Умные фильтры и быстрые теги в «Общем Трейд-чате»',
+      color: BRAND,
+      description:
+        'Теперь даже при большом онлайне в «Общем Трейд-чате» легко найти нужную сделку и не потеряться в потоке сообщений:',
+      fields: [
+        {
+          name: '🔎 Поиск по пету или нику',
+          value:
+            'Введите название питомца на русском или английском (например, «черепаха» или «turtle») либо ник игрока — лента мгновенно скроет всё лишнее.',
+          inline: false
+        },
+        {
+          name: '⇄ Фильтр направления (`Все | Ищут | Предлагают`)',
+          value:
+            '• **Ищут** — покажет сделки, где нужный пет стоит в первой части (Отдаю ...)\n' +
+            '• **Предлагают** — покажет сделки, где этого пета предлагают во второй части (→ Мне дают ...)\n' +
+            '• **🎯** (для VIP TRADER) — в 1 клик оставляет только сообщения с петами из вашей «Охоты за петом».',
+          inline: false
+        },
+        {
+          name: '🏷️ Быстрые теги трейда над строкой ввода',
+          value:
+            '• **+ Add / + Small Add** — готовы добавить петов или зелья к своей стороне\n' +
+            '• **Upgrade** — меняете несколько петов на одного более редкого\n' +
+            '• **Downgrade** — меняете одного дорогого пета на несколько хороших подешевле',
+          inline: false
+        },
+        {
+          name: '⏸ Умная пауза ленты',
+          value:
+            'Прокрутите чат вверх или наведите курсор на сообщение — автопрокрутка встанет на паузу, чтобы вы спокойно успели нажать кнопку **Go** или скопировать ник.',
           inline: false
         }
       ]
@@ -341,30 +379,101 @@ async function ensureChannel(spec, categoryId) {
 }
 
 /**
- * Стирает старые текстовые «простыни» бота (в т.ч. с упоминанием устаревшего
- * Voxly-Portable-x64.exe) и публикует вместо них embed-карточки.
+ * Сравнение discord-снежинок. ID — 64-битный (больше 2^53), поэтому BigInt,
+ * а не Number: иначе «самое свежее» сообщение определяется неверно.
+ */
+function isNewer(aId, bId) {
+  try {
+    return BigInt(aId) > BigInt(bId);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Идемпотентно приводит канал к набору embed-карточек из EMBEDS.
+ *
+ * Раньше функция стирала ВСЕ сообщения бота и публиковала одну карточку —
+ * для канала с несколькими постами (#новости) это убивало закреплённый статус
+ * проекта. Теперь каждая карточка ищется по заголовку (`key` — для матчинга):
+ *   • найдена ровно одна → PATCH (правим текст, не плодя дублей) + закрепление;
+ *   • найдено несколько   → оставляем самую новую, дубли удаляем;
+ *   • не найдена          → публикуем заново.
+ * Сообщения бота, которых нет в EMBEDS, убираются — «старые простыни» не копятся.
  */
 async function refreshPosts(channel) {
   const cards = EMBEDS[channel.name];
   if (!cards) return;
 
   const recent = await api('GET', `/channels/${channel.id}/messages?limit=100`).catch(() => []);
-  let deletedOld = 0;
-  for (const m of Array.isArray(recent) ? recent : []) {
+  const messages = Array.isArray(recent) ? recent : [];
+
+  const embedsOf = (m) => (Array.isArray(m.embeds) ? m.embeds : []).filter((e) => e && (e.title || e.description));
+  const titleOf = (m) => {
+    const first = embedsOf(m)[0];
+    return first && typeof first.title === 'string' ? first.title.trim() : '';
+  };
+
+  // Какая карточка соответствует сообщению: точное совпадение заголовка,
+  // иначе — единственная карточка канала, у которой в живом сообщении нет
+  // заголовка (так публиковался embed до появления нескольких постов).
+  const cardFor = (m) => {
+    const title = titleOf(m);
+    const byTitle = cards.find((c) => c.title.trim() === title);
+    if (byTitle) return byTitle;
+    if (!title && cards.length === 1) return cards[0];
+    return null;
+  };
+
+  const kept = new Map(); // card.key -> message (самое свежее)
+  const duplicates = [];
+  const stale = [];
+
+  for (const m of messages) {
     const isBot = m.author && m.author.bot;
     const mentionsOldExe = typeof m.content === 'string' && m.content.includes('Voxly-Portable-x64.exe');
-    if (isBot || mentionsOldExe) {
-      await api('DELETE', `/channels/${channel.id}/messages/${m.id}`).catch(() => {});
-      deletedOld++;
-      await sleep(250);
+    const card = isBot ? cardFor(m) : null;
+    // Discord не даёт править и удалять системные сообщения (type !== 0):
+    // попытка PATCH по ним даёт HTTP 403 code=50021 и валит весь прогон.
+    const systemMessage = m.type !== undefined && m.type !== 0;
+
+    if (!card) {
+      if ((isBot || mentionsOldExe) && !systemMessage) stale.push(m);
+      continue;
+    }
+    if (systemMessage) continue; // нельзя ни обновить, ни удалить — пропускаем
+    const prev = kept.get(card.key);
+    if (prev && isNewer(prev.id, m.id)) {
+      duplicates.push(m);
+    } else {
+      if (prev) duplicates.push(prev);
+      kept.set(card.key, m);
     }
   }
-  if (deletedOld) console.log(`[пост] #${channel.name}: удалено старых сообщений: ${deletedOld}`);
+  for (const m of [...duplicates, ...stale]) {
+    await api('DELETE', `/channels/${channel.id}/messages/${m.id}`).catch(() => {});
+    await sleep(250);
+  }
+  if (duplicates.length) console.log(`[пост] #${channel.name}: удалено дублей: ${duplicates.length}`);
+  if (stale.length) console.log(`[пост] #${channel.name}: удалено устаревших сообщений: ${stale.length}`);
 
-  const embedPayload = { embeds: cards };
-  const msg = await api('POST', `/channels/${channel.id}/messages`, embedPayload);
-  await api('PUT', `/channels/${channel.id}/pins/${msg.id}`);
-  console.log(`[пост] #${channel.name}: embed опубликован и закреплён (${msg.id})`);
+  for (const card of cards) {
+    const existing = kept.get(card.key);
+    // key не уходит в Discord: это служебное поле нашей модели.
+    const embed = { ...card };
+    delete embed.key;
+    let msgId = existing && existing.id;
+    if (existing) {
+      await api('PATCH', `/channels/${channel.id}/messages/${existing.id}`, { embeds: [embed] });
+      console.log(`[пост] #${channel.name}: «${card.title}» обновлён (${existing.id})`);
+    } else {
+      const created = await api('POST', `/channels/${channel.id}/messages`, { embeds: [embed] });
+      msgId = created.id;
+      console.log(`[пост] #${channel.name}: «${card.title}» опубликован (${created.id})`);
+      await sleep(250);
+    }
+    await api('PUT', `/channels/${channel.id}/pins/${msgId}`);
+  }
 }
 
 /**
@@ -407,12 +516,15 @@ async function verifyChannels(channels) {
     const botEmbeds = (Array.isArray(msgs) ? msgs : []).filter(
       (m) => m.author && m.author.bot && Array.isArray(m.embeds) && m.embeds.length > 0
     );
+    // Ожидаем ровно по одному embed-сообщению на карточку из EMBEDS
+    // (#новости — два поста, остальные каналы — по одному). Больше — дубли.
+    const expected = (EMBEDS[spec.name] || []).length;
 
-    const status = readOnly && botEmbeds.length === 1;
+    const status = readOnly && botEmbeds.length === expected;
     ok = ok && status;
     console.log(
       `  ${status ? '✓' : '✗'} #${spec.name} (${live.id}) — ${readOnly ? 'read-only' : 'права НЕ read-only'}, ` +
-        `embed-сообщений бота: ${botEmbeds.length}`
+        `embed-сообщений бота: ${botEmbeds.length} (ожидается ${expected})`
     );
   }
   return ok;
