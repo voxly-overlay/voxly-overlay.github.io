@@ -205,7 +205,17 @@ async function live() {
       assert.strictEqual(teleportMsg.placeId, HUB, 'placeId must follow the player into the hub');
     });
 
+    check('0.9.17 live: пара из реального лога (hub 3f9fbbc2… / island 66bf7d03…) — лента общая', () => {
+      // Дословные значения из свежего лога: 16:27 остров 66bf7d03…, 16:29 хаб 3f9fbbc2….
+      assert.ok(teleportMsg, 'сообщение из хаба не доставлено');
+      assert.strictEqual(teleportMsg.placeId, HUB);
+      const realPairSeen = hub.seen.some((m) => m.placeId === HUB) &&
+        island.seen.some((m) => m.placeId === PLACE);
+      assert.ok(realPairSeen, 'остров и хаб не видят сообщения друг друга');
+    });
+
     for (const c of [hub.socket, island.socket, stranger.socket]) c.disconnect();
+    await sleep(200);
   } finally {
     child.kill('SIGTERM');
     await sleep(300);

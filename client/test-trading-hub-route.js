@@ -150,7 +150,61 @@ check('0.9.16: jobId во всех сценариях остаётся UUID Robl
   }
 });
 
-// ===== 2. Рендерер: auth/комната при смене плейса ============================
+// 0.9.17: ДОСЛОВНЫЙ фрагмент из свежего реального лога Roblox 0.749
+// (2026-12-02T16:29:09, вход в Trading Hub после телепорта с острова).
+// Отличие от прежней синтетики: sid хаба (c5813610…) НЕ совпадает с jobId
+// строки `Joining game` (3f9fbbc2…), и AnalyticsSessionId тоже c5813610… —
+// поэтому jobId обязан браться из `Joining game`, а не из sid.
+const REAL_HUB_SEQ = [
+  '2026-12-02T16:29:09.554Z,74046.554688,458c,6,Info [FLog::UgcExperienceController] UgcExperienceController: doTeleport: url https://assetgame.roblox.com/Game/PlaceLauncher.ashx?placeId=132388544979740',
+  '2026-12-02T16:29:09.664Z,74046.664062,352c,6 [FLog::SessionTransitionFSM] Teleported.',
+  '2026-12-02T16:29:09.664Z,74046.664062,352c,6 [FLog::Output] AnalyticsSessionId is c5813610-7bfe-4ecb-8c97-05a7ec77142f.',
+  "2026-12-02T16:29:09.664Z,74046.664062,352c,6 [FLog::Output] ! Joining game '3f9fbbc2-b131-4428-9f03-ce4bf88ee7b6' place 132388544979740 at 10.208.9.134",
+  '2026-12-02T16:29:09.664Z,74046.664062,352c,6 [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:132388544979740, join_time:0, universeid:383310974, referral_page:, sid:c5813610-7bfe-4ecb-8c97-05a7ec77142f, clienttime:1796228949.5799999237, userid:3918811086,',
+  '2026-12-02T16:29:09.773Z,74046.773438,352c,6,Info [DFLog::NetworkClient] Client:Disconnect'
+].join('\n');
+
+const REAL_ISLAND_JOB = '66bf7d03-0706-4b9b-af68-78bfbfbd6007';
+const REAL_HUB_JOB = '3f9fbbc2-b131-4428-9f03-ce4bf88ee7b6';
+const REAL_HUB_SID = 'c5813610-7bfe-4ecb-8c97-05a7ec77142f';
+
+check('0.9.17: реальный вход в Trading Hub -> placeId хаба + jobId из Joining game', () => {
+  const next = lw.parseLogText(REAL_HUB_SEQ, { ...IN_GAME, jobId: REAL_ISLAND_JOB });
+  assert.strictEqual(next.inGame, true, 'телепорт не должен гасить оверлей');
+  assert.strictEqual(next.placeId, HUB);
+  assert.strictEqual(next.jobId, REAL_HUB_JOB, 'jobId должен быть из Joining game, а не sid');
+  assert.notStrictEqual(next.jobId, REAL_ISLAND_JOB, 'протёк jobId острова');
+  assert.notStrictEqual(next.jobId, REAL_HUB_SID, 'sid не является jobId сервера');
+});
+
+check('0.9.17: реальный лог без AnalyticsSessionId (обрезанный) тоже даёт jobId хаба', () => {
+  const lines = REAL_HUB_SEQ.split('\n').filter((l) => !/AnalyticsSessionId/.test(l));
+  const next = lw.parseLogText(lines.join('\n'), { ...IN_GAME, jobId: REAL_ISLAND_JOB });
+  assert.strictEqual(next.placeId, HUB);
+  assert.strictEqual(next.jobId, REAL_HUB_JOB);
+});
+
+check('0.9.17: реальный хаб-фрагмент -> auth для сервера и ссылка Go', () => {
+  const next = lw.parseLogText(REAL_HUB_SEQ, { ...IN_GAME, jobId: REAL_ISLAND_JOB });
+  // buildAuth() кладёт в auth ровно state.user.placeId/jobId.
+  const auth = { placeId: String(next.placeId), jobId: String(next.jobId) };
+  assert.deepStrictEqual(auth, { placeId: HUB, jobId: REAL_HUB_JOB });
+  assert.strictEqual(clientJoin.buildJoinUrl(auth.placeId, auth.jobId),
+    `roblox://placeId=${HUB}&gameInstanceId=${REAL_HUB_JOB}`);
+});
+
+check('0.9.17: реальная последовательность 16:27 остров -> 16:29 хаб', () => {
+  const islandSeq = "2026-12-02T16:27:25.867Z,73942.867188,4830,6 [FLog::Output] ! Joining game '66bf7d03-0706-4b9b-af68-78bfbfbd6007' place 920587237 at 10.206.15.86";
+  const onIsland = lw.parseLogText(islandSeq, { ...IN_GAME, placeId: '', jobId: '', inGame: false });
+  assert.strictEqual(onIsland.placeId, PLACE);
+  assert.strictEqual(onIsland.jobId, REAL_ISLAND_JOB);
+  const inHub = lw.parseLogText(islandSeq + '\n' + REAL_HUB_SEQ, { ...onIsland });
+  assert.strictEqual(inHub.placeId, HUB);
+  assert.strictEqual(inHub.jobId, REAL_HUB_JOB);
+  assert.strictEqual(inHub.inGame, true);
+});
+
+
 
 check('0.9.16: app.js не подставляет старый jobId при смене плейса', () => {
   const block = appJs.slice(appJs.indexOf('function applyLogState('), appJs.indexOf('function bindSocketEvents('));
