@@ -61,10 +61,42 @@
   ];
 
   var BLOCKED_CONTACT_WORDS = [
-    'тг', 'tg', 'телега', 'телеграм', 'telegram',
-    'дс', 'ds', 'дискорд', 'вк', 'vk',
-    'ватсап', 'whatsapp', 'инста'
+    // русские
+    'тг', 'тгк', 'телега', 'телеграм', 'телеграмм',
+    'дс', 'дискорд', 'дискордик',
+    'вк', 'вконтакте',
+    'инст', 'инста', 'инстаграм',
+    'тикток', 'тт', 'ютуб', 'ют',
+    'ватсап', 'вайбер',
+    // латиница / транслит
+    'tg', 'tgk', 'telega', 'telegram', 'ds', 'discord',
+    'vk', 'vkontakte', 'inst', 'insta', 'tiktok', 'yt', 'youtube',
+    'whatsapp', 'viber'
   ];
+
+  // Основа площадки внутри русского слова: "в телеге", "пиши в инсту".
+  var BLOCKED_PLATFORM_STEMS = [
+    'тгк', 'телег', 'телегра', 'дискорд', 'вконтакт',
+    'инстагра', 'инсте', 'инсту', 'инстой', 'тикток', 'тиктока',
+    'ютуб', 'ватсап', 'вайбер'
+  ];
+
+  var LONG_DIGIT_RUN = /(?<!\d)(?:\+?\d[\s\-().]*){7,}/;
+  var PHONE_TEMPLATES = [
+    /(?<!\d)\+7(?:\D{0,2}\d){10}/,
+    /(?<!\d)\+?\d{10,15}(?!\d)/,
+    /(?<!\d)8[\s\-()]*9(?:\D{0,2}\d){8,}/,
+    /(?<!\d)998(?:\D{0,2}\d){9}/
+  ];
+
+  var NUMBER_WORDS = [
+    'ноль', 'один', 'одна', 'одно', 'два', 'две', 'три', 'четыре', 'четыри',
+    'пять', 'шесть', 'семь', 'восемь', 'девять'
+  ];
+  var NUMBER_WORD_SEQUENCE = new RegExp(
+    '(?:' + NUMBER_WORDS.join('|') + '|\\d+)(?:[\\s._\\-]*(?:' + NUMBER_WORDS.join('|') + '|\\d+)){2,}',
+    'i'
+  );
 
   var PROFANITY_ROOTS = [
     'хуй', 'хуя', 'хуе', 'хуё', 'хуи', 'хер',
@@ -116,6 +148,11 @@
     return new RegExp('(^|[^а-яёa-z])' + escaped + '([^а-яёa-z]|$)', 'i').test(text);
   }
 
+  function hasPlatformStem(text, stem) {
+    var escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|[^а-яёa-z])' + escaped, 'i').test(text);
+  }
+
   function findBlockedContact(text) {
     var compact = compactText(text);
     for (var i = 0; i < BLOCKED_CONTACTS.length; i += 1) {
@@ -124,6 +161,24 @@
     var lower = normalizeText(text);
     for (var j = 0; j < BLOCKED_CONTACT_WORDS.length; j += 1) {
       if (hasWord(lower, BLOCKED_CONTACT_WORDS[j])) return BLOCKED_CONTACT_WORDS[j];
+    }
+    for (var k = 0; k < BLOCKED_PLATFORM_STEMS.length; k += 1) {
+      if (hasPlatformStem(lower, BLOCKED_PLATFORM_STEMS[k])) return BLOCKED_PLATFORM_STEMS[k];
+    }
+    return null;
+  }
+
+  // Номера телефонов, длинные коды и >= 3 числительных подряд/вперемешку.
+  function findHiddenContacts(text) {
+    var raw = String(text === undefined || text === null ? '' : text);
+    if (LONG_DIGIT_RUN.test(raw)) return 'DIGIT_RUN';
+    for (var p = 0; p < PHONE_TEMPLATES.length; p += 1) {
+      if (PHONE_TEMPLATES[p].test(raw)) return 'DIGIT_RUN';
+    }
+    var lower = normalizeText(raw);
+    if (NUMBER_WORD_SEQUENCE.test(lower)) {
+      var match = lower.match(NUMBER_WORD_SEQUENCE);
+      if (match && /[а-яё]/i.test(match[0])) return 'NUMBER_WORDS';
     }
     return null;
   }
@@ -202,7 +257,16 @@
         ok: false,
         code: 'CONTACT',
         title: 'ссылки и контакты',
-        reason: 'публикация ссылок, доменов, соцсетей и контактов (@) запрещена.'
+        reason: 'публикация ссылок, доменов, соцсетей и контактов (@, ТГ, ДС) запрещена.'
+      };
+    }
+
+    if (findHiddenContacts(raw)) {
+      return {
+        ok: false,
+        code: 'DIGIT_RUN',
+        title: 'номера и цифры',
+        reason: 'номера телефонов, длинные коды и цифры прописью запрещены.'
       };
     }
 
