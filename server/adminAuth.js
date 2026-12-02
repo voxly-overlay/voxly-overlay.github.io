@@ -129,10 +129,52 @@ function getPassword() {
   return { password: current.password, source: current.source };
 }
 
+// ===== Trusted desktop manager (Voxly Server Admin) =========================
+// Локальное Electron-приложение само поднимает этот сервер и передаёт ему
+// ADMIN_DESKTOP_TOKEN через окружение. Такой клиент не вводит пароль вручную:
+// он предъявляет детерминированный токен, сравнение — timingSafeEqual.
+// Проверка максимально узкая: токен должен быть задан в окружении процесса
+// (>= 24 символов) и прийти с loopback-адреса.
+const MIN_DESKTOP_TOKEN_LENGTH = 24;
+
+function isLoopbackIp(ip) {
+  const value = String(ip || '');
+  return value === '127.0.0.1' || value === '::1' || value === '::ffff:127.0.0.1';
+}
+
+function desktopToken() {
+  const value = String(process.env.ADMIN_DESKTOP_TOKEN || '').trim();
+  return value.length >= MIN_DESKTOP_TOKEN_LENGTH ? value : '';
+}
+
+function desktopTokenEnabled() {
+  return desktopToken() !== '';
+}
+
+function checkDesktopToken(ip, candidate) {
+  const expected = desktopToken();
+  const value = String(candidate || '').trim();
+  if (!expected || !value || !isLoopbackIp(ip)) return false;
+  return crypto.timingSafeEqual(sha256(value), sha256(expected));
+}
+
+// Выдаёт сессию после успешной проверки токена десктоп-менеджера.
+function loginWithDesktopToken(ip, candidate) {
+  if (!checkDesktopToken(ip, candidate)) {
+    return { ok: false, code: 'BAD_DESKTOP_TOKEN', reason: 'Токен десктоп-приложения отклонён.' };
+  }
+  const now = Date.now();
+  const token = crypto.randomBytes(32).toString('hex');
+  sessions.set(token, now + SESSION_TTL_MS);
+  return { ok: true, token, expiresAt: new Date(now + SESSION_TTL_MS).toISOString() };
+}
+
 module.exports = {
   checkPassword,
   login,
   verify,
   logout,
-  getPassword
+  getPassword,
+  desktopTokenEnabled,
+  loginWithDesktopToken
 };

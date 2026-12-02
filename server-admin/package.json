@@ -1,0 +1,18 @@
+{
+  "name": "voxly-server-admin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voxly Server Admin — десктопный менеджер сервера Voxly (без консольного окна)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable --config electron-builder.yml",
+    "postinstall": ""
+  },
+  "author": "Voxly",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}

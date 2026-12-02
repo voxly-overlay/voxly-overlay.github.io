@@ -57,3 +57,9 @@ Tuna/
 # --- Локальные артефакты Windows (ярлыки с абсолютными путями, отладочные пробы) ---
 *.lnk
 client/_probe.js
+
+# --- Десктоп-менеджер сервера (Voxly Server Admin) ---
+server-admin/dist/
+server-admin/node_modules/
+server-admin/*.log
+Voxly-Server-Admin.exe

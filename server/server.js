@@ -467,10 +467,28 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+// Десктоп-менеджер (Voxly Server Admin): обмен loopback-токена на сессию.
+// Включается только если процесс запущен с ADMIN_DESKTOP_TOKEN в окружении.
+app.get('/api/admin/desktop', (req, res) => {
+  res.json({ ok: true, desktopTokenEnabled: adminAuth.desktopTokenEnabled() });
+});
+
+app.post('/api/admin/desktop-login', (req, res) => {
+  const token = req.body && req.body.desktopToken;
+  const result = adminAuth.loginWithDesktopToken(req.ip, token);
+  if (!result.ok) {
+    res.status(401).json(result);
+    return;
+  }
+  res.json(result);
+});
+
 app.get('/api/admin/stats', requireAdmin, (_req, res) => {
   const traders = traderService.stats();
   res.json({
     ok: true,
+    version: 'voxly-server',
+    port: PORT,
     online: users.size,
     activeTraders: traders.activeTraders,
     totalKeys: traders.total,

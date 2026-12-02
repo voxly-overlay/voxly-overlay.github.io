@@ -14,7 +14,11 @@ const state = {
   generated: [],
   reports: [],
   reportsStats: null,
-  pollTimer: null
+  pollTimer: null,
+  refreshing: false,
+  lastSignature: '',
+  desktopToken: '',
+  desktopAttempted: false
 };
 
 /* ===== Helpers ============================================================ */
@@ -115,17 +119,33 @@ function flashCopied(button, restoreLabel) {
 
 /* ===== API ================================================================ */
 
+// Любой запрос админки ограничен по времени: зависший сокет не должен
+// блокировать UI и накапливать параллельные опросы.
+const REQUEST_TIMEOUT_MS = 8000;
+
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
+  if (state.desktopToken) headers['x-admin-desktop-token'] = state.desktopToken;
 
-  const response = await fetch(path, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body)
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs || REQUEST_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(path, {
+      method: options.method || 'GET',
+      headers,
+      signal: controller.signal,
+      cache: 'no-store',
+      body: options.body === undefined ? undefined : JSON.stringify(options.body)
+    });
+  } catch (err) {
+    throw new Error(err.name === 'AbortError' ? 'Таймаут запроса к серверу' : 'Сервер недоступен');
+  } finally {
+    clearTimeout(timer);
+  }
 
-  if (response.status === 401) {
+  if (response.status === 401 && !options.allowUnauthorized) {
     setToken('');
     showLogin('Сессия истекла — войдите заново.');
     throw new Error('unauthorized');
@@ -657,7 +677,27 @@ async function handleClearClosed() {
 
 /* ===== Actions ============================================================ */
 
+// Подпись состояния: если данные между опросами не изменились, DOM не
+// перерисовывается вовсе — это и убирает подвисания на больших списках.
+function stateSignature(stats, keys, reports, updates, referrals) {
+  return JSON.stringify([
+    stats && stats.online,
+    stats && stats.activeTraders,
+    stats && stats.totalKeys,
+    stats && stats.openReports,
+    stats && stats.sessionReports,
+    keys.length,
+    reports.length,
+    reports.map((row) => `${row.id}:${row.status}`).join(','),
+    updates && updates.version,
+    updates && updates.size,
+    referrals && referrals.rows ? referrals.rows.length : 0
+  ]);
+}
+
 async function refresh() {
+  if (state.refreshing) return;
+  state.refreshing = true;
   try {
     const [stats, keys, updates, referrals, reports] = await Promise.all([
       api('/api/admin/stats'),
@@ -666,18 +706,27 @@ async function refresh() {
       api('/api/admin/referrals').catch(() => null),
       api('/api/admin/reports').catch(() => null)
     ]);
+    const keyList = keys.keys || [];
+    const reportRows = reports && Array.isArray(reports.rows) ? reports.rows : [];
+    const signature = stateSignature(stats, keyList, reportRows, updates, referrals);
+
     state.stats = stats;
-    state.keys = keys.keys || [];
+    state.keys = keyList;
     state.updates = updates;
     state.referrals = referrals;
-    state.reports = reports && Array.isArray(reports.rows) ? reports.rows : [];
+    state.reports = reportRows;
     state.reportsStats = reports && reports.stats ? reports.stats : null;
     if (keys.stats) state.stats.traders = keys.stats;
-    renderStats();
-    renderKeys();
-    renderUpdates();
-    renderReferrals();
-    renderReports();
+
+    if (signature !== state.lastSignature) {
+      state.lastSignature = signature;
+      renderStats();
+      renderKeys();
+      renderUpdates();
+      renderReferrals();
+      renderReports();
+    }
+
     $('serverPill').classList.remove('offline');
     $('serverPillText').textContent = 'Сервер онлайн';
   } catch (err) {
@@ -685,8 +734,44 @@ async function refresh() {
     $('serverPill').classList.add('offline');
     $('serverPillText').textContent = 'Нет связи с сервером';
     console.error('[admin:refresh]', err.message);
+  } finally {
+    state.refreshing = false;
   }
 }
+
+// ===== Авто-вход из десктоп-менеджера (Voxly Server Admin) ==================
+// Electron-оболочка внедряет токен в страницу после загрузки (executeJavaScript).
+// Сервер принимает его только с loopback и только если сам запущен менеджером.
+function setDesktopToken(token) {
+  state.desktopToken = String(token || '');
+  if (!state.token) tryDesktopLogin();
+}
+
+async function tryDesktopLogin() {
+  if (state.token || state.desktopAttempted || !state.desktopToken) return;
+  state.desktopAttempted = true;
+  try {
+    const response = await fetch('/api/admin/desktop-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ desktopToken: state.desktopToken })
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) throw new Error('desktop-login rejected');
+    setToken(payload.token);
+    showDashboard();
+    await refresh();
+  } catch (err) {
+    state.desktopAttempted = false;
+    console.warn('[admin:desktop-login]', err.message);
+    showLogin('');
+  }
+}
+
+if (window.voxlyDesktopToken) setDesktopToken(window.voxlyDesktopToken);
+window.addEventListener('voxly:desktop-token', (event) => {
+  setDesktopToken(event && event.detail);
+});
 
 async function handleRefreshUpdates() {
   const button = $('btnRefreshUpdates');
@@ -802,10 +887,30 @@ function bindUi() {
   });
 }
 
+// Десктоп-оболочка может вписать токен на такт позже; короткое ожидание,
+// чтобы не мигать формой пароля при автовходе.
+function waitForDesktopToken(maxMs) {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + maxMs;
+    const tick = () => {
+      if (state.desktopToken || Date.now() >= deadline) return resolve(Boolean(state.desktopToken));
+      setTimeout(tick, 50);
+    };
+    tick();
+  });
+}
+
 async function init() {
   bindUi();
 
   if (!state.token) {
+    if (window.voxlyDesktopToken) {
+      setDesktopToken(window.voxlyDesktopToken);
+    } else if (await waitForDesktopToken(1200)) {
+      await tryDesktopLogin();
+      return;
+    }
+    if (state.token) return;
     showLogin('');
     return;
   }

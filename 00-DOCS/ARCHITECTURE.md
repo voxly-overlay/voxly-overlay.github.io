@@ -152,6 +152,9 @@ RobloxChat/
 | GET | `/admin` | HTML-страница веб-админки (вход по паролю) |
 | POST | `/api/admin/login` | `{ ok, token, expiresAt }`; `401` неверный пароль, `429` rate-limit |
 | POST | `/api/admin/logout` | закрывает сессию (Bearer) |
+| GET | `/api/admin/desktop` | `{ ok, desktopTokenEnabled }` — включён ли вход из десктоп-менеджера |
+| POST | `/api/admin/desktop-login` | `{ desktopToken }` → `{ ok, token }`; только loopback и только при `ADMIN_DESKTOP_TOKEN` в окружении, иначе `401` |
+| GET | `/favicon.ico` | фирменная иконка Voxly (`server/voxly-server.ico`) — используется админкой и вкладкой браузера |
 | GET | `/api/admin/stats` | `{ online, activeTraders, totalKeys, sessionReports, reportsLast15Min, traders, uptime }` |
 | GET | `/api/admin/keys` | `{ keys[], stats }` |
 | POST | `/api/admin/keys` | `{ days, count }` → `{ ok, keys[], stats }` |
@@ -484,9 +487,21 @@ RobloxChat/
 - Пароль: `ADMIN_PASSWORD` → `server/admin.config.json` → автогенерация `voxly-<hex>` с сохранением в файл. Ссылка и пароль печатаются в консоли сервера при старте.
 - Вход: `POST /api/admin/login` → bearer-токен в памяти (12 ч); не более 8 попыток за 10 минут на IP.
 - Файлы: `server/admin/index.html`, `admin.css`, `admin.js` (тёмная тема, без внешних зависимостей).
+- Опрос данных: 8 с, `AbortController` с таймаутом 8 с, параллельные `fetch` через `Promise.all`, рендер только при изменении подписи состояния (`stateSignature`) и без наложения опросов (`state.refreshing`); при скрытой вкладке polling не идёт.
 - Карточки статистики: **Онлайн сейчас**, **Активных TRADER-подписок**, **Всего ключей**, **Жалоб за сессию**.
 - Генератор: срок 7 / 30 / 90 / 3650 дней, количество 1 / 5 / 10, копирование ключей в один клик.
 - Таблица: поиск по ключу, нику и HWID; статусы `Новый` / `Активен до ДД.ММ.ГГ` / `Истёк` / `Отозван`; привязанный ник/HWID; кнопка **«Отозвать (Бан ключа)»**.
+
+### 10.3.1. Десктоп-менеджер `Voxly Server Admin` (0.9.19)
+
+Боевой запуск сервера — **без консольного окна**: portable-приложение `server-admin/`.
+
+- Сборка: `cd server-admin && npx electron-builder --win portable --config electron-builder.yml` → `server-admin/dist/Voxly-Server-Admin.exe` (в копии проекта — `Voxly-Server-Admin.exe` в корне). Иконка окна/панели задач/трея — фирменная (`server/voxly-server.ico` → `server-admin/assets/app.ico`).
+- Процесс: `main.js` спавнит `node server.js` с `windowsHide: true`, `cwd=server/`, перехватом `stdout`/`stderr` в кольцевой буфер на 500 строк. Порт занят чужим экземпляром → режим `external` (подключение без запуска второго сервера).
+- Автовход в `/admin`: менеджер генерирует `ADMIN_DESKTOP_TOKEN` (24 байта) и передаёт его дочернему процессу через окружение. Страница `/admin` шлёт `POST /api/admin/desktop-login { desktopToken }`; сервер принимает токен **только с loopback и только если переменная задана в окружении процесса** (`adminAuth.loginWithDesktopToken`, `timingSafeEqual`). Пароль вручную нужен лишь для стороннего браузера.
+- Окно: `×` сворачивает в трей (сервер живёт), завершение — «Выход (остановить сервер)» в шапке/трее; `requestSingleInstanceLock`, чтобы не плодить процессы. Перезапуск — мягкий (`SIGTERM` → таймаут 6 с → `taskkill /T /F` → respawn), окно не закрывается.
+- Живые логи — выдвижная панель «Логи»; кнопка «Открыть в браузере» отдаёт URL в системный браузер.
+- `start-server.bat` остаётся аварийным/отладочным вариантом (без GUI), ярлык на рабочем столе ведёт на `.exe`.
 
 ### 10.4. Консоль сервера
 

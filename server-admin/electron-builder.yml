@@ -1,0 +1,17 @@
+appId: ru.voxly.serveradmin
+productName: "Voxly Server Admin"
+directories:
+  output: dist
+files:
+  - "**/*"
+  - "!dist/**"
+  - "!node_modules/**"
+asar: true
+win:
+  target:
+    - portable
+  icon: assets/app.ico
+  executableName: Voxly-Server-Admin
+portable:
+  artifactName: "Voxly-Server-Admin.exe"
+  requestExecutionLevel: user

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://localhost:3000 http://127.0.0.1:3000">
+  <title>Voxly Server Admin</title>
+  <link rel="icon" type="image/x-icon" href="assets/app.ico">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="brand">
+      <img class="brand-icon" src="assets/icon.png" alt="Voxly" draggable="false">
+      <div class="brand-text">
+        <span class="brand-title">Voxly</span>
+        <span class="brand-sub">Server Admin</span>
+      </div>
+    </div>
+
+    <div class="status" id="statusBlock">
+      <span class="dot" id="statusDot"></span>
+      <span class="status-label" id="statusLabel">Запуск…</span>
+      <span class="status-meta" id="statusMeta"></span>
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><span class="metric-value" id="metricOnline">—</span><span class="metric-label">онлайн</span></div>
+      <div class="metric"><span class="metric-value" id="metricReports">—</span><span class="metric-label">жалоб</span></div>
+      <div class="metric"><span class="metric-value" id="metricUptime">—</span><span class="metric-label">аптайм</span></div>
+    </div>
+
+    <div class="actions">
+      <button class="btn" id="btnToggle" title="Запустить или остановить сервер">Остановить</button>
+      <button class="btn" id="btnRestart" title="Мягкий перезапуск без закрытия окна">Перезапустить</button>
+      <button class="btn" id="btnLogs" title="Показать или скрыть живой вывод сервера">Логи</button>
+      <button class="btn primary" id="btnBrowser" title="Открыть админку в системном браузере">Открыть в браузере</button>
+      <button class="btn danger" id="btnQuit" title="Остановить сервер и выйти">Выход</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="frame-holder">
+      <div class="frame-loading" id="frameLoading">
+        <div class="spinner"></div>
+        <span>Подключение к админ-панели…</span>
+      </div>
+      <webview id="adminView" class="admin-view" src="about:blank" partition="persist:voxly-admin"
+               allowpopups="false"></webview>
+      <div class="frame-error" id="frameError" hidden>
+        <p id="frameErrorText">Админ-панель недоступна.</p>
+        <button class="btn primary" id="btnRetryFrame">Повторить</button>
+      </div>
+    </section>
+
+    <aside class="log-panel" id="logPanel" hidden>
+      <div class="log-head">
+        <span class="log-title">Консоль сервера</span>
+        <span class="log-count" id="logCount">0 строк</span>
+        <span class="log-spacer"></span>
+        <button class="btn small" id="btnClearLogs">Очистить</button>
+        <button class="btn small ghost" id="btnHideLogs">Скрыть</button>
+      </div>
+      <pre class="log-body" id="logBody"></pre>
+    </aside>
+  </main>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
