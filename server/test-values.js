@@ -75,12 +75,18 @@ function testParser() {
   assert.strictEqual(parsed.length, 120);
   assert.strictEqual(parsed[0].name, 'Frost Dragon');
 
+  // 0.9.1: запись уже на шкале Baseless (Frost Dragon 1.9 здесь — условный
+  // эталон фикстуры), поэтому единственное преобразование — Baseless→Frost.
   const scaled = valuesService.buildValuesFromRecord(parsed[0], 1 / 1.9);
-  assert.strictEqual(scaled.regular.fr, 1);
-  assert.strictEqual(scaled.regular.noPot, 1.0526);
-  assert.strictEqual(scaled.neon.noPot, 2.2105);
-  assert.strictEqual(scaled.mega.fr, 5.2632);
-  console.log('[test] amvgg parser + native Frost scale OK');
+  assert.strictEqual(scaled.regular.fr, valuesService.round6(1.9 / 1.775));
+  assert.strictEqual(scaled.neon.noPot, valuesService.round6(4.2 / 1.775));
+  assert.strictEqual(scaled.mega.fr, valuesService.round6(10 / 1.775));
+  assert.strictEqual(
+    valuesService.buildValuesFromRecord({ regularValue: '1.775' }, 1).regular.fr,
+    1,
+    'Frost Dragon = 1.775 Baseless -> ровно 1.0 Frost'
+  );
+  console.log('[test] amvgg parser + Baseless->Frost scale OK');
 }
 
 function testCategoryParsing() {
@@ -99,12 +105,12 @@ function testCategoryParsing() {
   const resolveFood = (name) => (/potion/i.test(name) ? 'potion' : 'food');
   const eggs = valuesService.convertListItems([records[0]], 'egg', new Map());
   assert.strictEqual(eggs[0].category, 'egg');
-  assert.strictEqual(eggs[0].values.regular.fr, 1.55);
-  assert.strictEqual(eggs[0].values.mega.noPot, 1.55);
+  assert.strictEqual(eggs[0].values.regular.fr, valuesService.round6(1.55 / 1.775));
+  assert.strictEqual(eggs[0].values.mega.noPot, valuesService.round6(1.55 / 1.775));
 
   const food = valuesService.convertListItems(records.slice(1, 3), 'food', new Map(), resolveFood);
   assert.deepStrictEqual(food.map((item) => item.category), ['potion', 'food']);
-  assert.strictEqual(food[0].values.regular.fr, 0.007);
+  assert.strictEqual(food[0].values.regular.fr, valuesService.round6(0.007 / 1.775));
 
   const gifts = valuesService.convertListItems([records[3]], 'gift', new Map());
   assert.strictEqual(gifts[0].category, 'gift');
@@ -163,15 +169,18 @@ function testCoreMath() {
   assert.strictEqual(WFL.verdictFor(-15.01), 'BIG LOSE');
   assert.strictEqual(WFL.diffPercentFor(0, 0), 0);
 
+  // 0.9.4: чистый формат — без квадратных скобок, стрелка «→».
   const message = WFL.buildTradeMessage(
     ['FR Turtle'],
-    ['NFR Unicorn', 'R Potion'],
-    'FAIR'
+    ['NFR Unicorn', 'R Potion']
   );
   assert.strictEqual(
     message,
-    'WFL: Отдаю [FR Turtle] -> Мне дают [NFR Unicorn + R Potion] (Оценка: FAIR) — как вам трейд?'
+    'WFL: Отдаю FR Turtle → Мне дают NFR Unicorn + R Potion'
   );
+  assert.ok(!/Оценка|как вам трейд/.test(message), 'в сообщении нет оценочного хвоста');
+  assert.ok(!/[\[\]]/.test(message), 'в сообщении нет квадратных скобок');
+  assert.ok(!/->/.test(message), 'нет ASCII-стрелки');
 
   const long = WFL.buildTradeMessage(
     Array.from({ length: 8 }, (_, i) => `FR Very Long Pet Name ${i}`),
@@ -187,7 +196,7 @@ function testBuiltInSearch() {
   const payload = valuesService.getBuiltInValues();
   assert.strictEqual(payload.items.length, 100, 'built-in fallback must contain exactly 100 items');
 
-  const required = ['Shadow Dragon', 'Bat Dragon', 'Giraffe', 'Frost Dragon', 'Owl', 'Parrot', 'Evil Unicorn', 'Crow', 'Turtle', 'Kangaroo', 'Cow', 'Arctic Reindeer', 'Strawberry Shortcake Bat Dragon', 'Chocolate Chip Bat Dragon', 'Unicorn', 'Ride Potion', 'Fly Potion'];
+  const required = ['Shadow Dragon', 'Bat Dragon', 'Giraffe', 'Frost Dragon', 'Owl', 'Parrot', 'Evil Unicorn', 'Crow', 'Turtle', 'Kangaroo', 'Cow', 'Arctic Reindeer', 'Strawberry Shortcake Bat Dragon', 'Chocolate Chip Bat Dragon', 'Unicorn'];
   const names = new Set(payload.items.map((item) => item.name));
   for (const name of required) assert.ok(names.has(name), `missing built-in item: ${name}`);
 
@@ -300,10 +309,17 @@ async function testApi() {
   const turtle = payload.items.find((item) => item.name === 'Turtle');
   assert.ok(turtle, 'API must expose Turtle');
   assert.ok(Math.abs(turtle.values.regular.fr - 0.0901) < 0.0001, `Turtle regular FR must be 0.0901, got ${turtle.values.regular.fr}`);
-  assert.strictEqual(turtle.values.regular.noPot, 0.0831);
+  // 0.9.1: 6 знаков точности — 0.083099 вместо округления до 0.0831.
+  assert.strictEqual(turtle.values.regular.noPot, 0.083099);
   assert.ok(String(payload.scale).includes('Frost Dragon regular FR = 1.0'), `unexpected scale: ${payload.scale}`);
-  assert.ok(payload.items.some((item) => item.name === 'Ride Potion'), 'API must expose merged Ride Potion');
-  assert.ok(payload.items.some((item) => item.name === 'Fly Potion'), 'API must expose merged Fly Potion');
+  // 0.9.2: устаревшие «Ride Potion»/«Fly Potion» удалены — их место заняли канонические карточки.
+  assert.ok(!payload.items.some((item) => item.name === 'Ride Potion'), 'API must not expose stale Ride Potion');
+  assert.ok(!payload.items.some((item) => item.name === 'Fly Potion'), 'API must not expose stale Fly Potion');
+  assert.ok(payload.items.some((item) => item.name === 'Ride-A-Pet Potion'), 'API must expose Ride-A-Pet Potion');
+  assert.ok(payload.items.some((item) => item.name === 'Fly-A-Pet Potion'), 'API must expose Fly-A-Pet Potion');
+  const flyPotion = payload.items.find((item) => item.name === 'Fly-A-Pet Potion');
+  assert.ok(flyPotion.values.regular.fr < 0.015,
+    `Fly-A-Pet Potion must be < 0.015 Frost, got ${flyPotion.values.regular.fr}`);
 
   for (const name of ['Ride-A-Pet Potion', 'Fly-A-Pet Potion', 'Safari Egg', 'Golden Gift', 'Water Walking Potion']) {
     const item = payload.items.find((candidate) => candidate.name === name);
@@ -345,6 +361,7 @@ async function main() {
 
   try {
     testGeneratedRuNames();
+    testAmvggReference();
     await waitForServer();
     await testApi();
     console.log('[test] ALL VALUES TESTS PASSED');
@@ -355,6 +372,51 @@ async function main() {
   } finally {
     child.kill('SIGTERM');
   }
+}
+
+// 0.9.1: контрольная проверка эталона amvgg — шкала и вердикт 18× Egg vs Ride Pot.
+function testAmvggReference() {
+  assert.strictEqual(valuesService.BASELESS_PER_FROST, 1.775, 'Frost Dragon = 1.775 Baseless');
+  assert.strictEqual(valuesService.BASELESS_RIDE_POTION, 0.007, 'Ride Pot = 0.007 Baseless');
+  assert.strictEqual(valuesService.baselessToFrost(1.775), 1, 'Frost Dragon -> 1.0 Frost');
+  assert.strictEqual(valuesService.baselessToFrost(0.007), 0.003944, 'Ride Pot -> 0.003944 Frost');
+  assert.strictEqual(valuesService.baselessToFrost(0.0004), 0.000225, 'Crystal Egg -> 0.000225 Frost');
+
+  // Устаревший «Ride Potion» (0.0158) не должен остаться в базе.
+  const payload = valuesService.getValues();
+  const items = payload.items;
+  assert.ok(!items.some((item) => item && item.name === 'Ride Potion'),
+    'в базе нет дубликата Ride Potion (0.0158)');
+  const ride = items.find((item) => item && item.name === 'Ride-A-Pet Potion');
+  const egg = items.find((item) => item && item.name === 'Crystal Egg');
+  assert.ok(ride && egg, 'Ride-A-Pet Potion и Crystal Egg присутствуют');
+  assert.ok(ride.values.regular.fr < 0.01, `Ride Pot = ${ride.values.regular.fr} Frost`);
+
+  const index = new Map(items.map((item) => [item.id, item]));
+  const db = { items };
+  const ev = WFL.evaluate(
+    [{ itemId: egg.id, variant: 'regular', potion: 'fr', qty: 18 }],
+    [{ itemId: ride.id, variant: 'regular', potion: 'fr', qty: 1 }],
+    index
+  );
+  assert.ok(ev.give > ev.receive, `18× Egg (${ev.give}) должен быть дороже Ride Pot (${ev.receive})`);
+  assert.strictEqual(ev.verdict, 'LOSE', 'вердикт LOSE');
+  assert.strictEqual(WFL.formatModeValue(WFL.modeValue(ride.values.regular.fr, 'ridepot', db), 'ridepot'),
+    '1.00', 'Ride Pot в режиме Ride Pot = 1.00');
+  assert.strictEqual(WFL.round6(ev.give), 0.00405, '18 × 0.000225 = 0.00405');
+  // 0.9.2: Baseless = Frost × 1.775 (как на amvgg).
+  assert.strictEqual(WFL.round6(WFL.modeValue(1, 'baseless', db)), 1.775, 'Frost Dragon = 1.775 Baseless');
+  assert.strictEqual(
+    WFL.formatModeValue(WFL.modeValue(egg.values.regular.fr * 18, 'baseless', db), 'baseless'),
+    '0.0072',
+    '18× Crystal Egg в Baseless = 0.0072'
+  );
+  assert.notStrictEqual(
+    WFL.formatModeValue(WFL.modeValue(egg.values.regular.fr * 18, 'frost', db), 'frost'),
+    WFL.formatModeValue(WFL.modeValue(egg.values.regular.fr * 18, 'baseless', db), 'baseless'),
+    'Baseless не совпадает с Frost'
+  );
+  console.log('[test] amvgg reference: OK (18x Egg = LOSE, Ride Pot = 1.00, Baseless ×1.775)');
 }
 
 main();

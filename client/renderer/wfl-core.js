@@ -20,20 +20,29 @@
   const FAIR_THRESHOLD = 2; // percent
   const BIG_THRESHOLD = 15; // percent
   const MAX_MESSAGE_LENGTH = 200;
+  // 0.9.0: лимит слотов на каждую сторону сделки — как в окне трейда Adopt Me.
+  const MAX_SLOTS = 18;
 
   // ==========================================================================
   // 0.8.6: единицы ценности (как переключатель Value Mode на AMVGG).
-  //   frost    — валюта Frost Dragon: points / frostValue (1.0 = FR Frost);
-  //   ridepot  — валюта Ride-A-Pet Potion: points / ridePotionValue;
-  //   baseless — исходные очки AMVGG (× 100), без деления на Frost/Ride Pot.
+  //   baseless — канонические очки AMVGG: именно их отдаёт парсер (Crystal Egg
+  //              0.0004, Ride-A-Pet Potion 0.007, Frost Dragon 1.775);
+  //   frost    — baseless / 1.775 (Frost Dragon = 1.0, Ride Pot = 0.0039);
+  //   ridepot  — baseless / 0.007 (Ride Pot = 1.00, 18х Crystal Egg = 1.0286).
+  // Формулы повторяют amvgg.com: там Frost и Ride Pot — не деление одной шкалы
+  // на две константы разных единиц, а два фиксированных делителя от Baseless.
   // Второй аргумент — resolve(items, kinds) -> number; на клиенте это база
   // WFL, в тестах — простой объект-индекс.
   // ==========================================================================
   const VALUE_MODES = ['frost', 'ridepot', 'baseless'];
-  const BASELESS_MULTIPLIER = 100;
-  const DEFAULT_FROST_VALUE = 1; // Frost Dragon regular FR = 1.0 на шкале AMVGG
-  const DEFAULT_RIDE_POTION_VALUE = 0.007; // Ride-A-Pet Potion из adoptme-values.json
+  // 0.9.2: Baseless = Frost × 1.775 (обратный пересчёт к шкале amvgg).
+  const BASELESS_PER_FROST = 1.775; // Frost Dragon regular = 1.775 Baseless
+  const DEFAULT_FROST_VALUE = BASELESS_PER_FROST;
+  const DEFAULT_RIDE_POTION_VALUE = 0.007; // Ride-A-Pet Potion на amvgg (Baseless)
   const FROST_ITEM_KINDS = [['name', 'frost dragon']];
+  // 0.9.1: дороже всех прочих кандидатов `Ride-A-Pet Potion` — единственный
+  // канонический предмет amvgg; устаревший «Ride Potion» (0.0158) не должен
+  // перебивать его по имени.
   const RIDE_POTION_ITEM_KINDS = [['name', 'ride-a-pet potion'], ['name', 'ride potion']];
 
   function normalizeMode(mode) {
@@ -87,12 +96,14 @@
     const key = normalizeMode(mode);
     if (key === 'frost') return frostValueOf(items);
     if (key === 'ridepot') return ridePotionValueOf(items);
-    return 1 / BASELESS_MULTIPLIER;
+    return 1 / BASELESS_PER_FROST;
   }
 
-  // AMVGG Baseless показывает целые очки: 0.0901 -> 9, 1.25 -> 125.
+  // 0.9.2: Baseless — обратный пересчёт Frost → Baseless (× 1.775), как на amvgg.
+  // В 0.9.1 множитель был равен 1, поэтому режим Baseless показывал те же цифры,
+  // что и Frost (18 × Crystal Egg давал 0.0041 вместо 0.0072).
   function baselessValue(points) {
-    return Math.round((Number(points) || 0) * BASELESS_MULTIPLIER);
+    return round6((Number(points) || 0) * BASELESS_PER_FROST);
   }
 
   function modeValue(points, mode, items) {
@@ -101,13 +112,13 @@
     return round4(n / factorFor(mode, items));
   }
 
-  // Отображение: Frost до 4 знаков (без хвостовых нулей), Ride Pot 2 знака,
-  // Baseless — целые очки.
+  // Отображение: Frost и Baseless — до 4 знаков (хвостовые нули убираются),
+  // Ride Pot — 2 знака.
   function formatModeValue(value, mode) {
     const key = normalizeMode(mode);
     const n = Number(value) || 0;
-    if (key === 'baseless') return String(Math.round(n));
     if (key === 'ridepot') return (Math.round(n * 100) / 100).toFixed(2);
+    // 0.9.2: Frost и Baseless показывают до 4 знаков — как на amvgg (0.0072, 0.004, 1.55).
     return String(round4(n));
   }
 
@@ -124,9 +135,18 @@
     return Math.round(n * 10000) / 10000;
   }
 
+  // 0.9.1: мелкие предметы на шкале AMVGG (Crystal Egg = 0.000225 Frost)
+  // теряли точность при округлении до 4 знаков — разница 18х Egg vs Ride Pot
+  // обнулялась. Считаем с 6 знаками, показываем без хвостовых нулей.
+  function round6(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round(n * 1000000) / 1000000;
+  }
+
   function formatValue(value) {
-    // Up to 4 decimal places, trailing zeros removed: 0.0901, 1.25, 0.005, 1.
-    return String(round4(value));
+    // Up to 6 decimals, trailing zeros removed: 0.0901, 1.25, 0.000225, 1.
+    return String(round6(value));
   }
 
   function itemValue(item, variant, potion) {
@@ -143,16 +163,21 @@
     return Number(value) || 0;
   }
 
+  // 0.9.1: стоимость строки сделки с учётом количества. Раньше 18х Crystal Egg
+  // считалось как одна штука, из-за чего вердикт был «BIG WIN» вместо «LOSE».
   function entryValue(entry, itemIndex) {
     if (!entry) return 0;
     const item = entry.item || (itemIndex && typeof itemIndex.get === 'function'
       ? itemIndex.get(entry.itemId)
       : itemIndex && itemIndex[entry.itemId]);
-    return itemValue(item, entry.variant, entry.potion);
+    const unit = itemValue(item, entry.variant, entry.potion);
+    const qty = Number(entry.qty != null ? entry.qty : entry.count);
+    const factor = Number.isFinite(qty) && qty > 0 ? qty : 1;
+    return round6(unit * factor);
   }
 
   function sumEntries(entries, itemIndex) {
-    return round4((entries || []).reduce((total, entry) => total + entryValue(entry, itemIndex), 0));
+    return round6((entries || []).reduce((total, entry) => total + entryValue(entry, itemIndex), 0));
   }
 
   // Percent deviation relative to the larger side of the trade. Range: -100..+100.
@@ -176,7 +201,7 @@
   function evaluate(offerEntries, wantEntries, itemIndex) {
     const give = sumEntries(offerEntries, itemIndex);
     const receive = sumEntries(wantEntries, itemIndex);
-    const diff = round4(receive - give);
+    const diff = round6(receive - give);
     const diffPercent = round4(diffPercentFor(give, receive));
     return { give, receive, diff, diffPercent, verdict: verdictFor(diffPercent) };
   }
@@ -240,14 +265,108 @@
     return [...names.slice(0, max), `+${rest}`];
   }
 
-  function buildTradeMessage(offerNames, wantNames, verdictLabel) {
+  // ==========================================================================
+  // 0.9.0: группировка одинаковых предметов (×N).
+  //   Ключ группы — itemId + variant + potion: «6 × Crystal Egg FR» — одна
+  //   строка с бейджем ×6 и суммарной стоимостью. Слоты считаются по
+  //   вхождениям, не по группам: 6 × Crystal Egg = 6 из 18 слотов.
+  // entries: [{ uid, itemId, variant, potion }, ...] (порядок добавления)
+  // -> [{ key, uid, itemId, variant, potion, count, uids: [] }, ...]
+  // ==========================================================================
+  function groupKey(entry) {
+    return `${entry.itemId}|${entry.variant || 'regular'}|${entry.potion || 'noPot'}`;
+  }
+
+  function groupEntries(entries) {
+    const groups = [];
+    const byKey = new Map();
+    for (const entry of entries || []) {
+      if (!entry) continue;
+      const key = groupKey(entry);
+      let group = byKey.get(key);
+      if (!group) {
+        group = {
+          key,
+          uid: entry.uid,
+          itemId: entry.itemId,
+          variant: entry.variant,
+          potion: entry.potion,
+          count: 0,
+          uids: []
+        };
+        byKey.set(key, group);
+        groups.push(group);
+      }
+      group.count += 1;
+      group.uids.push(entry.uid);
+    }
+    return groups;
+  }
+
+  // Сколько слотов занято: каждая единица предмета — отдельный слот.
+  function countSlots(entries) {
+    return (entries || []).filter(Boolean).length;
+  }
+
+  function canAddSlot(entries, maxSlots = MAX_SLOTS) {
+    return countSlots(entries) < maxSlots;
+  }
+
+  // Стоимость группы: цена единицы × count.
+  // 0.9.1: entryValue больше не умножает на qty сам, поэтому здесь считаем от
+  // единицы (unitValue), иначе группа ×6 умножалась бы дважды.
+  function groupValue(group, itemIndex) {
+    const unit = entryValue({ ...group, qty: 1, count: 1 }, itemIndex);
+    const n = Number(group && group.count) || 1;
+    return round6(unit * (n > 0 ? n : 1));
+  }
+
+  // «×6» для количества > 1, иначе ''.
+  function quantityLabel(count) {
+    const n = Number(count) || 0;
+    return n > 1 ? `×${n}` : '';
+  }
+
+  // «Crystal Egg ×6»: имя с модификаторами и бейджем количества.
+  function groupedName(name, count) {
+    const base = String(name || '');
+    const label = quantityLabel(count);
+    return label ? `${base} ${label}` : base;
+  }
+
+  // ==========================================================================
+  // 0.9.4: короткие имена зелий для чата/WFL-строки.
+  //   Официальные «Fly-A-Pet Potion» / «Ride-A-Pet Potion» (они же канон в базе
+  //   и источник иконок) в сообщении заменяются на «Fly Potion» / «Ride Potion».
+  //   Поиск и иконки продолжают работать по обоим именам: в ruNames канона уже
+  //   лежат алиасы `fly potion` / `ride potion` (server/valuesService.js).
+  // ==========================================================================
+  const SHORT_POTION_NAMES = new Map([
+    ['fly-a-pet potion', 'Fly Potion'],
+    ['ride-a-pet potion', 'Ride Potion']
+  ]);
+
+  function shortPotionName(name) {
+    const raw = String(name || '');
+    const hit = SHORT_POTION_NAMES.get(raw.toLowerCase());
+    return hit || raw;
+  }
+
+  // Короткая форма для предмета: зелья — по короткому имени, петы — с тегом.
+  function chatName(item, variant, potion) {
+    if (item && item.category !== 'pet') return shortPotionName(item && item.name);
+    return shortPotionName(displayName(item, variant, potion));
+  }
+
+  function buildTradeMessage(offerNames, wantNames) {
     const offer = (offerNames || []).filter(Boolean);
     const want = (wantNames || []).filter(Boolean);
-    const verdict = verdictLabel || 'FAIR';
 
+    // 0.9.4: чистый формат без квадратных скобок и ASCII-стрелки:
+    // «WFL: Отдаю MFR Giraffe → Мне дают Fly Potion».
+    // Оценку (WIN/LOSE/FAIR) игрок видит в оверлее, в чат она не дублируется.
     const make = (offerList, wantList) => (
-      `WFL: Отдаю [${offerList.join(' + ')}] -> Мне дают [${wantList.join(' + ')}] ` +
-      `(Оценка: ${verdict}) — как вам трейд?`
+      `WFL: Отдаю ${offerList.join(' + ') || '—'} → Мне дают ${wantList.join(' + ') || '—'}`
     );
 
     let message = make(offer, want);
@@ -255,7 +374,7 @@
       message = make(trimNames(offer, 3), trimNames(want, 3));
     }
     if (message.length > MAX_MESSAGE_LENGTH) {
-      message = `WFL: Отдаю [${offer.slice(0, 2).join(' + ') || '—'}] -> Мне дают [${want.slice(0, 2).join(' + ') || '—'}] (Оценка: ${verdict}) — как вам трейд?`;
+      message = make(offer.slice(0, 2), want.slice(0, 2));
     }
     if (message.length > MAX_MESSAGE_LENGTH) {
       message = message.slice(0, MAX_MESSAGE_LENGTH - 1) + '…';
@@ -269,7 +388,9 @@
     FAIR_THRESHOLD,
     BIG_THRESHOLD,
     MAX_MESSAGE_LENGTH,
+    MAX_SLOTS,
     round4,
+    round6,
     formatValue,
     itemValue,
     entryValue,
@@ -279,11 +400,20 @@
     evaluate,
     tagFor,
     displayName,
+    shortPotionName,
+    chatName,
     normalizeSearchText,
     searchItems,
     buildTradeMessage,
+    groupKey,
+    groupEntries,
+    countSlots,
+    canAddSlot,
+    groupValue,
+    quantityLabel,
+    groupedName,
     VALUE_MODES,
-    BASELESS_MULTIPLIER,
+    BASELESS_PER_FROST,
     DEFAULT_FROST_VALUE,
     DEFAULT_RIDE_POTION_VALUE,
     normalizeMode,

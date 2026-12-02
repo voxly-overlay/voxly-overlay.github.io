@@ -26,6 +26,8 @@
 
 С версии **0.8.0**: три новых блока. **(1) «Охота за петом»** — VIP-панель во вкладке трейд-чата: до 3 отслеживаемых предметов (автодополнение по базе на 946 предметов, EN + `ruNames`), совпадение в чужом сообщении даёт изумрудную рамку и бейдж `🎯 ОХОТА` плюс мягкий сигнал на Web Audio без mp3. **(2) Кастомные рамки ника** — `server/frameStyles.js` валидирует `frameStyle` на join/`set_frame_style`/`chat_message`: бесплатные `default/sky/emerald/rose`, VIP `vip_gold/vip_neon/vip_mega/vip_diamond`, VIP-рамка без статуса молча сбрасывается на `default`. **(3) Реферальная система** — постоянный код `VOX-XXXXXX` от HWID, 15 минут игры приглашённого → ему +12 ч VIP, пригласившему +24 ч за каждые 3 квалифицированных друга (`server/referralService.js`, `server/data/referrals.json`). Плюс **фоновая проверка обновлений каждые 30 минут** в `client/main.js`.
 
+Discord-сервер переведён в **закрытую витрину** (`server/scripts/setup-discord.js`): `@everyone` в каждом текстовом канале получает только `View Channel` + `Read Message History`, а `Send Messages`, `Add Reactions`, `Create Public/Private Threads`, `Send Messages in Threads` явно запрещены; открытые чаты `#баги-и-отзывы` и `#помощь` удалены, структура — `#инфо-и-скачать`, `#vip-trader`, `#правила-и-соглашение`. Посты бота публикуются как **embed-карточки** цвета `#FF6B00` (`EMBEDS` в скрипте), старые текстовые «простыни» (в т.ч. с устаревшим `Voxly-Portable-x64.exe`) удаляются перед публикацией, карточка закрепляется. Токен передаётся только через `BOT_TOKEN` в окружении.
+
 С версии **0.8.1**: окно **`⚙️ Настройки профиля`** — выбор **рамки ника** (живое превью своего ника, 4 бесплатных стиля + 4 VIP с замком) и тумблер **«Звук уведомлений Охоты за петом»** переехали из модалки `TRADER Подписка` в отдельное окно, которое открывает компактная кнопка `⚙️` (24×24) в шапке между `VIP` и `▲`; в VIP-модалке остались только преимущества, ключ `VOXLY-...` и реферальный блок. Звук синхронизирован с панелью «Охота» через `VoxlyPetHuntUI.getSoundEnabled/setSoundEnabled` (общий `localStorage`-ключ). Шапка уплотнена (`gap: 3px`, `▲` 24 px, `.server-text` 10.5 px), чтобы `Voxly v0.8.1 • Сервер: N | Онлайн: N` + `Discord`/`VIP`/`⚙️`/`▲` гарантированно помещались в **380 px** одной строкой; введён глобальный тонкий тёмный скроллбар `::-webkit-scrollbar` (4 px, ползунок `rgba(148,163,184,.3)`), убирающий белую полосу Windows.
 
 С версии **0.8.2**: стиль ника стал постоянным и разделён по уровням. Клиент хранит его в `localStorage['voxly:frame-style']` (восстанавливается до первого `join`, дублируется в auth и в каждый `chat_message`), поэтому он больше не «слетает» после второго сообщения, переключения вкладок и системных предупреждений; цвет ника задаёт CSS-класс `author-styled`, а не инлайн-цвет. **Бесплатные стили** (`default/sky/emerald/rose`) меняют **только цвет ника** — фон и полоска пузыря у них убраны. **VIP-стили** (`vip_gold/vip_neon/vip_mega/vip_diamond`) дают цвет ника **и** градиентный фон всего пузыря сообщения. `server/frameStyles.js` отдаёт `{ style, downgraded, vip, bubble }` и `hasBubbleBackground()`, каталог `/api/frames` — `description` и `bubble`; `server/server.js` валидирует стиль на каждом `chat_message` и кладёт в сообщение `frameVip`/`frameBubble`, а любой `vip_*` от бесплатного пользователя сбрасывается на `default` (подделать платный фон через сокет нельзя). `switch_room` возвращает `frameStyle` в `room_changed`.
@@ -35,6 +37,14 @@
 С версии **0.8.4**: ник в стиле **«Стандарт» (`default`)** — нейтральный светло-серый `#f1f5f9`. Раньше ветка `default` в `client/renderer/app.js` брала `message.color` из серверной палитры `COLORS` (`server/server.js`), где есть розовый `#f472b6`, поэтому у новых пользователей ник выглядел розовым. Теперь палитра для ника не используется: цвет задаёт константа `DEFAULT_AUTHOR_COLOR = '#f1f5f9'` плюс правило `.msg.frame-default .author-styled { color: #f1f5f9; }`, а розовый `#fb7185` остаётся **только** у явно выбранного `rose`. Цвет ника трейдера (`#fbbf24`), VIP-стили и рамка в окне превью настроек не менялись.
 
 С версии **0.8.5** ник кликабельный (копирование в буфер с тостом), а `TRADER (VIP)` видит в общем трейд-чате зелёную кнопку `Go` — переход на сервер автора через `roblox://placeId=…&gameInstanceId=…` (см. 10.A.5).
+
+С версии **0.9.4**: чат рисует предметы «как в Adopt Me!», а строка WFL-сделки стала чистой. Общий модуль **`client/renderer/item-visuals.js`** (`window.VoxlyItemVisuals`) собирает текст сообщения только из DOM-узлов (`createElement`/`createTextNode`/`textContent`), поэтому пользовательский ввод физически не может стать HTML (`innerHTML` не используется нигде): известные теги `MFR/MR/MF/M/NFR/NR/NF/N/FR/F/R` (по границам слов) превращаются в цветные кружки **13×13 px, `font-size: 8px`** — `M` `#9333ea`, `N` `#16a34a`, `F` `#0284c7`, `R` `#e11d48`; `MFR` — три кружка `M`/`F`/`R`. Известные предметы получают мини-иконку **18×18 px** (`border-radius: 4px; vertical-align: middle; margin-right: 3px`) из того же источника, что VIP-сканер: `https://amvgg.com/items/<Name>.webp` (CSP `img-src` расширен на `https://amvgg.com`). `onerror`-fallback: сначала серверная заглушка зелья `/api/item-icons/<name>.webp` (`server/data/fallback-icons`, маршрут добавлен в `server/server.js`), затем картинка скрывается — битых иконок нет. Тот же рендер используется в списке поиска WFL (`.wfl-result-icon`). `app.js` держит `Map` предметов в кеше `chatLookup()` (строится из `WFLUI.items()`, пересобирается только при смене массива базы). `buildTradeMessage()` пишет `WFL: Отдаю MFR Giraffe → Мне дают Fly Potion` — без квадратных скобок и с стрелкой `→`; `shortPotionName()`/`chatName()` сжимают официальные `Fly-A-Pet Potion`/`Ride-A-Pet Potion` до **`Fly Potion`/`Ride Potion`** и в строке сделки, и в поиске, при этом канон в базе и источники иконок не переименованы (поиск работает по обоим именам через `ruNames`).
+
+С версии **0.9.2**: режим `Baseless` умножает значение Frost на `1.775` (раньше множитель был `1`, и цифры не менялись при переключении); устаревшие дубликаты зелий `Ride Potion` (`0.0158`) и `Fly Potion` (`0.0263`) удалены из базы, их короткие имена записаны алиасами в `ruNames` канонических `Ride-A-Pet Potion` / `Fly-A-Pet Potion`.
+
+С версии **0.9.1**: бейдж `TRADER` ещё компактнее — `font-size: 8px`, `height: 12px`, `padding: 0 4px`, `line-height: 1`, `display: inline-flex` с `align-items/justify-content: center` и `vertical-align: middle`. Расчёт цен WFL приведён к эталону amvgg: `Frost = baseless / 1.775`, `Ride Pot = baseless / 0.007`, Baseless — исходная шкала; `entryValue()` учитывает `qty`; сообщение в трейд-чат короткое (`WFL: Отдаю [...] -> Мне дают [...]`).
+
+С версии **0.9.0**: бейдж `TRADER` рядом с ником VIP — компактный `inline-flex`-пилл (`font-size: 9px`, `padding: 0 4px`, `height: 14px`, `line-height: 1`) с текстом строго по центру обеих осей (раньше текст «съезжал» вниз из-за `padding: 1px 5px` и базовой линии). Поле ввода `#msgInput` меняет `placeholder` по активной вкладке: «Текущий сервер»/`WFL` — `Написать в чат (ссылки и мат запрещены).`, «Общий Трейд-чат» — `Напишите, кого меняете или ищете (только трейды)...` (`INPUT_PLACEHOLDERS` + `updateInputPlaceholder()` в `app.js`, вызывается из `switchTab()` и `init()`).
 
 С версии **0.8.6**: панель «Охота за петом» стала компактной — одна строка `🔍 Охота за петом VIP` (бейдж, 🔔, `+`), дублирующиеся строки «🔒 Доступно со статусом TRADER (VIP)» убраны; у не-VIP клик по `+`/🔔 показывает **тост** вместо VIP-модалки и формы. Во вкладке `WFL` появился переключатель **Value Mode `Frost | Ride Pot | Baseless`** (`localStorage['voxly:value-mode']`, по умолчанию `Frost`) — цифры пересчитываются мгновенно, вердикт не меняется (см. 6.1/6.2).
 
@@ -153,7 +163,7 @@ RobloxChat/
 
 События клиент → сервер:
 
-- `chat_message({ text, channel: "server"|"trade" }, ack)` — лимит 200 символов, антиспам 2.5 с, проверка дублей и модерации;
+- `chat_message({ text, channel: "server"|"trade" }, ack)` — лимит 200 символов, антиспам 2.5 с, проверка дублей и модерации. Ответ содержит `warnings`/`warnLimit`; 3-е содержательное срабатывание фильтра за 10 минут по HWID (или IP) → `code: 'AUTO_MUTE'`, `mutedUntil` = now + 15 мин, счётчик сбрасывается. Вечный бан по фильтру не выдаётся никогда (0.9.3);
 - `switch_room({ placeId, jobId, username })`;
 - `report_user({ targetUsername, targetHwid, reason, lastMessage }, ack)`;
 - `activate_trader({ key }, ack)` — активация TRADER-ключа для HWID сокета (12 попыток / 10 мин);
@@ -164,7 +174,7 @@ RobloxChat/
 
 События сервер → клиент:
 
-- `joined` (включает `trader: { isTrader, expiresAt, daysLeft, key }`, `frameStyle`, `referral` и `totalOnline`), `chat_history`, `chat_message`, `system_warn`, `you_muted`, `trader_status`, `frame_style`, `referral_progress`;
+- `joined` (включает `trader: { isTrader, expiresAt, daysLeft, key }`, `frameStyle`, `referral` и `totalOnline`), `chat_history`, `chat_message`, `system_warn` (при блоке фильтра несёт `reason` с отметкой `(предупреждение N/3)`, `warnings`, `warnLimit`; при авто-муте — `code: 'AUTO_MUTE'`), `you_muted`, `trader_status`, `frame_style`, `referral_progress`;
 - `online_count`, `game_online_count` (оба с 0.7.5 несут `totalOnline` — общий онлайн оверлея по всем комнатам), `room_changed`, `connection_rejected`.
 
 Каждое сообщение `chat_message` содержит `isTrader: boolean`, вычисленный по HWID автора в момент отправки, и `frameStyle: string` — уже прошедший серверную проверку прав (0.8.0).
@@ -190,7 +200,7 @@ RobloxChat/
 }
 ```
 
-Значения — шкала **AMVGG «Frost»**: **Frost Dragon regular FR = 1.0**, все цены являются долями Frost Dragon (Turtle FR = 0.0901, Cow FR = 0.1268, Shadow Dragon FR = 2.1352). Внутренние «очки 95» больше не используются.
+Значения (0.9.1) хранятся в шкале **Frost**: **Frost Dragon regular FR = 1.0**, все цены — доли Frost Dragon (Turtle FR = 0.0901, Cow FR = 0.1268, Shadow Dragon FR = 2.1352). amvgg отдаёт исходную шкалу **Baseless** (Frost Dragon = 1.775), конвертация — `baselessToFrost()` = `baseless / 1.775`. Внутренние «очки 95» больше не используются.
 
 ### 5.2. Источники и fallback
 
@@ -238,6 +248,14 @@ RobloxChat/
 
 Эмодзи распознаются по диапазонам Unicode (`U+1F000–1FAFF`, `2600–27BF`, `2B00–2BFF`, региональные флаги), вариационные селекторы и ZWJ не считаются отдельными символами. Признак «пошлости» проверяется по исходной строке, поэтому тень/тон кожи и `U+FE0F` не помогают обойти фильтр.
 
+**0.9.3 — обходы контактов, номера и цифры прописью (`server/moderation.js`, зеркало в `site/demo.js`):**
+
+- `CONTACT` дополнительно ловит `BLOCKED_CONTACT_WORDS` (границы слова) и `BLOCKED_PLATFORM_STEMS` (основа + русское окончание: `в телеге`, `пиши в инсту`). Транслит (`ds`, `tg`, `vk`, `yt`, `inst`) проверяется **только** с границами слова, иначе блокировались бы `kids`, `widgets`.
+- `DIGIT_RUN`: `>= 7` цифр с разделителями (`LONG_DIGIT_RUN`) и телефонные шаблоны `+7…`, `8 9…`, `8-9…`, `998…`, `10–15` цифр подряд. Короткие числа (`123`, `2500`, `2 500`) и дробные цены (`0.0072`) не трогаются.
+- `NUMBER_WORDS`: `>= 3` числительных подряд/вперемешку/слитно (`два три четыре`, `девятьчетырисемь122`, `один 3 пять`). Фрагмент без русской буквы (`2 500`, `10 000`) пропускается.
+- Причина блока контактов: `Ссылки, домены, соцсети и контакты (@, ТГ, ДС) строго запрещены.`; номеров/числительных: `Номера телефонов, длинные коды и цифры прописью строго запрещены.`
+- Варны (`server.js`, `registerModerationWarn`): ключ `hwid:` → `ip:` → `socket:`, окно `MOD_WARN_WINDOW_MS = 10 мин`, лимит `3`. `FILTER_WARN_CODES` — только содержательные коды (`CONTACT`, `DIGIT_RUN`, `NUMBER_WORDS`, `PROFANITY`, `SCAM`, `SEXUAL_*`, `EMOJI_SPAM`); `EMPTY`/`TOO_LONG`/`RATE_LIMIT`/`DUPLICATE`/`MUTED` варнов не дают. 3-й варн → мут 15 минут через `mutedHwids`/`mutedUsernames` + `you_muted` + `system_warn{code:'AUTO_MUTE'}`, счётчик сбрасывается. Протухшие записи чистит `setInterval(60 с).unref()`. Вечный бан фильтром не выдаётся.
+
 ## 6. WFL-калькулятор
 
 ### 6.1. Расчёт (`client/renderer/wfl-core.js`)
@@ -249,19 +267,35 @@ RobloxChat/
 - 5-ступенчатый вердикт: `BIG WIN` при `diffPercent > +15`, `WIN` при `+2 < diffPercent <= +15`, `FAIR` при `-2 <= diffPercent <= +2` (и при обеих нулевых суммах), `LOSE` при `-15 <= diffPercent < -2`, `BIG LOSE` при `diffPercent < -15`.
 - Формат чисел — до 4 знаков после запятой, лишние нули убираются: `0.0901`, `1.25`, `0.005`, `1`.
 - Метка предмета: `N`/`M` + `R`/`F`/`FR` (например `NFR Unicorn`, `R Potion`).
-- Сообщение: `WFL: Отдаю [...] -> Мне дают [...] (Оценка: FAIR) — как вам трейд?`; при переполнении 200 символов списки сокращаются.
+- Сообщение (0.9.4): `WFL: Отдаю MFR Giraffe → Мне дают Fly Potion` — без квадратных скобок, стрелка `→`, короткие имена зелий (`Fly Potion`/`Ride Potion`); без хвоста `(Оценка: ...) — как вам трейд?`; при переполнении 200 символов списки сокращаются. Одинаковые предметы в тексте схлопываются: `Crystal Egg ×6` (0.9.0), пустая сторона — `—`.
 
-**Единицы ценности (0.8.6).** База `adoptme-values.json` хранит очки в шкале AMVGG `scale: "fraction; Frost Dragon regular FR = 1.0"`. Переключатель `Value Mode` меняет только **отображение**, расчёт и вердикт остаются в исходных очках:
+**Группировка `×N` и лимит слотов (0.9.0).** Колонки «Я отдаю» / «Мне дают» показывают одинаковые предметы **одной строкой**:
 
-| Режим | Формула | Пример (`Turtle` = `0.0901`) |
+- ключ группы — `itemId|variant|potion`, поэтому `Crystal Egg` и `N Crystal Egg` — разные строки;
+- `WFL.groupEntries(entries)` → `[{ key, uid, itemId, variant, potion, count, uids[] }]` (порядок — по первому вхождению), `WFL.groupValue(group, index)` = цена единицы × `count`;
+- бейдж `.wfl-chip-count` (`×N`) появляется только при `count > 1`, `WFL.quantityLabel(n)` возвращает `'×N'` / `''`, `WFL.groupedName(name, count)` — `'Crystal Egg ×6'`;
+- в сгруппированной строке кнопки `−` (`.wfl-chip-dec`, удаляет последний uid группы), `+` (`.wfl-chip-inc`, добавляет копию, пока `countSlots < MAX_SLOTS`) и `×` (`.wfl-chip-del`, удаляет всю группу); у одиночной строки остаётся только `×` = убрать;
+- **лимит `WFL.MAX_SLOTS = 18`** на каждую сторону (как в окне трейда Adopt Me). Слоты считаются по единицам (`countSlots`), а не по группам: `6 × Crystal Egg` занимает 6 из 18. Счётчик `N/18` в шапке колонки (`#wflOfferSlots`, `#wflWantSlots`), при заполнении — красный; `addItem()` в поиске и `+` в группе блокируются на 18, сканер обрезает результат до 18 слотов на сторону и пишет `сверх 18 слотов: N` в статус.
+- `buildTradeMessage` получает уже сгруппированные имена, поэтому лимит в 200 символов почти никогда не срабатывает: 18 слотов = максимум 18 коротких токенов.
+- 🔍 Охота за петом и парсер чата матчат названия по Unicode-границам слов, поэтому `Turtle ×2`, `NFR Cow ×3` и `[Crystal Egg ×6]` распознаются без спецкода — закреплено в `client/test-wfl-grouping.js`.
+
+**Единицы ценности (0.8.6, пересмотрено в 0.9.1).** `amvgg.com` публикует значения на шкале **Baseless** — это исходная шкала, а не «Frost × 100». Frost Dragon regular = `1.775` Baseless (заголовок калькулятора amvgg), `Crystal Egg` = `0.0004`, `Ride-A-Pet Potion` = `0.007`. Другие режимы — два фиксированных делителя от Baseless. База `adoptme-values.json` хранит уже **сконвертированные значения Frost**.
+
+| Режим | Формула | Пример (`Turtle` = `0.0901` Frost) |
 |---|---|---|
-| `Frost` (по умолчанию) | `value / frostValue`, `frostValue = itemValue(Frost Dragon, regular, fr)` | `0.0901` |
-| `Ride Pot` | `value / ridePotionValue`, `ridePotionValue = itemValue(Ride-A-Pet Potion, regular, fr)` = `0.007` | `12.87` |
-| `Baseless` | `Math.round(value * 100)` — целые очки AMVGG | `9` |
+| `Frost` (по умолчанию) | `baseless / 1.775` | `0.0901` |
+| `Ride Pot` | `baseless / 0.007` (Ride Pot → ровно `1.00`) | `22.86` |
+| `Baseless` | `value × 1.775` (`BASELESS_PER_FROST`, обратный пересчёт к шкале amvgg) | `0.16` |
 
-- `WFL.modeValue(points, mode, items)` / `formatModeValue(value, mode)` / `normalizeMode(mode)` (неизвестный режим → `frost`) / `modeUnitLabel(mode)`; поиск коэффициентов — `frostValueOf(items)`, `ridePotionValueOf(items)` с фолбэками `DEFAULT_FROST_VALUE = 1` и `DEFAULT_RIDE_POTION_VALUE = 0.007`, поэтому пустая база не даёт `NaN`/`Infinity`.
+- Константы: `BASELESS_PER_FROST = 1.775`, `BASELESS_RIDE_POTION = 0.007` (`valuesService.js`), `WFL.BASELESS_PER_FROST`, `DEFAULT_FROST_VALUE = 1.775`, `DEFAULT_RIDE_POTION_VALUE = 0.007` (`wfl-core.js`).
+- `WFL.modeValue(points, mode, items)` / `formatModeValue(value, mode)` / `normalizeMode(mode)` (неизвестный режим → `frost`) / `modeUnitLabel(mode)`; поиск коэффициентов — `frostValueOf(items)`, `ridePotionValueOf(items)` с фолбэками, поэтому пустая база не даёт `NaN`/`Infinity`.
 - `items` принимает и массив, и `{ values() }` Map-индекс, поэтому работает в рендере и в Node-тестах.
 - **Вердикт не зависит от режима:** `diffPercent = (receive - give) / max(give, receive)` инвариантен к общему делителю, поэтому `BIG WIN / WIN / FAIR / LOSE / BIG LOSE` одинаковы во всех трёх единицах.
+- **Точность (0.9.1):** `round6` вместо `round4` — `Crystal Egg` это `0.000225` Frost и при 4 знаках терял значащие цифры.
+- **Учёт количества (0.9.1):** `WFL.entryValue(entry, index)` = `unit × qty` (`qty`/`count`, по умолчанию `1`). До 0.9.1 `qty` игнорировался, из-за чего `18 × Crystal Egg` считался как одна штука. `groupValue()` считает от единицы, чтобы группа `×N` не умножалось дважды.
+- **Контрольный кейс:** `18 × Crystal Egg → 1 × Ride Potion` даёт **`LOSE`** (`0.0041` Frost / `1.03` Ride Pot против `0.0039` / `1.00`, разница `-0.03 Ride Pot`) — закреплено в `client/test-wfl-grouping.js` и `server/test-values.js` (`testAmvggReference`).
+- **Дубликаты зелий (0.9.2):** таблица `POTION_ALIASES` (`Ride Potion`→`Ride-A-Pet Potion`, `Fly Potion`→`Fly-A-Pet Potion`) в `normalizePotionDuplicates()` выбрасывает устаревшие карточки с завышенными ценами (`0.0158`, `0.0263` Frost), переназначает их id на канон и дописывает короткие алиасы в `ruNames`, чтобы поиск «Fly Potion» находил `Fly-A-Pet Potion` (`0.0073` Frost).
+- **Режим `Baseless` (0.9.2):** `value × BASELESS_PER_FROST` (× `1.775`) — в 0.9.1 множитель был `1`, и режим показывал те же цифры, что `Frost`. Контроль: `18 × Crystal Egg` → `0.0041` Frost / **`0.0072`** Baseless.
 
 ### 6.2. UI (`client/renderer/wfl-ui.js`)
 
@@ -369,6 +403,12 @@ RobloxChat/
 - **DevTools (0.8.7).** В packaged-сборке `webPreferences.devTools: false`; `applyBrowserHardening()` (`client/main.js`) блокирует F12, Ctrl+Shift+I/J/C, Ctrl+U (`before-input-event`, с учётом `code` для RU-раскладки и `meta` для macOS), закрывает инспектор на `devtools-opened`, запрещает `window.open` и внешнюю навигацию, отключает системное контекстное меню. Флаг `ROBLOX_CHAT_DEVTOOLS=1` — только для локальной отладки.
 - **VIP по HWID (0.8.7).** `server/vipAccess.js` — единственный источник прав: `resolveVip({ hwid, isTrader })` спрашивает активный ключ в `traderService` по HWID сокета; `checkJoinAccess()` отдаёт `VIP_REQUIRED` для Free; `sanitizeVipFlags()` документирует, что клиентский `isVip` игнорируется. Падение базы — fail-closed (VIP не выдаётся).
 - **VIP не публикует jobId (0.8.7).** `server.js` при сборке `chat_message` пишет `jobId: isVip ? joinJobId : ''` и `join.jobId: ''` для Free — прямой переход на чужой сервер не обходится через историю чата. Ссылку `roblox://` VIP получает только через событие `vip_join` с повторной серверной валидацией `placeId`/`jobId`.
+- **Возврат оверлея после «Reconnect» (0.8.8).** Кнопка `Reconnect` на экране `Disconnected — Error Code: 278` не перезапускает `RobloxPlayerBeta.exe`, поэтому ни трекер окна (PID/HWND те же), ни вотчер логов (путь тот же) не подавали события, и скрытый оверлей не возвращался. Механика восстановления:
+  1. `logWatcher.js` распознаёт `rbxlx_signal_reconnect` (`REJOIN_MARK_RE`). Метка новее последнего `leave` ⇒ `inGame: true` сразу, без ожидания новой строки `Joining game`. Проверка стоит **после** блока join/leave — иначе он перезатирает флаг. `leave` после метки по-прежнему выключает оверлей.
+  2. Лог `*_last.log` **перезаписывается** по тому же пути: `startLogWatcher` дополнительно сравнивает размер (`shrank` — новая сессия, `LOG_SIZE_JUMP` = 64 КБ — резкий рост) и считает `sessionMark = путь|размер|mtime|jobId|joinCount|rejoinCount`.
+  3. `main.js::shouldRestoreOverlay(prev, next)` (из `logWatcher`) решает, когда звать `restoreOverlayForSession()`: `setAlwaysOnTop(true, 'screen-saver')` + `setVisibleOnAllWorkspaces()` + пересчёт позиции + `showInactive()`. Дополнительно `reassertOverlayTopMost()` вызывается на любое изменение окна Roblox (`found`/`visible`/`hwnd`/`minimized`).
+  4. `preload.js` пробрасывает `overlay:visible` в рендерер (`chatAPI.onOverlayVisible`); `renderer/app.js` при `restored` переподключает комнату чата и снимает плашку «Восстанавливаем связь».
+- **Жалобы: `you_banned` и канал (0.8.8).** `you_banned` — в белом списке сокет-событий `preload.js`, в оверлее показывается как `⛔ <причина>` (или «Ваш HWID/IP заблокирован модерацией»). В payload `submitReport` добавлено `channel: 'trade' | 'server'` — модератор видит, из какой вкладки пришла жалоба.
 
 ## 10. Подписки TRADER (`server/traderService.js`)
 
@@ -468,7 +508,8 @@ RobloxChat/
 ```bash
 cd server && npm test                            # moderation + values/WFL + TRADER + иконки + updater
 cd client && npm test                            # scanner + fixtures + config + overlay-ui + autostart (0.7.8)
-cd client && node test-window-reconnect.js        # регрессии 0.7.9: tooltip-окна + reconnect (18 проверок)
+cd client && node test-window-reconnect.js        # регрессии 0.7.9/0.8.8: tooltip-окна + reconnect/Reconnect (23 проверки)
+cd client && node test-staging-boot.js             # 0.8.9: staging-рендерер (IIFE, коллизии имён, preload-мост) — 12 проверок
 cd client && node test-window-tracker.js          # ручной прогон трекера при открытом Roblox
 cd client && node --check main.js tradeScanner.js iconIndexClient.js updater.js
 cd client && npm run test:config
@@ -490,7 +531,9 @@ npm run build            # = node build-staging.js && electron-builder --win nsi
 
 ### 12.1. Staging-минификация (0.8.7)
 
-`client/build-staging.js` копирует whitelisted файлы в `client/build-staging/` и минифицирует через esbuild **наш** JS: модули главного процесса (`main.js`, `preload.js`, `updater.js`, `config.js`, `autostart.js`, `logWatcher.js`, `robloxWatcher.js`, `windowTracker.js`, `winRules.js`, `tradeScanner.js`, `iconIndexClient.js`) и `renderer/*.js` в порядке загрузки из `index.html`. Флаги: `minifyWhitespace`, `minifySyntax`, `minifyIdentifiers`, `keepNames: true` (имена функций сохраняются в стектрейсах), `legalComments: 'none'`, `charset: 'utf8'`. Результат: **280 → 138 КБ (−51%)**. Исходники в `client/` не изменяются; `build-staging/` в `.gitignore`.
+`client/build-staging.js` копирует whitelisted файлы в `client/build-staging/` и минифицирует через esbuild **наш** JS: модули главного процесса (`main.js`, `preload.js`, `updater.js`, `config.js`, `autostart.js`, `logWatcher.js`, `robloxWatcher.js`, `windowTracker.js`, `winRules.js`, `tradeScanner.js`, `iconIndexClient.js`) и `renderer/*.js` в порядке загрузки из `index.html`. Флаги: `minifyWhitespace`, `minifySyntax`, `minifyIdentifiers`, `keepNames: true` (имена функций сохраняются в стектрейсах), `legalComments: 'none'`, `charset: 'utf8'`. Исходники в `client/` не изменяются; `build-staging/` в `.gitignore`.
+
+**Рендерер дополнительно оборачивается в IIFE (0.8.9).** Все `renderer/*.js` грузятся обычными `<script src>` в **общую глобальную область** (не ES-модули), поэтому `minifyIdentifiers` независимо в каждом файле выдавал короткие имена. В 0.8.8 `wfl-core.js`, `join-link.js` и `app.js` получили по `const a` → `Uncaught SyntaxError: Identifier 'a' has already been declared`, `app.js` не исполнялся, и оверлей навсегда оставался на `Voxly • Подключение...`. Теперь каждый минифицированный файл рендерера пишется как `(function(){ … })();` — собственный scope на файл, коллизии имён между файлами исключены; `window.WFLUI` / `VoxlyPetHuntUI` / `VoxlyJoin` продолжают работать. Модули главного процесса не оборачиваются: им нужен CJS-скоуп и `require`.
 
 ### 12.2. asar (0.8.7)
 

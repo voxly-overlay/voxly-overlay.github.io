@@ -1,7 +1,7 @@
 {
-  "version": "0.8.7",
+  "version": "0.9.4",
   "fileName": "Voxly-Overlay.exe",
-  "size": 81790624,
-  "sha256": "5e684289bf992f122603b9676f156c99513492081bc73551f68cc3d94ca2c520",
-  "notes": "0.8.7: SHA-256 проверка автообновлений (файл удаляется при несовпадении), сборка в asar:true с минификацией JS (-51%), блокировка DevTools в продакшене (F12/Ctrl+Shift+I|J|C/Ctrl+U, контекстное меню, devTools:false), серверная валидация VIP строго по HWID (server/vipAccess.js) — Free не публикует jobId и не получает ссылку roblox://."
+  "size": 81796384,
+  "sha256": "ede88e34722b64ca13dd25468ab6939f751d851218ec982c2fee97d414ebce51",
+  "notes": "0.9.4: чат «как в Adopt Me!» — цветные бейджи M/N/F/R и иконки петов/зелий в сообщениях; строка WFL-сделки без скобок со стрелкой →, зелья коротко (Fly Potion / Ride Potion)."
 }

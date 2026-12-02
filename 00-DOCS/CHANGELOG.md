@@ -1,3 +1,207 @@
+## 2026-12-02 — v0.9.4: чат «как в Adopt Me!» — цветные бейджи M/N/F/R, иконки петов и чистая строка WFL-сделки
+
+### 1. Что изменено
+
+1. **Чистый формат WFL-сообщения (`client/renderer/wfl-core.js`).** `buildTradeMessage()` больше не заворачивает стороны в квадратные скобки и не пишет ASCII-стрелку:
+   - было `WFL: Отдаю [MFR Giraffe] -> Мне дают [Fly-A-Pet Potion]`;
+   - стало `WFL: Отдаю MFR Giraffe → Мне дают Fly Potion` (множество — `Crystal Egg ×6`).
+2. **Короткие имена зелий.** Новые `shortPotionName()` / `chatName()`: `Fly-A-Pet Potion` → **`Fly Potion`**, `Ride-A-Pet Potion` → **`Ride Potion`** — и в строке сделки, и в результатах поиска WFL. Поиск и иконки по-прежнему работают по обоим именам: канон в базе не переименован, короткие алиасы уже лежат в `ruNames` (`server/valuesService.js`); проверено тестом (`Fly Potion`, `Fly-A-Pet Potion`, `Ride Potion` → одна карточка).
+3. **Цветные бейджи `M`/`N`/`F`/`R` и мини-иконки в чате (новый `client/renderer/item-visuals.js`).** Общий модуль рендера для сообщений чата и списков WFL, только через `createElement`/`textContent` — `innerHTML` на пользовательский ввод не используется вовсе, XSS невозможен по построению:
+   - модификаторы `MFR/MR/MF/M/NFR/NR/NF/N/FR/F/R` по границам слов превращаются в компактные кружки `13×13`, `font-size: 8px`, белый жирный текст по центру (`M` `#9333ea`/`#a855f7`, `N` `#16a34a`/`#22c55e`, `F` `#0284c7`/`#38bdf8`, `R` `#e11d48`/`#f43f5e`); `MFR` = три кружка `M`/`F`/`R`;
+   - известные предметы получают мини-иконку `18×18` (`border-radius: 4px; vertical-align: middle; margin-right: 3px;`) из того же источника, что VIP-сканер: `https://amvgg.com/items/<Name>.webp`;
+   - `onerror`-fallback: у зелий сначала пробуется серверная заглушка `/api/item-icons/<name>.webp`, затем картинка скрывается — битых иконок нет.
+   - Иконки есть и в списке поиска WFL (`.wfl-result-icon`, 18×18), имена там же короткие.
+4. **`server/server.js` — новый маршрут `GET /api/item-icons/:name`.** amvgg не публикует картинок для зелий, поэтому отдаём `server/data/fallback-icons/ride-potion.webp` / `fly-potion.webp`; неизвестное имя — `404 icon_not_found`.
+5. **`client/renderer/index.html`.** Подключён `item-visuals.js` (после `wfl-core.js`, до `wfl-ui.js`); CSP расширен: `img-src 'self' data: https://amvgg.com`.
+6. **`client/renderer/app.js`.** Текст сообщений рисуется через `VoxlyItemVisuals.renderInto()`; `chatLookup()` кеширует `Map` предметов из `WFLUI.items()` (пересобирается только при смене массива базы), поэтому перерисовка чата не тратит CPU на построение индекса.
+7. **Стили (`client/renderer/style.css`).** `.vx-badge` (13×13, 8px, центровка `inline-flex`), `.vx-tag`, `.vx-item-icon`, `.vx-count`, `.wfl-result-icon`.
+8. **Тесты.** Новый `client/test-item-visuals.js` — 19 проверок (разбор всех 11 комбинаций тегов, DOM-рендер бейджей, `×N`, amvgg-ссылка и фолбэк зелий, `onerror` в двух шагах, безопасность `<img>/<script>` в сообщении, короткие имена, поиск по обоим именам, CSP, порядок скриптов, маршрут и файлы заглушек, размеры/цвета в CSS). `client/test-wfl-grouping.js` — ожидания переписаны под новый формат (нет `[`, нет `->`, есть `→` и `Ride Potion`). `npm test` в `/client` включает новый файл.
+
+### 2. Тесты
+
+- `cd client && npm test` — зелёные (`EXIT=0`, 81 проверка, включая новый `test-item-visuals.js` на 19 кейсов).
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`, `ALL SERVER TESTS PASSED`); в `test-values.js` ожидание строки сообщения переписано под формат 0.9.4 (без `[`, стрелка `→`).
+
+### 3. Сборка
+
+- `client/dist/Voxly-Overlay.exe` — PE `FileVersion = 0.9.4`, `MZ`, `asar: true` + IIFE-минификация staging сохранены, **81 796 384 байт**.
+- `SHA-256: ede88e34722b64ca13dd25468ab6939f751d851218ec982c2fee97d414ebce51`
+- `app.asar` проверен в `%TEMP%`: `package.json` = `0.9.4`, `renderer/item-visuals.js` начинается с `(function(){`, `index.html` грузит `wfl-core.js → item-visuals.js → wfl-ui.js`, CSP `img-src 'self' data: https://amvgg.com`, 5 правил `.vx-badge` в `style.css`.
+- Копия — `server/updates/Voxly-Overlay.exe` (хеши идентичны), `latest.json` → `0.9.4` (size/sha256/notes), `POST /api/admin/updates/refresh` → `200`.
+- **Сервер на `:3000` перезапущен** (процесс был старым и не знал маршрут `/api/item-icons/:name`): `GET /api/version` → `0.9.4`, `/api/item-icons/ride-potion.webp` и `fly-potion.webp` → `200 image/webp` (5 304 / 7 284 байта, байт-в-байт как на диске), неизвестное имя → `404`.
+- GitHub release `v0.9.4` (`--skip-site`): asset 81 796 384 байт, `SHA-256` в теле совпадает с `latest.json` и с `GET /api/version`; `releases/latest/download/...` → `302` → актуальный тег, скачанный файл `MZ`, хеш идентичен.
+
+## 2026-12-02 — 0.9.3: авто-мут за обходы контактов, номера и цифры прописью
+
+### 1. Что изменено
+
+1. **Фильтр (`server/moderation.js`, зеркало в `site/demo.js`).**
+   - `BLOCKED_CONTACT_WORDS` расширен: `тгк`, `телеграмм`, `дискордик`, `вконтакте`, `инст`, `инстаграм`, `тикток`, `тт`, `ютуб`, `ют`, `вайбер`, `tgk`, `telega`, `vkontakte`, `tiktok`, `yt`, `youtube`, `viber`. Транслит проверяется только по границам слова — `kids`, `widgets` не блокируются.
+   - Новый `BLOCKED_PLATFORM_STEMS` ловит основу с русским окончанием: `в телеге`, `пиши в инсту`, `из дискорда`.
+   - Новый код `DIGIT_RUN`: `>= 7` цифр с разделителями, а также `+7…`, `8 9…`, `8-9…`, `998…`. Короткие числа (`123`, `2500`, `2 500`) и `0.0072` проходят.
+   - Новый код `NUMBER_WORDS`: `>= 3` числительных подряд/вперемешку/слитно (`два три четыре`, `девятьчетырисемь122`).
+   - Текст причины контактов теперь `Ссылки, домены, соцсети и контакты (@, ТГ, ДС) строго запрещены.`
+2. **Накопительные варны + авто-мут (`server/server.js`).** `registerModerationWarn()` держит окно 10 минут по ключу `HWID` → `IP` → socket. 1-й и 2-й блок — отказ + `(предупреждение 1/3)`/`(2/3)` (`warnings`, `warnLimit` в ack и `system_warn`). 3-й блок за 10 минут — отказ, авто-мут 15 минут (`mutedHwids`/`mutedUsernames`, `you_muted` + `system_warn{code:'AUTO_MUTE'}` с текстом `🛡️ Модератор: вы получили авто-мут на 15 минут…`), счётчик сбрасывается. Вечный бан по фильтру **не** выдаётся.
+3. **Клиент не пересобирался:** `renderer/app.js` уже выводит `system_warn.reason` как есть, отдельная ветка для `AUTO_MUTE` не нужна.
+4. **Тесты.** `server/test-smoke.js`: +25 кейсов фильтра (66 всего), сценарий `Frank` — три нарушения за 10 минут → `AUTO_MUTE` ровно на 15 минут → следующая отправка `MUTED`. Счётчики `online_count` в сценарии комнат обновлены под 5-й сокет.
+
+### 2. Тесты и публикация
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — **EXIT=0**, `ALL SERVER TESTS PASSED`.
+- `node server/scripts/deploy-github.js --skip-release` — `demo.js` обновлён на GitHub Pages.
+- `node server/scripts/verify-site.js` — все проверки пройдены, `GET /pages → status=built`.
+- Боевой сервер `:3000` перезапущен одним процессом (`start-server.bat`), проверен живым сокетом: `1/3` → `2/3` → `AUTO_MUTE` 15 мин.
+- Сборка `.exe` не требовалась (версия клиента не менялась).
+
+---
+
+## 2026-12-02 — v0.9.2: Baseless = Frost × 1.775, удалены завышенные дубликаты зелий
+
+### 1. Что изменено
+
+1. **Режим `Baseless` пересчитывается (`client/renderer/wfl-core.js`).** В 0.9.1 множитель был равен `1`, поэтому переключение `Frost → Baseless` не меняло цифры (`0.0041` вместо `0.0072`). Теперь `BASELESS_PER_FROST = 1.775` применяется на выводе: `baselessValue(points) = points × 1.775`, `factorFor('baseless') = 1 / 1.775`.
+   - `18 × Crystal Egg` в Baseless → **`0.0072`** (как на amvgg), в Frost — `0.0041`.
+   - `Frost Dragon` → `1.775`, `Turtle` `0.0901` → `0.16`, `Fly-A-Pet Potion` `0.0073` → `0.013`.
+   - `BASELESS_MULTIPLIER` удалён (больше не нужен, было два источника истины).
+2. **Удалены завышенные дубликаты зелий (`server/valuesService.js`, `server/data/adoptme-values.json`).** `normalizePotionDuplicates()` был захардкожен только под `Ride Potion`; теперь это таблица `POTION_ALIASES` (`Ride Potion`, `Fly Potion`) и она:
+   - выбрасывает устаревшие карточки `Fly Potion` (`0.0263` Frost / `6.67` Ride Pot вместо реальных `0.0073`) и `Ride Potion` (`0.0158`);
+   - переназначает их id на каноническую карточку, чтобы сохранённые сделки резолвились;
+   - **добавляет короткие поисковые алиасы** `fly potion` / `ride potion` в `ruNames` канона, поэтому запрос «Fly Potion» находит `Fly-A-Pet Potion`.
+   - Также проход теперь режет любые прочие точные дубли имён (`seen`).
+   - Бонус: `Ride Potion` id больше не «затирает» канон — раньше `item.id = canonicalId` присваивался устаревшей записи.
+3. **База перегенерирована** с живого amvgg: `Fly-A-Pet Potion 0.007324`, `Ride-A-Pet Potion 0.003944`, `Crystal Egg 0.000225`, `Frost Dragon 1`; 944 предмета, дубликатов зелий нет.
+4. **Тесты.** `client/test-wfl-grouping.js` (+3 проверки: цена `Fly-A-Pet Potion` < `0.015`, алиасы, `Baseless = Frost × 1.775`), `client/test-value-mode.js` (блок Baseless переписан под ×1.775), `server/test-values.js` (API не отдаёт `Fly Potion`/`Ride Potion`, Baseless в `testAmvggReference`).
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`).
+- `cd client && npm test` — зелёные (`EXIT=0`).
+
+### 3. Сборка
+
+- `client/dist/Voxly-Overlay.exe` — PE `FileVersion = 0.9.2`, `MZ`, `asar: true` + IIFE-минификация staging сохранены, **81 792 524 байт**.
+- `SHA-256: e37fac8853deb69829deedb1ea2d49b3c1081c21d2afa85e38701f2fe23926d8`
+- Копия — `server/updates/Voxly-Overlay.exe` (хеши идентичны), `latest.json` → `0.9.2`, `GET /api/version` → `0.9.2`, сервер на `:3000` перезапущен (процесс отдавал базу до фикса с `Fly Potion`).
+- GitHub release `v0.9.2` (`--skip-site`): asset 81 792 524 байт, `SHA-256` в теле совпадает, скачивание через `releases/latest/download/...` → `200`, хеш скачанного файла идентичен.
+
+## 2026-12-02 — v0.9.1: исправлен расчёт цен WFL по эталону AMVGG, короткое сообщение в трейд-чат
+
+### 1. Что изменено
+
+1. **Расчёт цен WFL приведён к эталону `amvgg.com` (`server/valuesService.js`, `server/data/adoptme-values.json`, `client/renderer/wfl-core.js`).** Найдены и устранены две независимые причины расхождения.
+   - **Устаревший дубликат `Ride Potion` = `0.0158`** из `server/data/adoptme-values.builtin.json` перебивал каноническую `Ride-A-Pet Potion` (`0.007`) при поиске по имени — отсюда «`0.0158` вместо `0.0039`». Добавлен `normalizePotionDuplicates()`, который применяется и при загрузке базы с диска, и в конце `refreshFromAmvgg()`; дубликат удалён, канон — `Ride-A-Pet Potion`.
+   - **Неверная модель шкал.** Baseless — **исходная** шкала AMVGG, а не «Frost × 100». Прежний `round(x × 100)` схлопывал мелкие цены в `0`/`1` (`0.0072 → 1`), из-за чего `18 × Crystal Egg` показывался как `BIG WIN`. Введены канонические формулы:
+     - `Frost = baseless / 1.775` (Frost Dragon `1.775` Baseless → `1.0` Frost);
+     - `Ride Pot = baseless / 0.007` (Ride Pot → `1.00`, `18 × Crystal Egg` → `1.03`);
+     - Baseless выводится как есть.
+   - Парсер теперь конвертирует **все** категории (петы, яйца, еда, подарки) через единый `baselessToFrost()`; убрано двойное масштабирование (`Frost Dragon` больше не превращается в `0.5634`).
+   - **Точность:** `round4` не хватало для мелких предметов (`Crystal Egg` = `0.000225` Frost терялся до `0.0002`), введён `round6` — в `valuesService.js` и `wfl-core.js`. База перегенерирована с живого AMVGG: `Frost Dragon 1`, `Crystal Egg 0.000225`, `Ride-A-Pet Potion 0.003944`, `Turtle 0.090141`, `Safari Egg 0.873239`.
+2. **`entryValue()` учитывает количество (`client/renderer/wfl-core.js`).** Раньше `qty` игнорировался: `18 × Crystal Egg` считался как одна штука и давал `BIG WIN`. Теперь стоимость строки = цена единицы × `qty`. `groupValue()` пересчитан от единицы, чтобы группа `×N` не умножалось дважды.
+   - Контрольный кейс из ТЗ: `18 × Crystal Egg → 1 × Ride Potion` = **`LOSE`** (`0.0041` Frost / `1.03` Ride Pot против `0.0039` / `1.00`).
+3. **Короткое сообщение в трейд-чат (`client/renderer/wfl-core.js`, `wfl-ui.js`).** Убран хвост `(Оценка: ...) — как вам трейд?`. Формат: `WFL: Отдаю [Crystal Egg ×6] -> Мне дают [Ride-A-Pet Potion]`.
+4. **Бейдж `TRADER` (`client/renderer/style.css`).** Ещё компактнее: `font-size: 8px`, `height: 12px`, `padding: 0 4px`, `display: inline-flex`, `align-items/justify-content: center`, `line-height: 1`, `vertical-align: middle`.
+5. **Тесты.** `client/test-wfl-grouping.js` (+4 проверки эталона AMVGG, включая `18 × Egg = LOSE`), `client/test-value-mode.js` переписан под канонические делители, `server/test-values.js` — новый `testAmvggReference()` и обновлённые assertion'ы парсера/API.
+
+### 2. Тесты
+
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`).
+- `cd client && npm test` — зелёные (`EXIT=0`).
+
+### 3. Сборка
+
+- `client/dist/Voxly-Overlay.exe` — PE `FileVersion = 0.9.1`, `MZ`, `asar: true` + IIFE-минификация staging сохранены, **81 792 481 байт**.
+- `SHA-256: e14c4a824733885080c8760a5e58768a05702614b94f69664323fa797e35bade`
+- Копия — `server/updates/Voxly-Overlay.exe` (хеши идентичны), `latest.json` → `0.9.1` (version/fileName/size/sha256/notes), `GET /api/version` → `0.9.1`, боевой сервер на `:3000` перезапущен (старый процесс отдавал значения до фикса: `0.007`/`0.0158`).
+- GitHub release `v0.9.1` (`--skip-site`, `/site` не менялся): asset `Voxly-Overlay.exe` 81 792 481 байт, `SHA-256` в теле релиза совпадает; скачивание через `releases/latest/download/...` → `302` → `200`, хеш скачанного файла совпадает с `latest.json` и `api/version`.
+
+## 2026-12-02 — v0.9.0: группировка ×N в WFL, компактный TRADER, плейсхолдер вкладок
+
+### 1. Что изменено
+
+1. **Группировка одинаковых предметов (`×N`) в WFL-калькуляторе (`client/renderer/wfl-core.js`, `wfl-ui.js`).** Колонки «Я отдаю» и «Мне дают» больше не дублируют строки: одинаковые предметы (ключ группы — `itemId|variant|potion`, модификаторы `N`/`M`/`F`/`R` учитываются) схлопываются в **одну строку** с бейджем количества `×6` и **общей стоимостью группы** (`0.34` = цена единицы × 6).
+   - В сгруппированной строке кнопки `−` (убрать 1), `+` (добавить 1) и `×` (удалить всю группу). У одиночной строки остаётся только `×` = убрать.
+   - **Лимит `WFL.MAX_SLOTS = 18` слотов** на каждую сторону — как в окне трейда Adopt Me. Слоты считаются по единицам, не по группам: `6 × Crystal Egg` занимает 6 из 18. В шапке колонки появился счётчик `N/18` (красный при заполнении); поиск, кнопка `+` и сканер трейда останавливаются на 18 (сканер пишет `сверх 18 слотов: N` в статус).
+2. **Компактный текст для трейд-чата.** `buildTradeMessage()` получает уже сгруппированные имена: `WFL: Отдаю [Crystal Egg ×6] -> Мне дают [Ride-A-Pet Potion] (Оценка: BIG WIN) — как вам трейд?`. Пустая сторона — `—`. 🔍 Охота за петом и парсер чата распознают петы рядом с `×N` (`Turtle ×2`, `NFR Cow ×3`, `[Crystal Egg ×6]`) — проверено тестом, спецкод не понадобился.
+3. **Бейдж `TRADER` (`client/renderer/style.css`).** Компактный `inline-flex`-пилл: `font-size: 9px`, `padding: 0 4px`, `height: 14px`, `line-height: 1`, `align-items/justify-content: center` — текст строго по центру обеих осей, «съезд» вниз устранён.
+4. **Плейсхолдер строки ввода по вкладке (`client/renderer/app.js`).** «Текущий сервер» / `WFL` → `Написать в чат (ссылки и мат запрещены).`; «Общий Трейд-чат» → `Напишите, кого меняете или ищете (только трейды)...`. `updateInputPlaceholder()` вызывается из `switchTab()` и `init()`.
+5. **Новый регресс-тест `client/test-wfl-grouping.js` (20 проверок)** — входит в `npm test`: группировка (id/variant/potion, порядок, стоимость группы), лимит 18 слотов, текст трейд-чата `×N`, распознавание `×N` в охоте за петом, плейсхолдеры вкладок, кнопки `−`/`+`/`×`, стили `TRADER`.
+
+### 2. Тесты
+
+- `cd client && npm test` — зелёные (`EXIT=0`), включая новый `test-wfl-grouping.js` (**20 проверок**) и `test-staging-boot.js`.
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`).
+- Упакованный `app.asar` (из `dist/win-unpacked`, проверка во временной папке): рендерер содержит новый код (`wfl-chip-count`, `MAX_SLOTS`, трейдовый плейсхолдер).
+
+### 3. Сборка
+
+- `client/dist/Voxly-Overlay.exe` — PE `FileVersion = 0.9.0`, `MZ`, **81 792 463 байт**, `asar: true` + IIFE-минификация staging сохранены.
+- `SHA-256: d46b29ad3de107b928ca64158e2dc4409f40b1501b901e2c284b50d4c405c27d`
+- Копия — `server/updates/Voxly-Overlay.exe` (хеши идентичны), `latest.json` → `0.9.0` (size + sha256 + notes), `POST /api/admin/updates/refresh` → `ok:true`, `GET /api/version` → `0.9.0`.
+- GitHub release `v0.9.0` (`--skip-site`).
+
+## 2026-12-02 — Сайт: футер одной строкой; Discord: закрытая витрина с embed-карточками
+
+### 1. Что изменено
+
+1. **Футер сайта (`site/index.html`, `terms.html`, `rules.html`, `style.css`).** Строка акцепта сокращена до «Используя сайт и ПО Voxly, вы принимаете Пользовательское соглашение и Правила использования.» (убрано «безоговорочно»), `.footer__legal-note` расширен с `max-width: 640px` до `760px` — на десктопе фраза укладывается в одну строку (замер: 562 px, 1 строка). Номера версий и даты на страницах не появлялись, вечные ссылки `releases/latest/download/...` не тронуты.
+2. **Discord переведён в режим витрины (`server/scripts/setup-discord.js`).** `@everyone` во всех текстовых каналах: `View Channel` + `Read Message History` разрешены, `Send Messages`, `Add Reactions`, `Create Public Threads`, `Create Private Threads`, `Send Messages in Threads` запрещены. Каналы `#баги-и-отзывы` и `#помощь` удалены; структура — `#инфо-и-скачать`, `#vip-trader`, `#правила-и-соглашение`.
+3. **Embed-карточки от `Voxly Bot` (цвет `#FF6B00`).** Все старые текстовые посты бота и любые сообщения с `Voxly-Portable-x64.exe` удаляются, вместо них публикуется и закрепляется одна карточка на канал: описание оверлея + 4 шага запуска + официальные ссылки; статус `TRADER (VIP)` (охота за петом, `Go`, градиенты, рефералы, активация `VOXLY-...`); краткие правила + ссылки на документы.
+
+### 2. Проверено
+- `node server/scripts/deploy-github.js --skip-release` → обновлены `index.html`, `rules.html`, `terms.html`, `style.css`; `node server/scripts/verify-site.js` — все проверки пройдены, `pages=built`, `build=built`.
+- Живой сайт: `.footer__legal-note` — 1 строка (562 px), текст новый.
+- Discord API: у всех трёх каналов `SEND/REACT/PUB_TH/PRIV_TH/TH_MSG = deny`, `VIEW/READ = allow`; в каждом канале одно закреплённое embed-сообщение (`pinned=true`, `color=#ff6b00`), лишних сообщений нет.
+
+## 2026-12-02 — v0.8.9: минификация ломала запуск оверлея, вкладка «Общий Трейд-чат»
+
+### 1. Что изменено
+
+1. **Оверлей навсегда застревал на `Voxly • Подключение...` (критично, регресс 0.8.8).** Причина найдена в живой упакованной сборке, не в сокете и не в адресе сервера: все `renderer/*.js` подключаются обычными `<script src>` в **одну общую глобальную область** (это не ES-модули), а esbuild с `minifyIdentifiers` независимо сжимал имена в каждом файле. В `wfl-core.js` и `app.js` оказалось по `const a`, `join-link.js` добавил третье — браузер падал на первом же файле:
+   ```
+   Uncaught SyntaxError: Identifier 'a' has already been declared (renderer/app.js:1)
+   ```
+   `app.js` не исполнялся **вообще**: не вызывались `init()`, `bindSocketEvents()`, `chatAPI.connect()`, поэтому заголовок оставался «Подключение...», не приходили номер сервера, онлайн и история чата. Зелёная точка на скриншоте — статичная разметка `statusDot`, а не признак соединения.
+   - **Исправление:** `build-staging.js` теперь оборачивает каждый минифицированный файл рендерера в `(function(){ ... })();` — у каждого файла собственный scope, коллизии имён между файлами невозможны. Публичный API (`window.WFLUI`, `window.VoxlyPetHuntUI`, `window.VoxlyJoin`) и глобальные события работают как раньше; `main.js`/`preload.js` и прочие модули главного процесса IIFE не оборачиваются (у них CJS-скоуп и `require`, им это не нужно и вредно).
+   - Почему не заметили раньше: `node --check` проверяет каждый файл **отдельно** и ошибку не видит, а `test-security.js` проверял только отдельные файлы. Ошибка проявляется лишь при совместной загрузке.
+2. **Новый регресс-тест `client/test-staging-boot.js` (12 проверок)** — входит в `npm test`. Собирает staging тем же скриптом, что и `npm run build`, читает порядок скриптов из `index.html` и проверяет: каждый файл обёрнут в IIFE; между файлами нет lexical-коллизий; склей тел файлов в общем scope проходит V8-компиляцию; **контрольный тест** доказывает, что без IIFE тот же склей действительно падает с `already been declared` (иначе проверка была бы пустой); `app.js` обращается к `chatAPI`/`getConfig` и содержит строку «Подключение»; `preload.js` сохранил `exposeInMainWorld("chatAPI")`, `socket.io-client`, `onOverlayVisible`, `you_banned`.
+3. **Вкладка `Общий Трейд-чат RU` → `Общий Трейд-чат`** в `client/renderer/index.html` — совпадает с лендингом (`site/index.html`).
+
+### 2. Тесты
+
+- `cd client && npm test` — зелёные (`EXIT=0`), включая новый `test-staging-boot.js` (**12 проверок**).
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`).
+- Живая проверка упакованного рендерера (Electron + staging-сборка, перехват `console-message`): до правки — `Uncaught SyntaxError: Identifier 'a' has already been declared`, заголовок `Voxly • Подключение...`; после — ноль ошибок, заголовок `Voxly v0.8.9 • Сервер: 1 | Онлайн: 1`.
+
+### 3. Сборка
+
+- `client/dist/Voxly-Overlay.exe`, `asar: true` + минификация staging сохранены (рендерер дополнительно в IIFE).
+- Копия — `server/updates/Voxly-Overlay.exe`, `latest.json` → `0.8.9`.
+- GitHub release `v0.8.9` (`--skip-site`).
+
+## 2026-12-02 — v0.8.8: возврат оверлея после кнопки «Reconnect» в Roblox
+
+### 1. Что изменено
+
+1. **Оверлей снова появляется после «Reconnect» (`Disconnected — Error Code: 278`).** Внутриигровая кнопка **не перезапускает** `RobloxPlayerBeta.exe`: тот же PID закрывает старую сессию и открывает новую. Раньше оверлей гас по `Client:Disconnect` и больше не возвращался — ни трекер окна, ни вотчер логов не подавали события (HWND и PID не менялись). Теперь:
+   - **`client/logWatcher.js`** знает метку `rbxlx_signal_reconnect`, которую пишет кнопка. Она считается сильнее любого предыдущего `leave`: если метка новее последнего `Client:Disconnect`, парсер сразу ставит `inGame: true` (блок намеренно стоит **после** join/leave-решения, иначе оно перезатирало флаг). `leave` после метки по-прежнему гасит оверлей — выход в меню работает как раньше.
+   - **Перезапись лога по тому же пути.** Roblox держит единственный `..._last.log` и **перезаписывает** его при новой сессии. Сравнение только по `logFile` не видело изменения, поэтому теперь дополнительно сравниваются размер файла (`shrank` — перезапись, `LOG_SIZE_JUMP` = 64 КБ — резкий скачок), а в состояние добавлено поле `sessionMark` (`путь|размер|mtime|jobId|число join|число rejoin`).
+   - **`client/main.js`** — новый гейт `handleLogSessionChange()` + `restoreOverlayForSession()`: при смене сессии (`shouldRestoreOverlay`) принудительно вызываются `setAlwaysOnTop(true, 'screen-saver')`, `setVisibleOnAllWorkspaces()`, пересчёт позиции и `showInactive()`. Дополнительно `reassertOverlayTopMost()` вызывается при любом изменении окна Roblox (`found`/`visible`/`hwnd`/`minimized`), чтобы оверлей не остался за окном игры.
+   - **`client/preload.js`** — новый канал `overlay:visible` и `chatAPI.onOverlayVisible()`; **`renderer/app.js`** при `restored` переподключает комнату серверного чата и снимает плашку «Восстанавливаем связь», чтобы восстановленный оверлей не показывал устаревшее состояние.
+2. **Обработка `you_banned` в жалобах.** Событие сокета `you_banned` добавлено в белый список `preload.js` и разворачивается в предупреждение в оверлее (`⛔ <причина>` или «Ваш HWID/IP заблокирован модерацией») — клиент больше не молчит, когда сервер выдал бан по HWID/IP.
+3. **Канал жалобы.** В payload `submitReport` добавлено поле `channel` (`'trade'` во вкладке трейдов, иначе `'server'`) — модератор видит, откуда пришла жалоба, и контекст-снимок читается правильной лентой.
+
+### 2. Тесты
+
+- `cd client && npm test` — зелёные (`EXIT=0`).
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёные (`EXIT=0`), включая `test-reports.js` (23 проверки) с доставкой `you_banned`.
+- `test-window-reconnect.js` расширен до **23 проверок**: rejoin-метка после `leave` возвращает `inGame`, метка опознаётся `isReconnectEvent`, `leave` после метки всё ещё гасит оверлей, `shouldRestoreOverlay` не срабатывает на холостых опросах и срабатывает на новой сессии, и e2e-прогон с **перезаписью `_last.log` по тому же пути** (старый лог → `Client:Disconnect` → новая сессия) — вотчер отдаёт новый `jobId` и изменённый `sessionMark`.
+
+### 3. Сборка
+
+- `client/dist/Voxly-Overlay.exe` — **81 791 392 байт**, `MZ`, `FileVersion = 0.8.8`, sha256 `3fb9696586d5e85ca22b5b51f56958842dd408f264cfb64ee093f596878fc446`; `asar: true` и минификация staging сохранены.
+- Копия с тем же хешем — `server/updates/Voxly-Overlay.exe`, `latest.json` → `0.8.8`, `size: 81791392`.
+- GitHub release `v0.8.8` (`--skip-site`, `/site` не менялся), asset `Voxly-Overlay.exe`, строка `SHA-256:` в описании.
+
 ## 2026-12-02 — v0.8.7: целостность обновлений, сборка в asar, защита DevTools и VIP по HWID
 
 ### 1. Что изменено

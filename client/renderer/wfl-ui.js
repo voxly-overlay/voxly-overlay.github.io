@@ -221,47 +221,128 @@
     els.verdict.title = `Справа: мне дают. Слева: я отдаю. Единицы: ${unit}. Отклонение: ${percentSign}${window.WFL.formatValue(ev.diffPercent)}%`;
   }
 
+  function sideEntries(side) {
+    return side === 'offer' ? state.offer : state.want;
+  }
+
+  function setSideEntries(side, next) {
+    if (side === 'offer') state.offer = next;
+    else state.want = next;
+  }
+
+  function rerender() {
+    renderAll();
+    if (state.search.open) renderSearchResults();
+  }
+
+  // 0.9.0: удалить ровно одну единицу из группы (последний добавленный uid).
+  function removeOneFromGroup(side, group) {
+    const uid = group.uids[group.uids.length - 1];
+    setSideEntries(side, sideEntries(side).filter((entry) => entry.uid !== uid));
+    rerender();
+  }
+
+  // 0.9.0: удалить всю группу (все uid сразу).
+  function removeGroup(side, group) {
+    const dead = new Set(group.uids);
+    setSideEntries(side, sideEntries(side).filter((entry) => !dead.has(entry.uid)));
+    rerender();
+  }
+
+  // 0.9.0: +1 к группе, пока в стороне меньше 18 слотов.
+  function addOneToGroup(side, group) {
+    const list = sideEntries(side);
+    if (!window.WFL.canAddSlot(list, window.WFL.MAX_SLOTS)) {
+      if (state.notify) state.notify('warn', `Лимит ${window.WFL.MAX_SLOTS} слотов на сторону сделки.`);
+      return;
+    }
+    const template = list.find((entry) => entry.uid === group.uid) || group;
+    list.push({ uid: ++state.uid, itemId: template.itemId, variant: template.variant, potion: template.potion });
+    rerender();
+  }
+
+  function appendTags(chip, item, variant, potion) {
+    if (item.category !== 'pet') return;
+    if (variant === 'mega') chip.appendChild(make('span', 'wfl-tag wfl-tag-m', 'M'));
+    else if (variant === 'neon') chip.appendChild(make('span', 'wfl-tag wfl-tag-n', 'N'));
+    // F and R are separate mini-badges so they read instantly, not "FR".
+    if (potion === 'fr' || potion === 'f') {
+      chip.appendChild(make('span', 'wfl-tag wfl-tag-f', 'F'));
+    }
+    if (potion === 'fr' || potion === 'r') {
+      chip.appendChild(make('span', 'wfl-tag wfl-tag-r', 'R'));
+    }
+  }
+
   function renderChips(side) {
     const container = side === 'offer' ? els.offerChips : els.wantChips;
-    const list = side === 'offer' ? state.offer : state.want;
+    const list = sideEntries(side);
     container.textContent = '';
 
     if (!list.length) {
       container.appendChild(make('div', 'wfl-empty', 'Пока пусто'));
+      return;
     }
 
-    for (const entry of list) {
-      const item = state.byId.get(entry.itemId);
+    // 0.9.0: одинаковые предметы (id + вариант + поция) — одна строка ×N.
+    for (const group of window.WFL.groupEntries(list)) {
+      const item = state.byId.get(group.itemId);
       if (!item) continue;
-      const chip = make('div', 'wfl-chip');
+      const grouped = group.count > 1;
+      const chip = make('div', grouped ? 'wfl-chip wfl-chip-grouped' : 'wfl-chip');
+      if (grouped) chip.dataset.count = String(group.count);
 
-      if (item.category === 'pet') {
-        if (entry.variant === 'mega') chip.appendChild(make('span', 'wfl-tag wfl-tag-m', 'M'));
-        else if (entry.variant === 'neon') chip.appendChild(make('span', 'wfl-tag wfl-tag-n', 'N'));
-        // F and R are separate mini-badges so they read instantly, not "FR".
-        if (entry.potion === 'fr' || entry.potion === 'f') {
-          chip.appendChild(make('span', 'wfl-tag wfl-tag-f', 'F'));
-        }
-        if (entry.potion === 'fr' || entry.potion === 'r') {
-          chip.appendChild(make('span', 'wfl-tag wfl-tag-r', 'R'));
-        }
-      }
+      appendTags(chip, item, group.variant, group.potion);
+
       const name = make('span', 'wfl-chip-name', item.name);
-      name.title = item.name;
+      name.title = grouped ? `${item.name} ×${group.count}` : item.name;
       chip.appendChild(name);
-      chip.appendChild(make('span', 'wfl-chip-price', displayValue(valueForEntry(entry))));
+
+      if (grouped) {
+        chip.appendChild(make('span', 'wfl-chip-count', window.WFL.quantityLabel(group.count)));
+      }
+
+      const price = grouped
+        ? window.WFL.groupValue(group, state.byId)
+        : valueForEntry(list.find((entry) => entry.uid === group.uid) || group);
+      chip.appendChild(make('span', 'wfl-chip-price', displayValue(price)));
+
+      if (grouped) {
+        const minus = make('button', 'wfl-chip-dec', '−');
+        minus.type = 'button';
+        minus.title = 'Уменьшить на 1';
+        minus.addEventListener('click', () => removeOneFromGroup(side, group));
+        chip.appendChild(minus);
+
+        const plus = make('button', 'wfl-chip-inc', '+');
+        plus.type = 'button';
+        plus.title = `Добавить ещё 1 (лимит ${window.WFL.MAX_SLOTS} слотов)`;
+        plus.disabled = !window.WFL.canAddSlot(list, window.WFL.MAX_SLOTS);
+        plus.addEventListener('click', () => addOneToGroup(side, group));
+        chip.appendChild(plus);
+      }
 
       const remove = make('button', 'wfl-chip-del', '×');
       remove.type = 'button';
-      remove.title = 'Убрать';
+      remove.title = grouped ? `Убрать все (${group.count})` : 'Убрать';
       remove.addEventListener('click', () => {
-        if (side === 'offer') state.offer = state.offer.filter((candidate) => candidate.uid !== entry.uid);
-        else state.want = state.want.filter((candidate) => candidate.uid !== entry.uid);
-        renderAll();
-        if (state.search.open) renderSearchResults();
+        if (grouped) removeGroup(side, group);
+        else removeOneFromGroup(side, group);
       });
       chip.appendChild(remove);
       container.appendChild(chip);
+    }
+  }
+
+  function renderSlotCounters() {
+    const max = window.WFL.MAX_SLOTS;
+    if (els.offerSlots) {
+      els.offerSlots.textContent = `${window.WFL.countSlots(state.offer)}/${max}`;
+      els.offerSlots.classList.toggle('full', window.WFL.countSlots(state.offer) >= max);
+    }
+    if (els.wantSlots) {
+      els.wantSlots.textContent = `${window.WFL.countSlots(state.want)}/${max}`;
+      els.wantSlots.classList.toggle('full', window.WFL.countSlots(state.want) >= max);
     }
   }
 
@@ -276,6 +357,7 @@
     renderChips('offer');
     renderChips('want');
     renderTotals();
+    renderSlotCounters();
     updateAskButton();
   }
 
@@ -330,8 +412,13 @@
   }
 
   function applyScanResult(result) {
-    const offer = (result.offer || []).map(mapScannedItem).filter(Boolean);
-    const want = (result.want || []).map(mapScannedItem).filter(Boolean);
+    let offer = (result.offer || []).map(mapScannedItem).filter(Boolean);
+    let want = (result.want || []).map(mapScannedItem).filter(Boolean);
+    const max = window.WFL.MAX_SLOTS;
+    // 0.9.0: окно трейда Adopt Me — максимум 18 слотов на сторону.
+    const overflow = Math.max(0, offer.length - max) + Math.max(0, want.length - max);
+    offer = offer.slice(0, max);
+    want = want.slice(0, max);
     const missing = (result.offer || []).length + (result.want || []).length - offer.length - want.length;
 
     state.offer = offer;
@@ -342,8 +429,9 @@
     const parts = ['(Beta)'];
     parts.push(`распознано ${offer.length} / ${want.length}`);
     if (missing > 0) parts.push(`нет в базе: ${missing}`);
+    if (overflow > 0) parts.push(`сверх ${max} слотов: ${overflow}`);
     if (result.unmatched > 0) parts.push(`не распознано: ${result.unmatched}`);
-    setScanStatus(parts.join(' · '), missing > 0 || result.unmatched > 0);
+    setScanStatus(parts.join(' · '), missing > 0 || result.unmatched > 0 || overflow > 0);
   }
 
   async function scanTradeOnce(isAuto) {
@@ -451,7 +539,20 @@
 
       const row = make('button', 'wfl-result');
       row.type = 'button';
-      const title = make('span', 'wfl-result-name', item.name);
+      // 0.9.4: иконка предмета перед названием (источник — amvgg, как в сканере).
+      const icon = window.VoxlyItemVisuals
+        ? window.VoxlyItemVisuals.iconFor(item)
+        : null;
+      if (icon) {
+        const img = make('img', 'wfl-result-icon');
+        img.alt = '';
+        img.src = icon.url;
+        img.draggable = false;
+        row.dataset.iconPrimary = icon.primary;
+        if (icon.fallback) row.dataset.iconFallback = icon.fallback;
+        row.appendChild(img);
+      }
+      const title = make('span', 'wfl-result-name', window.WFL.shortPotionName(item.name));
       row.appendChild(title);
       if (item.ruNames && item.ruNames.length) {
         const alias = make('span', 'wfl-result-alias', item.ruNames[0]);
@@ -491,16 +592,32 @@
 
   function addItem(item) {
     const isPet = item.category === 'pet';
+    const list = sideEntries(state.search.side);
+    if (!window.WFL.canAddSlot(list, window.WFL.MAX_SLOTS)) {
+      if (state.notify) state.notify('warn', `Лимит ${window.WFL.MAX_SLOTS} слотов на сторону сделки.`);
+      return;
+    }
     const entry = {
       uid: ++state.uid,
       itemId: item.id,
       variant: isPet ? state.search.variant : 'regular',
       potion: isPet ? state.search.potion : 'fr'
     };
-    if (state.search.side === 'offer') state.offer.push(entry);
-    else state.want.push(entry);
+    list.push(entry);
     renderAll();
     renderSearchResults();
+  }
+
+  // 0.9.0: имена предметов с группировкой одинаковых через ×N.
+  function groupedNamesFor(side) {
+    const out = [];
+    for (const group of window.WFL.groupEntries(sideEntries(side))) {
+      const item = state.byId.get(group.itemId);
+      if (!item) continue;
+      const name = window.WFL.chatName(item, group.variant, group.potion);
+      out.push(window.WFL.groupedName(name, group.count));
+    }
+    return out;
   }
 
   async function askTradeChat() {
@@ -511,16 +628,9 @@
     if (Date.now() < state.askCooldownUntil) return;
 
     const ev = totals();
-    const offerNames = state.offer.map((entry) => {
-      const item = state.byId.get(entry.itemId);
-      return item ? window.WFL.displayName(item, entry.variant, entry.potion) : '';
-    }).filter(Boolean);
-    const wantNames = state.want.map((entry) => {
-      const item = state.byId.get(entry.itemId);
-      return item ? window.WFL.displayName(item, entry.variant, entry.potion) : '';
-    }).filter(Boolean);
-
-    const message = window.WFL.buildTradeMessage(offerNames, wantNames, ev.verdict);
+    void ev;
+    // 0.9.1: в чат уходит только «Отдаю [...] -> Мне дают [...]», без оценки.
+    const message = window.WFL.buildTradeMessage(groupedNamesFor('offer'), groupedNamesFor('want'));
     if (state.switchTab) state.switchTab('trade');
 
     state.askCooldownUntil = Date.now() + 2500;
@@ -594,6 +704,8 @@
     els.verdictNumbers = $('wflVerdictNumbers');
     els.offerChips = $('wflOfferChips');
     els.wantChips = $('wflWantChips');
+    els.offerSlots = $('wflOfferSlots');
+    els.wantSlots = $('wflWantSlots');
     els.offerTotal = $('wflOfferTotal');
     els.wantTotal = $('wflWantTotal');
     els.ask = $('btnAskTrade');
@@ -618,6 +730,8 @@
   }
 
   window.WFLUI = {
+    // 0.9.4: доступ к базе цен для рендера чата (иконки/бейджи WFL-сообщений).
+    items: () => state.items,
     init,
     activate: () => {},
     deactivate: closeSearch,

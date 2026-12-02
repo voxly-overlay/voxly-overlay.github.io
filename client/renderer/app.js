@@ -114,6 +114,28 @@ function updateHeader() {
   $('statusDot').classList.toggle('offline', !state.connected);
 }
 
+// 0.9.4: карта предметов для чата (иконки/бейджи). Держим в одном месте,
+// чтобы не пересобирать Map на каждое сообщение при каждой перерисовке.
+let chatLookupCache = null;
+let chatLookupSource = null;
+function chatLookup() {
+  try {
+    const source = window.VoxlyWFL && typeof window.VoxlyWFL.items === 'function'
+      ? window.VoxlyWFL.items()
+      : null;
+    if (!source) return chatLookupCache || new Map();
+    if (chatLookupSource !== source) {
+      chatLookupSource = source;
+      chatLookupCache = window.VoxlyItemVisuals && window.VoxlyItemVisuals.lookupFrom
+        ? window.VoxlyItemVisuals.lookupFrom(source)
+        : new Map();
+    }
+    return chatLookupCache;
+  } catch (err) {
+    return chatLookupCache || new Map();
+  }
+}
+
 function renderMessages() {
   if (state.currentTab === 'wfl') return;
   const box = $('chatBox');
@@ -202,7 +224,15 @@ function renderMessages() {
       row.appendChild(author);
 
       const text = document.createElement('span');
-      text.textContent = ` ${message.text}`;
+      // 0.9.4: безопасная сегментация — бейджи M/N/F/R, иконки предметов.
+      // Только DOM-элементы (textContent), никакого innerHTML на message.text.
+      const visuals = window.VoxlyItemVisuals;
+      if (visuals && visuals.renderInto) {
+        text.className = 'msg-text';
+        visuals.renderInto(text, ` ${message.text}`, { lookup: chatLookup() });
+      } else {
+        text.textContent = ` ${message.text}`;
+      }
       row.appendChild(text);
 
       // 0.8.5: «Go» на сервер отправителя — только VIP и только в общем
@@ -410,6 +440,23 @@ function ensureRulesNotice(channel = state.currentTab) {
   if (channel === state.currentTab) renderMessages();
 }
 
+// 0.9.0: плейсхолдер строки ввода зависит от активной вкладки.
+const INPUT_PLACEHOLDERS = {
+  server: 'Написать в чат (ссылки и мат запрещены).',
+  trade: 'Напишите, кого меняете или ищете (только трейды)...',
+  wfl: 'Написать в чат (ссылки и мат запрещены).'
+};
+
+function inputPlaceholderFor(tab) {
+  return INPUT_PLACEHOLDERS[tab] || INPUT_PLACEHOLDERS.server;
+}
+
+function updateInputPlaceholder() {
+  const input = $('msgInput');
+  if (!input) return;
+  input.placeholder = inputPlaceholderFor(state.currentTab);
+}
+
 function switchTab(tab, element) {
   const isWfl = tab === 'wfl';
   if (!isWfl && !state.messages[tab]) return;
@@ -420,6 +467,7 @@ function switchTab(tab, element) {
   const target = element || document.querySelector(`.tab[data-tab="${tab}"]`);
   if (target) target.classList.add('active');
   $('overlay').classList.toggle('wfl-mode', isWfl);
+  updateInputPlaceholder();
 
   // The WFL tab needs 425 px so both 9-slot columns fit without scrolling;
   // chat tabs return the overlay to its 350 px height. The update banner is
@@ -460,7 +508,8 @@ async function submitReport(reason) {
     targetUsername: target,
     targetHwid,
     reason,
-    lastMessage
+    lastMessage,
+    channel: state.currentTab === 'trade' ? 'trade' : 'server'
   });
 
   if (result && result.ok) {
@@ -1241,6 +1290,10 @@ function bindSocketEvents() {
     pushNotice('warn', `⛔ ${(data && data.reason) || 'Вам выдан мут.'}`);
   });
 
+  window.chatAPI.on('you_banned', (data) => {
+    pushNotice('warn', `⛔ ${(data && data.reason) || 'Ваш HWID/IP заблокирован модерацией.'}`);
+  });
+
   window.chatAPI.on('room_changed', (data) => {
     state.user = {
       ...state.user,
@@ -1472,9 +1525,23 @@ async function init() {
     });
   }
   updateHeader();
+  updateInputPlaceholder();
   renderMessages();
 
   window.chatAPI.onLog((data) => applyLogState(data, true));
+  // 0.8.8: main.js force-shows the window after «Reconnect» in Roblox; the
+  // renderer re-joins the room and drops a stale "disconnected" plaque so the
+  // restored overlay is not showing an out-of-date state.
+  if (typeof window.chatAPI.onOverlayVisible === 'function') {
+    window.chatAPI.onOverlayVisible((data) => {
+      if (!data || data.visible !== true) return;
+      if (data.restored && state.inGame && !state.connected) {
+        window.chatAPI.connect(buildAuth());
+      }
+      const banner = document.getElementById('connection-status-msg');
+      if (banner) banner.classList.add('hidden');
+    });
+  }
   window.chatAPI.onCollapsed(applyCollapsed);
   applyCollapsed({ collapsed: false });
 

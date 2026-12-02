@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src *;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://amvgg.com; connect-src *;">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Roblox RU Chat Overlay</title>
   <link rel="stylesheet" href="style.css">
@@ -31,7 +31,7 @@
 
     <div class="tabs" id="tabs">
       <button type="button" class="tab active" data-tab="server">Текущий сервер</button>
-      <button type="button" class="tab" data-tab="trade">Общий Трейд-чат RU</button>
+      <button type="button" class="tab" data-tab="trade">Общий Трейд-чат</button>
       <button type="button" class="tab tab-wfl" data-tab="wfl" title="WFL-калькулятор трейдов">
         <svg class="wfl-tab-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 8h13M17 8l-3.2-3.2M17 8l-3.2 3.2"></path>
@@ -69,6 +69,7 @@
         <section class="wfl-col">
           <div class="wfl-col-head">
             <span>Я отдаю</span>
+            <span class="wfl-col-slots" id="wflOfferSlots">0/18</span>
             <span class="wfl-col-total" id="wflOfferTotal">0.0</span>
           </div>
           <div class="wfl-chips" id="wflOfferChips"></div>
@@ -77,6 +78,7 @@
         <section class="wfl-col">
           <div class="wfl-col-head">
             <span>Мне дают</span>
+            <span class="wfl-col-slots" id="wflWantSlots">0/18</span>
             <span class="wfl-col-total" id="wflWantTotal">0.0</span>
           </div>
           <div class="wfl-chips" id="wflWantChips"></div>
@@ -243,6 +245,7 @@
   </div>
 
   <script src="wfl-core.js"></script>
+  <script src="item-visuals.js"></script>
   <script src="wfl-ui.js"></script>
   <script src="pet-hunt-core.js"></script>
   <script src="pet-hunt-ui.js"></script>

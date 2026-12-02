@@ -1,13 +1,13 @@
 {
   "name": "roblox-chat-overlay-server",
-  "version": "0.8.7",
+  "version": "0.9.4",
   "private": true,
   "description": "Backend for Roblox RU Chat Overlay (Express + Socket.IO, in-memory state)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node test-smoke.js && node test-values.js && node test-trader.js && node test-icon-index.js && node test-updater.js && node test-referral.js && node test-join-link.js && node test-vip-hwid.js"
+    "test": "node test-smoke.js && node test-values.js && node test-trader.js && node test-icon-index.js && node test-updater.js && node test-referral.js && node test-join-link.js && node test-vip-hwid.js && node test-reports.js"
   },
   "engines": {
     "node": ">=18"

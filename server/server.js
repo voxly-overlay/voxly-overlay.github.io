@@ -11,6 +11,7 @@ const TELEGRAM_CHAT_ID = '';   // example: '123456789'
 // ============================================================================
 
 const http = require('http');
+const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const express = require('express');
@@ -27,6 +28,7 @@ const joinLink = require('./joinLink');
 const vipAccess = require('./vipAccess');
 const adminAuth = require('./adminAuth');
 const updateService = require('./updateService');
+const reportsService = require('./reportsService');
 
 const PORT = Number(process.env.PORT || 3000);
 const RATE_LIMIT_MS = 2500;
@@ -34,6 +36,8 @@ const MUTE_MS = 60 * 60 * 1000;
 const REPORT_WINDOW_MS = 15 * 60 * 1000;
 const REPORT_THRESHOLD = 3;
 const HISTORY_LIMIT = 100;
+// Кольцевой буфер контекста для карточек жалоб (8 последних сообщений в снимке).
+const CONTEXT_BUFFER_LIMIT = 30;
 const TRADER_ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
 const TRADER_ATTEMPT_MAX = 12;
 
@@ -59,6 +63,10 @@ const users = new Map();
 const mutedHwids = new Map();
 /** @type {Map<string, number>} lowercased username -> mute until timestamp */
 const mutedUsernames = new Map();
+/** @type {Map<string, Set<string>>} hwid -> постоянный бан, IP-адреса в наборе */
+const bannedByHwid = new Map();
+/** @type {Map<string, number>} ip -> ban until timestamp (постоянный бан = Infinity) */
+const bannedIps = new Map();
 /** @type {Map<string, number>} hwid -> last message timestamp */
 const rateLimits = new Map();
 /** @type {Map<string, string>} hwid -> normalized last message */
@@ -67,8 +75,66 @@ const lastMessages = new Map();
 const reports = [];
 /** @type {Map<string, Array<object>>} room -> recent messages */
 const history = new Map();
+/** @type {Map<string, Array<object>>} room -> последние 30 сообщений (контекст жалоб) */
+const contextBuffers = new Map();
 /** @type {Map<string, {count:number, resetAt:number}>} hwid -> activation attempts */
 const traderAttempts = new Map();
+
+// ===== Авто-варны фильтра модерации =========================================
+// Скользящее окно 10 минут: 1-й и 2-й блок — предупреждение, 3-й — авто-мут
+// на 15 минут и сброс счётчика. Вечный бан по фильтру НЕ выдаётся никогда.
+const MOD_WARN_WINDOW_MS = 10 * 60 * 1000;
+const MOD_WARN_LIMIT = 3;
+const MOD_AUTOMUTE_MS = 15 * 60 * 1000;
+// Коды, дающие варн: всё содержательное содержимое сообщения. EMPTY/TOO_LONG/
+// RATE_LIMIT/DUPLICATE/MUTED обрабатываются отдельными ветками.
+const FILTER_WARN_CODES = new Set([
+  'CONTACT', 'DIGIT_RUN', 'NUMBER_WORDS',
+  'PROFANITY', 'SCAM', 'SEXUAL_EMOJI', 'SEXUAL_SEQUENCE', 'EMOJI_SPAM'
+]);
+/** @type {Map<string, {count:number, resetAt:number}>} hwid (или ip) -> модерационные варны */
+const modWarns = new Map();
+
+function modWarnKeyFor(user) {
+  if (user && user.hwid) return `hwid:${user.hwid}`;
+  if (user && user.ip) return `ip:${user.ip}`;
+  return `socket:${user && user.socketId ? user.socketId : 'unknown'}`;
+}
+
+/**
+ * Учитывает срабатывание фильтра и, если нужно, ставит авто-мут.
+ * @returns {{count:number, autoMuted:boolean, mutedUntil:number}}
+ */
+function registerModerationWarn(user, now = Date.now()) {
+  const key = modWarnKeyFor(user);
+  const state = modWarns.get(key);
+  const fresh = !state || now >= state.resetAt;
+  const count = fresh ? 1 : state.count + 1;
+
+  if (count >= MOD_WARN_LIMIT) {
+    const until = now + MOD_AUTOMUTE_MS;
+    if (user.hwid) mutedHwids.set(user.hwid, until);
+    if (user.username) mutedUsernames.set(user.username.toLowerCase(), until);
+    modWarns.set(key, { count: 0, resetAt: 0 });
+    console.log(
+      `[automod] ${user.username || 'unknown'} → авто-мут 15 мин ` +
+      `(3 срабатывания фильтра за 10 мин, until ${new Date(until).toISOString()})`
+    );
+    return { count: MOD_WARN_LIMIT, autoMuted: true, mutedUntil: until };
+  }
+
+  modWarns.set(key, { count, resetAt: fresh ? now + MOD_WARN_WINDOW_MS : state.resetAt });
+  return { count, autoMuted: false, mutedUntil: 0 };
+}
+
+// Чистка протухших записей: без неё Map растёт на каждом уникальном HWID/IP.
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, state] of modWarns) {
+    if (!state.resetAt || now >= state.resetAt) modWarns.delete(key);
+  }
+}, 60 * 1000).unref?.();
+
 
 let messageCounter = 0;
 let sessionReports = 0;
@@ -105,7 +171,17 @@ function publicUser(user) {
 function muteUntilFor(user) {
   const byHwid = user.hwid ? (mutedHwids.get(user.hwid) || 0) : 0;
   const byName = user.username ? (mutedUsernames.get(user.username.toLowerCase()) || 0) : 0;
-  return Math.max(byHwid, byName);
+  const byIp = user.ip ? (bannedIps.get(user.ip) || 0) : 0;
+  return Math.max(byHwid, byName, byIp);
+}
+
+/** Постоянный бан по HWID или IP (выдан из админки). */
+function isBanned(user) {
+  if (!user) return false;
+  if (user.hwid && bannedByHwid.has(user.hwid)) return true;
+  if (user.ip && bannedIps.get(user.ip) > Date.now()) return true;
+  if (user.hwid && (mutedHwids.get(user.hwid) || 0) === Infinity) return true;
+  return false;
 }
 
 function rememberMessage(room, message) {
@@ -113,6 +189,40 @@ function rememberMessage(room, message) {
   const list = history.get(room);
   list.push(message);
   if (list.length > HISTORY_LIMIT) list.splice(0, list.length - HISTORY_LIMIT);
+
+  // Отдельный кольцевой буфер (30 сообщений) — сырьё для снимка контекста жалобы.
+  if (!contextBuffers.has(room)) contextBuffers.set(room, []);
+  const context = contextBuffers.get(room);
+  context.push({
+    id: message.id,
+    author: message.author,
+    userId: message.userId,
+    text: message.text,
+    frameStyle: message.frameStyle,
+    isTrader: message.isTrader,
+    ts: message.ts
+  });
+  if (context.length > CONTEXT_BUFFER_LIMIT) context.splice(0, context.length - CONTEXT_BUFFER_LIMIT);
+}
+
+/** Последние N сообщений комнаты с флагом «это сообщение обвиняемого». */
+function contextSnapshot(room, targetUsername, limit = 8) {
+  const list = contextBuffers.get(room) || [];
+  const nameLower = String(targetUsername || '').toLowerCase();
+  return list.slice(-limit).map((m) => ({
+    author: m.author,
+    text: m.text,
+    ts: m.ts,
+    isTarget: String(m.author || '').toLowerCase() === nameLower
+  }));
+}
+
+/** Все сообщения этого чата для комнаты, в которой находится цель. */
+function roomForUser(user, channel) {
+  if (!user) return '';
+  return channel === 'trade' || !user.jobId
+    ? gameRoom(user.placeId)
+    : serverRoom(user.placeId, user.jobId);
 }
 
 function historyFor(room) {
@@ -211,6 +321,28 @@ app.get('/api/icon-hashes', (_req, res) => {
     console.error('[icons] GET /api/icon-hashes failed:', err.message);
     res.status(500).json({ error: 'icon_index_unavailable' });
   }
+});
+
+// 0.9.4: заглушки иконок зелий для чата/WFL. amvgg не публикует
+// /items/Fly-A-Pet Potion.webp, поэтому клиент берёт реальные картинки зелий
+// из server/data/fallback-icons (ride-potion.webp / fly-potion.webp).
+const POTION_ICON_FILES = new Map([
+  ['ride-potion', 'ride-potion.webp'],
+  ['fly-potion', 'fly-potion.webp']
+]);
+app.get('/api/item-icons/:name', (req, res) => {
+  const key = String((req.params && req.params.name) || '').toLowerCase().replace(/\.webp$/, '');
+  const fileName = POTION_ICON_FILES.get(key);
+  if (!fileName) {
+    res.status(404).json({ error: 'icon_not_found' });
+    return;
+  }
+  res.sendFile(path.join(iconIndexService.FALLBACK_ICON_DIR, fileName), (err) => {
+    if (err && !res.headersSent) {
+      console.error('[icons] GET /api/item-icons failed:', err.message);
+      res.status(404).json({ error: 'icon_not_found' });
+    }
+  });
 });
 
 // ===== Portable client auto-update ==========================================
@@ -326,6 +458,8 @@ app.get('/api/admin/stats', requireAdmin, (_req, res) => {
     totalKeys: traders.total,
     sessionReports,
     reportsLast15Min: reports.length,
+    openReports: reportsService.stats().open,
+    reports: reportsService.stats(),
     traders,
     referrals: referralService.stats(),
     uptime: Math.round(process.uptime())
@@ -390,6 +524,209 @@ app.post('/api/admin/updates/refresh', requireAdmin, (_req, res) => {
   }
 });
 
+/**
+ * Применяет шаг лестницы наказаний к живым игрокам.
+ * MUTE_1H/MUTE_24H — временный мут по HWID + нику: игрок читает чат и пользуется
+ * WFL, но на попытку написать получает системный ответ со временем до конца мута.
+ * BAN — постоянная блокировка по HWID + нику (механизм банов 0.8.x).
+ * @param {{action:'MUTE_1H'|'MUTE_24H'|'BAN', label:string, step:number}} ladder
+ * @returns {{ok:boolean, until:number, action:string, label:string}}
+ */
+function applyLadderStep(ladder, { targetHwid, targetUsername, reason }) {
+  const now = Date.now();
+  const nameLower = String(targetUsername || '').toLowerCase();
+  const duration = ladder.action === 'MUTE_1H'
+    ? reportsService.MUTE_1H_MS
+    : ladder.action === 'MUTE_24H'
+      ? reportsService.MUTE_24H_MS
+      : 0;
+  // Для бана срок = +10 лет: muteUntilFor() так же отдаёт «в муте», клиент
+  // показывает системное сообщение, а дальше санкцию держит вечный лимит.
+  const until = duration > 0 ? now + duration : now + 10 * 365 * 24 * 60 * 60 * 1000;
+
+  if (targetHwid) mutedHwids.set(targetHwid, until);
+  if (nameLower) mutedUsernames.set(nameLower, until);
+
+  for (const [sid, u] of users) {
+    const isTarget = (targetHwid && u.hwid === targetHwid) || u.username.toLowerCase() === nameLower;
+    if (!isTarget) continue;
+    if (ladder.action === 'BAN') {
+      io.to(sid).emit('you_banned', {
+        reason: reason || `Постоянная блокировка по решению модерации (${ladder.label}).`
+      });
+      try {
+        io.sockets.sockets.get(sid) && io.sockets.sockets.get(sid).disconnect(true);
+      } catch (err) {
+        console.error('[ban] disconnect failed:', err.message);
+      }
+    } else {
+      const minutes = Math.max(1, Math.round(duration / 60000));
+      io.to(sid).emit('you_muted', {
+        until,
+        reason: `Модератор выдал мут на ${minutes >= 60 ? `${Math.round(minutes / 60)} ч.` : `${minutes} мин.`}: ${reason || 'жалоба игроков'}`
+      });
+    }
+  }
+
+  console.log(
+    `[moderation] ${targetUsername} → ${ladder.label} ` +
+    `(until ${new Date(until).toISOString()})`
+  );
+  return { ok: true, until, action: ladder.action, label: ladder.label, step: ladder.step };
+}
+
+// ===== Модерация жалоб: API для /admin ======================================
+
+// Favicon админки — фирменная иконка Voxly (сгенерирована из site/assets/icon.png).
+const FAVICON_FILE = path.join(__dirname, 'voxly-server.ico');
+app.get('/favicon.ico', (_req, res) => {
+  if (!fs.existsSync(FAVICON_FILE)) {
+    res.status(404).end();
+    return;
+  }
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.sendFile(FAVICON_FILE);
+});
+
+app.get('/api/admin/reports', requireAdmin, (req, res) => {
+  try {
+    const status = String(req.query.status || 'all');
+    res.json({
+      ok: true,
+      stats: reportsService.stats(),
+      rows: reportsService.listReports({ status })
+    });
+  } catch (err) {
+    console.error('[admin] GET /api/admin/reports failed:', err.message);
+    res.status(500).json({ ok: false, error: 'reports_unavailable', reason: 'Не удалось прочитать reports.json.' });
+  }
+});
+
+app.post('/api/admin/reports/clear-closed', requireAdmin, (_req, res) => {
+  try {
+    const result = reportsService.clearClosed();
+    console.log(`[admin] закрытые жалобы очищены: ${result.removed}`);
+    res.json({ ok: true, ...result, stats: reportsService.stats() });
+  } catch (err) {
+    console.error('[admin] POST /api/admin/reports/clear-closed failed:', err.message);
+    res.status(500).json({ ok: false, error: 'reports_unavailable', reason: 'Не удалось очистить reports.json.' });
+  }
+});
+
+/**
+ * Действия модератора по жалобе.
+ *  reject   — ложная жалоба: закрыть, отправителю falseReportsCount + 1
+ *  warn     — системное сообщение в оверлей обвиняемого, жалоба рассмотрена
+ *  mute     — временный мут (body.muteHours: 1 | 24, по умолчанию по лестнице)
+ *  ban      — постоянная блокировка HWID + IP
+ */
+app.post('/api/admin/reports/:id/:action', requireAdmin, (req, res) => {
+  const action = String(req.params.action || '');
+  const record = reportsService.findReport(req.params.id);
+  if (!record) {
+    res.status(404).json({ ok: false, code: 'NOT_FOUND', reason: 'Жалоба не найдена.' });
+    return;
+  }
+  if (record.status !== 'open') {
+    res.status(409).json({ ok: false, code: 'ALREADY_CLOSED', reason: 'Жалоба уже закрыта.' });
+    return;
+  }
+
+  const targetHwid = record.target.hwid || '';
+  const targetUsername = record.target.username || '';
+  const nameLower = targetUsername.toLowerCase();
+  const now = Date.now();
+
+  try {
+    if (action === 'reject') {
+      const result = reportsService.rejectReport(record.id, now);
+      if (!result.ok) {
+        res.status(409).json(result);
+        return;
+      }
+      console.log(`[admin] жалоба ${record.id} отклонена как ложная (у отправителя ${result.reporterFalseCount})`);
+      res.json({ ok: true, action, ...result, stats: reportsService.stats() });
+      return;
+    }
+
+    if (action === 'warn') {
+      let delivered = false;
+      for (const [sid, u] of users) {
+        const isTarget = (targetHwid && u.hwid === targetHwid) || u.username.toLowerCase() === nameLower;
+        if (!isTarget) continue;
+        io.to(sid).emit('system_warn', {
+          code: 'MODERATOR_WARN',
+          reason: '🛡️ Модератор: на вас поступила жалоба. Соблюдайте правила чата Voxly'
+        });
+        delivered = true;
+      }
+      const result = reportsService.resolveReport(record.id, 'warned', {
+        punishment: { action: 'WARN', label: 'Предупреждение', online: delivered }
+      });
+      console.log(`[admin] жалоба ${record.id}: предупреждение ${delivered ? 'доставлено' : 'офлайн'} (${targetUsername})`);
+      res.json({ ok: true, action, delivered, ...result, stats: reportsService.stats() });
+      return;
+    }
+
+    if (action === 'mute') {
+      const hours = Number(req.body && req.body.muteHours) === 24 ? 24 : 1;
+      const ladder = {
+        action: hours === 24 ? 'MUTE_24H' : 'MUTE_1H',
+        label: `Мут ${hours} ч`,
+        step: reportsService.confirmedViolationsFor(record.target) + 1
+      };
+      const applied = applyLadderStep(ladder, {
+        targetHwid,
+        targetUsername,
+        reason: record.reason || 'жалоба игроков'
+      });
+      const result = reportsService.resolveReport(record.id, 'muted', {
+        punishment: { action: ladder.action, label: ladder.label, until: applied.until }
+      });
+      console.log(`[admin] жалоба ${record.id}: ${ladder.label} для ${targetUsername}`);
+      res.json({ ok: true, action, hours, punishment: applied, ...result, stats: reportsService.stats() });
+      return;
+    }
+
+    if (action === 'ban') {
+      // Постоянный бан: HWID + IP (ник тоже, чтобы не обойти сменой HWID).
+      if (targetHwid) {
+        mutedHwids.set(targetHwid, Infinity);
+        bannedByHwid.set(targetHwid, new Set());
+      }
+      if (nameLower) mutedUsernames.set(nameLower, Infinity);
+      const targetIp = record.target.ip && record.target.ip !== '—' ? record.target.ip : '';
+      if (targetIp) bannedIps.set(targetIp, Infinity);
+      if (targetHwid && targetIp) bannedByHwid.get(targetHwid).add(targetIp);
+
+      for (const [sid, u] of users) {
+        const isTarget = (targetHwid && u.hwid === targetHwid)
+          || u.username.toLowerCase() === nameLower
+          || (bannedIps.get(u.ip) === Infinity);
+        if (!isTarget) continue;
+        io.to(sid).emit('you_banned', { reason: 'Постоянная блокировка: нарушение правил чата Voxly.' });
+        try {
+          const s = io.sockets.sockets.get(sid);
+          if (s) s.disconnect(true);
+        } catch (err) {
+          console.error('[ban] disconnect failed:', err.message);
+        }
+      }
+      const result = reportsService.resolveReport(record.id, 'banned', {
+        punishment: { action: 'BAN', label: 'Бан HWID + IP' }
+      });
+      console.log(`[admin] жалоба ${record.id}: бан ${targetUsername} (HWID + IP)`);
+      res.json({ ok: true, action, ...result, stats: reportsService.stats() });
+      return;
+    }
+
+    res.status(400).json({ ok: false, code: 'BAD_ACTION', reason: 'Неизвестное действие модерации.' });
+  } catch (err) {
+    console.error(`[admin] POST /api/admin/reports/${record.id}/${action} failed:`, err.message);
+    res.status(500).json({ ok: false, error: 'moderation_failed', reason: 'Действие модерации не выполнено.' });
+  }
+});
+
 io.on('connection', (socket) => {
   const auth = socket.handshake.auth || {};
   const username = String(auth.username || '').trim().slice(0, 24);
@@ -408,12 +745,23 @@ io.on('connection', (socket) => {
     placeId: String(auth.placeId || '0').slice(0, 32),
     jobId,
     hwid: String(auth.hwid || `sock_${socket.id}`).slice(0, 128),
+    // IP берём только у самого сокета — клиент его не присылает.
+    ip: String((socket.handshake && socket.handshake.address) || '').replace(/^::ffff:/, '').slice(0, 64),
     joinedAt: Date.now(),
     // Рамка ника: VIP-стиль без статуса сбрасывается на default ещё до join.
     frameStyle: frameStyles.resolveFrameStyle(auth.frameStyle, traderService.isTraderHwid(auth.hwid)).style
   };
 
   users.set(socket.id, user);
+
+  if (isBanned(user)) {
+    users.delete(socket.id);
+    socket.emit('connection_rejected', { reason: 'Вы заблокированы по HWID/IP за нарушение правил чата Voxly.' });
+    socket.disconnect(true);
+    console.log(`[ban] отклонено подключение заблокированного: ${user.username}`);
+    return;
+  }
+
   socket.join(serverRoom(user.placeId, user.jobId));
   socket.join(gameRoom(user.placeId));
 
@@ -648,7 +996,41 @@ io.on('connection', (socket) => {
 
     const verdict = checkMessage(text);
     if (!verdict.ok) {
-      return reject(verdict.code, verdict.reason);
+      // Варны считаем только по «содержательным» нарушениям: пустое сообщение,
+      // слишком длинное и антиспам/дубликат уже наказываются сами по себе.
+      if (!FILTER_WARN_CODES.has(verdict.code)) {
+        return reject(verdict.code, verdict.reason);
+      }
+
+      const warn = registerModerationWarn(current, now);
+      if (warn.autoMuted) {
+        socket.emit('you_muted', {
+          until: warn.mutedUntil,
+          reason: 'За многократные нарушения правил чата'
+        });
+        socket.emit('system_warn', {
+          code: 'AUTO_MUTE',
+          reason: '🛡️ Модератор: вы получили авто-мут на 15 минут за многократные нарушения правил чата.',
+          mutedUntil: warn.mutedUntil
+        });
+        if (typeof ack === 'function') {
+          ack({ ok: false, code: 'AUTO_MUTE', reason: verdict.reason, mutedUntil: warn.mutedUntil });
+        }
+        return;
+      }
+
+      // 1-й и 2-й варны: сообщение отклонено + отметка (предупреждение N/3).
+      const note = `(предупреждение ${warn.count}/${MOD_WARN_LIMIT})`;
+      socket.emit('system_warn', {
+        code: verdict.code,
+        reason: `${verdict.reason} ${note}`,
+        warnings: warn.count,
+        warnLimit: MOD_WARN_LIMIT
+      });
+      if (typeof ack === 'function') {
+        ack({ ok: false, code: verdict.code, reason: verdict.reason, warnings: warn.count, warnLimit: MOD_WARN_LIMIT });
+      }
+      return;
     }
 
     lastMessages.set(rateKey, normalized);
@@ -785,6 +1167,64 @@ io.on('connection', (socket) => {
     const reason = String(payload.reason || 'Не указана').slice(0, 120);
     const lastMessage = String(payload.lastMessage || '').slice(0, MAX_MESSAGE_LENGTH);
 
+    // The channel the report came from decides which ring buffer gives context:
+    // trade chat lives in the per-place room, server chat in place+job room.
+    const channel = payload.channel === 'trade' ? 'trade' : 'server';
+    const targetPlaceId = (targetUser && targetUser.placeId) || reporter.placeId;
+    const targetJobId = (targetUser && targetUser.jobId) || reporter.jobId;
+    const reportRoom = channel === 'trade'
+      ? gameRoom(targetPlaceId)
+      : serverRoom(targetPlaceId, targetJobId);
+
+    // 1) Блок за ложные жалобы (≥5 отклонённых → 24 ч пауза).
+    const allowed = reportsService.checkReporterAllowed(
+      { hwid: reporter.hwid, ip: reporter.ip },
+      now
+    );
+    if (!allowed.ok) {
+      socket.emit('system_warn', { code: allowed.code, reason: allowed.reason, retryAfterMs: allowed.retryAfterMs });
+      if (typeof ack === 'function') ack(allowed);
+      return;
+    }
+
+    // 2) Один HWID/IP — не чаще одной жалобы на игрока в 24 ч.
+    const duplicate = reportsService.checkDuplicate(
+      { hwid: reporter.hwid, ip: reporter.ip },
+      { username: targetUsername, hwid: targetHwid },
+      now
+    );
+    if (!duplicate.ok) {
+      socket.emit('system_warn', { code: duplicate.code, reason: duplicate.reason, retryAfterMs: duplicate.retryAfterMs });
+      if (typeof ack === 'function') ack(duplicate);
+      return;
+    }
+
+    const isVipTarget = Boolean(targetHwid) && vipAccess.resolveVip({
+      hwid: targetHwid,
+      isTrader: traderService.isTraderHwid(targetHwid)
+    }).isVip;
+
+    const record = reportsService.addReport({
+      at: now,
+      reason,
+      lastMessage,
+      channel,
+      room: reportRoom,
+      context: contextSnapshot(reportRoom, targetUsername, reportsService.CONTEXT_MESSAGES),
+      target: {
+        username: targetUsername,
+        hwid: targetHwid,
+        ip: (targetUser && targetUser.ip) || '',
+        online: Boolean(targetUser),
+        isVip: isVipTarget
+      },
+      reporter: {
+        username: reporter.username,
+        hwid: reporter.hwid,
+        ip: reporter.ip
+      }
+    });
+
     reports.push({
       targetUsername,
       targetHwid,
@@ -795,7 +1235,6 @@ io.on('connection', (socket) => {
       at: now
     });
     sessionReports += 1;
-    pruneReports(now);
 
     const targetNameLower = targetUsername.toLowerCase();
     const matching = reports.filter((r) => {
@@ -805,45 +1244,57 @@ io.on('connection', (socket) => {
       return sameHwid || sameName;
     });
     const uniqueReporters = new Set(matching.map((r) => r.reporterId));
+    // Авто-эскалация — только по уникальным HWID за 24 ч, ложные жалобы не считаются.
+    const uniqueHwidReporters = reportsService.uniqueReportersFor(
+      { username: targetUsername, hwid: targetHwid },
+      now
+    );
 
     notifyTelegram(
       `🚩 Жалоба на ${targetUsername}\n` +
-      `От: ${reporter.username}\n` +
+      `От: ${reporter.username}${record.reporter.suspiciousReporter ? ' ⚠️ (частый жалобщик)' : ''}\n` +
       `Причина: ${reason}\n` +
       `Сообщение: ${lastMessage || '—'}\n` +
-      `Жалоб за 15 мин: ${uniqueReporters.size}/${REPORT_THRESHOLD}`
+      `Уникальных HWID за 24 ч: ${uniqueHwidReporters}/${reportsService.AUTO_ESCALATE_UNIQUE_HWID}`
     );
 
-    let autoBan = false;
+    console.log(
+      `[report] ${reporter.username} → ${targetUsername} (${record.id}) ` +
+      `open=${reportsService.stats().open} uniqueHwid=${uniqueHwidReporters}` +
+      `${record.reporter.suspiciousReporter ? ' SUSPICIOUS_REPORTER' : ''}`
+    );
 
-    if (uniqueReporters.size >= REPORT_THRESHOLD) {
+    let escalated = false;
+
+    // Авто-эскалация: ≥3 уникальных HWID, цель ещё не наказана по этой волне.
+    if (uniqueHwidReporters >= reportsService.AUTO_ESCALATE_UNIQUE_HWID) {
       const alreadyMuted = muteUntilFor({ hwid: targetHwid, username: targetUsername }) > now;
       if (!alreadyMuted) {
-        const until = now + MUTE_MS;
-        if (targetHwid) mutedHwids.set(targetHwid, until);
-        mutedUsernames.set(targetNameLower, until);
-        autoBan = true;
-
-        for (const [sid, u] of users) {
-          const isTarget = (targetHwid && u.hwid === targetHwid) || u.username.toLowerCase() === targetNameLower;
-          if (isTarget) {
-            io.to(sid).emit('you_muted', {
-              until,
-              reason: `Автомут: ${REPORT_THRESHOLD} жалобы от разных пользователей за 15 минут.`
-            });
-          }
+        const ladder = reportsService.nextLadderStep({ username: targetUsername, hwid: targetHwid });
+        escalated = true;
+        const result = applyLadderStep(ladder, {
+          targetHwid,
+          targetUsername,
+          reason: `Авто-эскалация: ${uniqueHwidReporters} уникальных HWID за 24 ч.`
+        });
+        // Все открытые жалобы на этого игрока закрываются одним решением.
+        for (const open of reportsService.openReportsFor({ username: targetUsername, hwid: targetHwid })) {
+          reportsService.resolveReport(open.id, ladder.action === 'BAN' ? 'banned' : 'muted', {
+            punishment: { action: ladder.action, label: ladder.label, until: result.until }
+          });
         }
-
-        notifyTelegram(
-          `⛔ Автобан: ${targetUsername} получил мут на 60 минут ` +
-          `(${REPORT_THRESHOLD} жалобы за 15 минут).`
-        );
-        console.log(`[autoban] ${targetUsername} muted until ${new Date(until).toISOString()}`);
+        notifyTelegram(`⛔ Авто-эскалация: ${targetUsername} → ${ladder.label} (${uniqueHwidReporters} уникальных HWID).`);
       }
     }
 
     if (typeof ack === 'function') {
-      ack({ ok: true, count: uniqueReporters.size, autoBan });
+      ack({
+        ok: true,
+        count: uniqueHwidReporters,
+        uniqueReporters: uniqueReporters.size,
+        autoBan: escalated,
+        reportId: record.id
+      });
     }
   });
 

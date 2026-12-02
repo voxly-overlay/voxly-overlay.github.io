@@ -447,14 +447,24 @@ body {
 }
 
 .trader-tag {
+  /* 0.9.1: ещё компактнее и строго по центру по обеим осям. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 12px;
+  min-height: 12px;
+  box-sizing: border-box;
   background: linear-gradient(90deg, #f59e0b, #ef4444);
   color: #fff;
-  font-size: 10px;
+  font-size: 8px;
   font-weight: 700;
-  padding: 1px 5px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  padding: 0 4px;
   border-radius: 4px;
-  margin-right: 5px;
+  margin-right: 4px;
   vertical-align: middle;
+  flex-shrink: 0;
 }
 
 .msg-author.trader-author {
@@ -1231,6 +1241,64 @@ body {
 .wfl-col-total {
   color: #38bdf8;
   font-variant-numeric: tabular-nums;
+}
+
+/* 0.9.0: счётчик слотов стороны сделки (лимит 18, как в окне трейда). */
+.wfl-col-slots {
+  color: #94a3b8;
+  font-size: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.wfl-col-slots.full {
+  color: #f87171;
+}
+
+/* 0.9.0: сгруппированная строка ×N. */
+.wfl-chip-count {
+  flex-shrink: 0;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.wfl-chip-dec,
+.wfl-chip-inc {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wfl-chip-inc:hover {
+  background: rgba(163, 230, 53, 0.22);
+  color: #bef264;
+}
+
+.wfl-chip-dec:hover {
+  background: rgba(251, 191, 36, 0.22);
+  color: #fcd34d;
+}
+
+.wfl-chip-inc:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .wfl-chips {
@@ -2135,3 +2203,66 @@ body {
 }
 
 .referral-hint.error { color: #f87171; }
+
+/* ===== 0.9.4: бейджи M/N/F/R и иконки предметов в чате/WFL ================= */
+/* Цвета — фирменные Adopt Me! (как в оверлее с 0.7.3). Кружки 13×13,
+   текст 8px, белый, по центру; рамка держит их в одну линию с текстом. */
+.vx-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  vertical-align: middle;
+  margin-right: 2px;
+  line-height: 1;
+}
+
+.vx-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+  vertical-align: middle;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.vx-badge.vx-mega { background: #9333ea; box-shadow: inset 0 0 0 1px #a855f7; }
+.vx-badge.vx-neon { background: #16a34a; box-shadow: inset 0 0 0 1px #22c55e; }
+.vx-badge.vx-fly  { background: #0284c7; box-shadow: inset 0 0 0 1px #38bdf8; }
+.vx-badge.vx-ride { background: #e11d48; box-shadow: inset 0 0 0 1px #f43f5e; }
+
+.vx-item-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  vertical-align: middle;
+  margin-right: 3px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.vx-item { vertical-align: middle; }
+
+.vx-count {
+  color: #7dd3fc;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Та же иконка в списке поиска WFL (18×18, как в чате). */
+.wfl-result-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
