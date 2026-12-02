@@ -642,7 +642,7 @@
     img.src = 'assets/pets/' + PET_ICON_SLUG[petName] + '.webp';
     img.alt = '';
     img.setAttribute('draggable', 'false');
-    img.setAttribute('loading', 'lazy');
+    img.setAttribute('decoding', 'async');
     body.appendChild(img);
     body.appendChild(el('span', 'vx-item', petName));
     if (letters && letters.length) body.appendChild(badgeNode(letters));
