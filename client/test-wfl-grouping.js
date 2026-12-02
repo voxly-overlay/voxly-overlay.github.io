@@ -236,7 +236,9 @@ check('style.css: TRADER — центрированный компактный �
   assert.ok(/line-height:\s*1;/.test(body), 'line-height: 1 — без сдвига текста вниз');
   assert.ok(/font-size:\s*8px/.test(body), 'компактный шрифт 8px');
   assert.ok(/height:\s*12px/.test(body), 'высота 12px');
-  assert.ok(/vertical-align:\s*middle/.test(body), 'vertical-align: middle');
+  // 0.9.15: `middle` (и `-Npx`) опускал бейдж ниже ника. `vertical-align: <len>`
+  // ставит baseline бокса на baseline строки + len, значит нужен положительный сдвиг.
+  assert.ok(/vertical-align:\s*2\.5px/.test(body), 'vertical-align: 2.5px — центр бейджа на центре cap-height ника');
   assert.ok(/padding:\s*0 4px/.test(body), 'компактные отступы');
 });
 

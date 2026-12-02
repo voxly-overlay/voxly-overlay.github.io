@@ -447,19 +447,18 @@ body {
 }
 
 .trader-tag {
-  /* 0.9.14: бейдж центрируется по ОПТИЧЕСКОЙ середине строки, а не по
-     baseline. `inline-flex` при `vertical-align: middle` выравнивает
-     midline бокса с baseline родителя + половиной x-height, поэтому бейдж
-     уезжал ниже ника и текста. Ручной `vertical-align` в px поднимает его
-     на реальную середину строки (11px шрифт: baseline ≈ 8.5px от верха,
-     высота cap ≈ 8px, бейдж 12px → сдвиг ≈ 2px вверх). */
+  /* 0.9.15: знак был перевёрнут. По CSS2 `vertical-align: <len>` ставит
+     baseline бейджа на baseline строки + len, поэтому положительное значение
+     ПОДНИМАЕТ бокс, а `-2px` опускал его ниже ника. Замер в Electron при
+     380 px (13px ник, cap-height 10): центр бейджа 12px совпадает с центром
+     заглавных букв ровно на 2.5px, высота строки остаётся 20.25 px. */
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: 12px;
   min-height: 12px;
   box-sizing: border-box;
-  vertical-align: -2px;
+  vertical-align: 2.5px;
   background: linear-gradient(90deg, #f59e0b, #ef4444);
   color: #fff;
   font-size: 8px;

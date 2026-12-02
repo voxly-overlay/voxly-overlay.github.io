@@ -1161,8 +1161,8 @@ img { max-width: 100%; display: block; }
   padding: 0 4px;
   border-radius: 4px;
   margin-right: 4px;
-  /* Как в оверлее: оптическое центрирование по строке, не по baseline. */
-  vertical-align: -2px;
+  /* Как в оверлее (0.9.15): positive px = подъём, центр бейджа на центре cap-height. */
+  vertical-align: 2.5px;
   flex-shrink: 0;
 }
 

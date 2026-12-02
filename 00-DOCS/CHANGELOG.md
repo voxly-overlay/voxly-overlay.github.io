@@ -1,3 +1,26 @@
+## 2026-12-02 — v0.9.15: бейдж TRADER поднят на центр ника (хотфикс к 0.9.14)
+
+### 1. Что изменено
+
+1. **Исправлен знак вертикального сдвига бейджа `TRADER` (`client/renderer/style.css`, `site/style.css`).**
+   - В 0.9.14 стояло `vertical-align: -2px`, и бейдж опустился ЕЩЁ ниже: по CSS2 `vertical-align: <len>` ставит baseline бокса на baseline строки **+ len**, то есть положительное значение поднимает бокс, а отрицательное — опускает.
+   - Стало `vertical-align: 2.5px` у `.trader-tag` (оверлей) и `.vxl__badge-vip` (демо сайта).
+   - Значение подобрано замером `getBoundingClientRect()` в реальном собранном окне Electron (`dist/win-unpacked`, CDP, ширина 380 px): центр 12 px бейджа совпадает с центром cap-height заглавных букв ника (13 px, `line-height: 1.25`, cap-height 10 px) — `delta = 0.00` и в обычном сообщении, и в VIP-пузыре с градиентом.
+   - Высота строки сообщения осталась прежней — 20.25 px (в 0.9.14 из-за `-2px` она раздувалась до 22 px и бейдж «проваливался»).
+   - `padding`/`margin`/`height` бейджа не менялись, плотность ленты и переносы не затронуты.
+2. **Тесты.**
+   - `client/test-chat-ui.js`: проверка больше не принимает любой px — `BADGE_SHIFT_PX = 2.5` и явное требование `shift > 0` (отрицательный `vertical-align` опускает бейдж ниже baseline и валит тест), плюс паритет оверлей ↔ сайт по новому значению.
+   - `client/test-wfl-grouping.js`: устаревшая проверка `vertical-align: middle` (она и закрепляла неправильное выравнивание) заменена на `vertical-align: 2.5px`.
+   - `cd server && VALUES_DISABLE_REMOTE=1 npm test` — зелёный (exit 0).
+   - `cd client && npm test` — зелёный (18 файлов, 0 FAIL), включая новый замер.
+
+### 2. Сборка
+
+- `Voxly-Overlay.exe` — asar + IIFE-минификация, `build.portable.artifactName` без номера версии.
+- `Voxly-Overlay.exe`, 81 797 280 байт, PE `FileVersion` 0.9.15.
+- SHA-256: `77a62188dc39bd836b2ddf8744948d2a9d1483c7ffcb9e3881525665504e4537` — совпадает в `client/dist/`, `server/updates/`, `server/updates/latest.json`, `/api/version` и в теле GitHub-релиза.
+- Геометрия проверена на собранном приложении (UA `roblox-chat-overlay-client/0.9.15`): `vertical-align: 2.5px`, `tagCenter === capCenter` (93.5 / 93.5), `rowHeight 20.25`, `innerWidth 380`.
+
 ## 2026-12-02 — v0.9.14: чат без системной строки о смене сервера, бейдж TRADER по центру
 
 ### 1. Что изменено

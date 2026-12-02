@@ -84,6 +84,12 @@ check('staging/app.js: собранная копия тоже без строк�
 
 /* ===== 2. Бейдж TRADER по вертикальному центру =========================== */
 
+// `vertical-align: <len>` по CSS2 ставит baseline бейджа на baseline строки +
+// len. Положительный px ПОДНИМАЕТ бокс, `middle` и `-Npx` опускают его ниже
+// ника. Центр бейджа 12px совпадает с центром cap-height заглавных (13px ник,
+// line-height 1.25) при 2.5px — замерено в Electron при ширине 380px.
+const BADGE_SHIFT_PX = 2.5;
+
 function badgeAlignOk(file, selector, label) {
   const css = fs.readFileSync(file, 'utf8');
   const rule = cssRule(css, selector);
@@ -91,9 +97,13 @@ function badgeAlignOk(file, selector, label) {
   assert.ok(/display:\s*inline-flex/.test(rule), `${label}: бейдж не inline-flex`);
   assert.ok(/align-items:\s*center/.test(rule), `${label}: нет align-items: center`);
   assert.ok(/line-height:\s*1\b/.test(rule), `${label}: нет line-height: 1`);
-  assert.ok(/vertical-align:\s*-?2px/.test(rule), `${label}: vertical-align не -2px (бейдж уедет вниз)`);
   assert.ok(!/vertical-align:\s*middle/.test(rule), `${label}: остался vertical-align: middle`);
   assert.ok(/height:\s*12px/.test(rule), `${label}: высота бейджа изменилась (сдвинет строку)`);
+  const m = /vertical-align:\s*(-?[\d.]+)px/.exec(rule);
+  assert.ok(m, `${label}: нет vertical-align в px — бейдж не поднимется на центр cap-height`);
+  const shift = Number(m[1]);
+  assert.ok(shift > 0, `${label}: vertical-align ${shift}px опускает бейдж ниже базовой линии — нужен положительный сдвиг`);
+  assert.strictEqual(shift, BADGE_SHIFT_PX, `${label}: vertical-align ${shift}px вместо ${BADGE_SHIFT_PX}px`);
 }
 
 check('overlay style.css: .trader-tag центрирован по строке', () => {
@@ -111,7 +121,7 @@ check('site style.css: .vxl__badge-vip выровнен так же, как в �
 check('overlay и site: одинаковый vertical-align бейджа', () => {
   const a = cssRule(fs.readFileSync(path.join(RENDERER, 'style.css'), 'utf8'), '.trader-tag');
   const b = cssRule(fs.readFileSync(path.join(SITE, 'style.css'), 'utf8'), '.vxl__badge-vip');
-  const va = (rule) => (/vertical-align:\s*(-?2px)/.exec(rule) || [])[1];
+  const va = (rule) => (/vertical-align:\s*(-?[\d.]+)px/.exec(rule) || [])[1];
   assert.strictEqual(va(a), va(b), 'оверлей и демо разошлись по выравниванию бейджа');
 });
 
