@@ -29,7 +29,12 @@ const WINDOW_MS = 24 * 60 * 60 * 1000;          // повторная жалоб
 const MUTE_1H_MS = 60 * 60 * 1000;
 const MUTE_24H_MS = 24 * 60 * 60 * 1000;
 const FALSE_SUSPICIOUS = 3;                     // ≥3 отклонённых → флаг «частый жалобщик»
-const FALSE_BLOCK = 5;                          // ≥5 отклонённых → блок отправки на 24 ч
+const FALSE_BLOCK = 5;                          // ≥5 отклонённых → блок отправки (по лестнице 7 дн.)
+// 0.9.18: лестница санкций за ложные жалобы (счётчик HWID заявителя).
+const REPORT_BLOCK_1ST_MS = 24 * 60 * 60 * 1000;      // 2-я ложная → репорты заблокированы на 24 ч
+const REPORT_BLOCK_REPEAT_MS = 7 * 24 * 60 * 60 * 1000; // 3-я и далее → 7 дней
+const REPORTS_PER_DAY_MAX = 3;                  // не более 3 жалоб за 24 ч с одного HWID
+const SAME_TARGET_WINDOW_MS = 10 * 60 * 1000;   // не более 1 жалобы на игрока за 10 минут
 const CONTEXT_MESSAGES = 8;                     // контекст в карточке жалобы
 const MAX_RECORDS = 500;                        // кольцевой лимит файла жалоб
 const AUTO_ESCALATE_UNIQUE_HWID = 3;            // авто-эскалация только по уникальным HWID
@@ -124,7 +129,9 @@ function reporterEntry(key) {
       total: 0,
       falseReportsCount: 0,
       blockedUntil: 0,
-      lastFalseAt: null
+      lastFalseAt: null,
+      chatMuteUntil: 0,
+      pendingNotice: []
     };
   }
   return statsDb.reporters[key];
@@ -157,7 +164,9 @@ function getReporterState(who = {}, now = Date.now()) {
     blockedUntil,
     blocked: blockedUntil > 0,
     suspicious: falseReportsCount >= FALSE_SUSPICIOUS,
-    sentLast24h
+    sentLast24h,
+    // 0.9.18: статус для клиента (персональная плашка в окне жалобы).
+    chatMuteUntil: entry && entry.chatMuteUntil > now ? entry.chatMuteUntil : 0
   };
 }
 
@@ -180,9 +189,50 @@ function checkReporterAllowed(who = {}, now = Date.now()) {
 }
 
 /**
- * Не отправлял ли этот репортёр жалобу на этого игрока за последние 24 ч.
- * Совпадение — по HWID обвиняемого ИЛИ по нормализованному нику (обвиняемый мог
- * переподключиться без HWID).
+ * Не отправлял ли этот репортёр жалобу на этого игрока за последние 10 минут.
+ * Совпадение — по HWID обвиняемого ИЛИ по нормализованному нику.
+ */
+function checkSameTargetCooldown(who = {}, target = {}, now = Date.now()) {
+  const key = reporterKeyFor(who.hwid, who.ip);
+  const targetHwid = String(target.hwid || '');
+  const targetName = String(target.username || '').toLowerCase();
+  const recent = db.reports.find((r) => {
+    if (r.reporter.key !== key) return false;
+    if (r.at < now - SAME_TARGET_WINDOW_MS) return false;
+    const sameHwid = Boolean(targetHwid) && r.target.hwid === targetHwid;
+    const sameName = Boolean(targetName) && String(r.target.username || '').toLowerCase() === targetName;
+    return sameHwid || sameName;
+  });
+  if (!recent) return { ok: true };
+  const retryAfterMs = recent.at + SAME_TARGET_WINDOW_MS - now;
+  return {
+    ok: false,
+    code: 'REPORT_COOLDOWN',
+    reason: `На этого игрока уже отправлена жалоба. Повторно можно через ~${Math.max(1, Math.ceil(retryAfterMs / 60000))} мин.`,
+    retryAfterMs
+  };
+}
+
+/** Не превышен ли суточный лимит жалоб (3 за 24 ч с одного HWID). */
+function checkDailyLimit(who = {}, now = Date.now()) {
+  const key = reporterKeyFor(who.hwid, who.ip);
+  const sent = db.reports.filter((r) => r.reporter.key === key && r.at > now - WINDOW_MS);
+  if (sent.length < REPORTS_PER_DAY_MAX) return { ok: true, sent: sent.length, limit: REPORTS_PER_DAY_MAX };
+  const oldest = sent.reduce((min, r) => Math.min(min, r.at), now);
+  const retryAfterMs = Math.max(60000, oldest + WINDOW_MS - now);
+  return {
+    ok: false,
+    code: 'REPORT_LIMIT',
+    reason: `Лимит жалоб: не более ${REPORTS_PER_DAY_MAX} за 24 ч. Следующая будет доступна через ~${Math.ceil(retryAfterMs / 3600000)} ч.`,
+    retryAfterMs,
+    sent: sent.length,
+    limit: REPORTS_PER_DAY_MAX
+  };
+}
+
+/**
+ * Не отправлял ли этот репортёр жалобу на этого игрока за последние 10 минут.
+ * Совпадение — по HWID обвиняемого ИЛИ по нормализованному нику.
  */
 function checkDuplicate(who = {}, target = {}, now = Date.now()) {
   const key = reporterKeyFor(who.hwid, who.ip);
@@ -190,17 +240,17 @@ function checkDuplicate(who = {}, target = {}, now = Date.now()) {
   const targetName = String(target.username || '').toLowerCase();
   const duplicate = db.reports.find((r) => {
     if (r.reporter.key !== key) return false;
-    if (r.at < now - WINDOW_MS) return false;
+    if (r.at < now - SAME_TARGET_WINDOW_MS) return false;
     const sameHwid = Boolean(targetHwid) && r.target.hwid === targetHwid;
     const sameName = Boolean(targetName) && String(r.target.username || '').toLowerCase() === targetName;
     return sameHwid || sameName;
   });
   if (!duplicate) return { ok: true };
-  const retryAfterMs = duplicate.at + WINDOW_MS - now;
+  const retryAfterMs = duplicate.at + SAME_TARGET_WINDOW_MS - now;
   return {
     ok: false,
     code: 'DUPLICATE_REPORT',
-    reason: `Вы уже жаловались на этого игрока меньше 24 ч назад. Повторно можно через ~${Math.ceil(retryAfterMs / 3600000)} ч.`,
+    reason: `Вы уже жаловались на этого игрока меньше 10 мин назад. Повторно можно через ~${Math.max(1, Math.ceil(retryAfterMs / 60000))} мин.`,
     retryAfterMs
   };
 }
@@ -240,6 +290,34 @@ function shouldFlagSuspicious(who = {}, now = Date.now()) {
     (r) => r.reporter.key === state.key && r.at > now - WINDOW_MS
   ).length;
   return state.suspicious || recent >= 5;
+}
+
+/* ===== False-report penalty ladder (0.9.18) ============================== */
+
+const FALSE_LADDER_STEPS = [
+  // falseIndex — счётчик ложных жалоб ПОСЛЕ текущего отклонения.
+  { falseIndex: 1, action: 'WARN', muteMs: 0, reportBlockMs: 0, label: 'Предупреждение (1/3)' },
+  { falseIndex: 2, action: 'MUTE_1H', muteMs: MUTE_1H_MS, reportBlockMs: REPORT_BLOCK_1ST_MS, label: 'Мут 1 ч. + запрет репортов 24 ч.' },
+  { falseIndex: 3, action: 'MUTE_24H', muteMs: MUTE_24H_MS, reportBlockMs: REPORT_BLOCK_REPEAT_MS, label: 'Мут 24 ч. + запрет репортов 7 дн.' }
+];
+
+/**
+ * Какая мера будет применена к заявителю, если жалоба по его счётчику
+ * ложных окажется ложной. Используется и для превью в админке.
+ * @param {number} falseCount текущее число отклонённых как ложные
+ * @returns {{falseIndex:number, action:string, muteMs:number, reportBlockMs:number, label:string, next:boolean}}
+ */
+function previewFalsePenalty(falseCount = 0) {
+  const index = Math.max(1, Math.floor(Number(falseCount) || 0) + 1);
+  const step = index >= 3 ? FALSE_LADDER_STEPS[2] : FALSE_LADDER_STEPS[index - 1];
+  return { ...step, falseIndex: index };
+}
+
+/** Человекочитаемый срок из миллисекунд («24 ч.», «7 дн.»). */
+function formatDuration(ms) {
+  const value = Number(ms) || 0;
+  if (value >= 24 * 60 * 60 * 1000) return `${Math.round(value / (24 * 60 * 60 * 1000))} дн.`;
+  return `${Math.max(1, Math.round(value / (60 * 60 * 1000)))} ч.`;
 }
 
 /* ===== Ladder ============================================================= */
@@ -321,10 +399,17 @@ function findReport(id) {
 }
 
 /**
- * Отклонить как ложную: жалоба закрыта, обвиняемый без санкций,
- * у отправителя falseReportsCount + 1, при ≥5 — блок отправки на 24 ч.
+ * Отклонить жалобу.
+ *  * withPenalty = true  (по умолчанию) — ложная: счётчик заявителя +1 и
+ *    автоматическая мера по лестнице (предупреждение → мут 1 ч + блок
+ *    репортов 24 ч → мут 24 ч + блок репортов 7 дн.).
+ *  * withPenalty = false — «Отклонить (без штрафа)»: жалоба закрыта как
+ *    отклонённая, счётчик и мут не меняются (спорные ситуации).
+ * Уведомление заявителю складывается в очередь и доставляется сервером
+ * (сразу, если он онлайн, иначе при следующем подключении).
  */
-function rejectReport(id, now = Date.now()) {
+function rejectReport(id, now = Date.now(), options = {}) {
+  const withPenalty = options.withPenalty !== false;
   const record = findReport(id);
   if (!record) return { ok: false, code: 'NOT_FOUND', reason: 'Жалоба не найдена.' };
   if (record.status !== 'open') return { ok: false, code: 'ALREADY_CLOSED', reason: 'Жалоба уже закрыта.' };
@@ -334,22 +419,139 @@ function rejectReport(id, now = Date.now()) {
   record.resolvedBy = 'admin';
 
   const entry = reporterEntry(record.reporter.key);
+
+  if (!withPenalty) {
+    record.punishment = { action: 'NONE', label: 'Отклонена без штрафа' };
+    saveReports();
+    return {
+      ok: true,
+      report: record,
+      penalty: null,
+      reporterFalseCount: Number(entry.falseReportsCount) || 0,
+      chatMuteUntil: entry.chatMuteUntil > now ? entry.chatMuteUntil : 0,
+      reporterBlockedUntil: entry.blockedUntil > now ? entry.blockedUntil : 0,
+      blocked: false,
+      notice: null
+    };
+  }
+
   entry.falseReportsCount = Number(entry.falseReportsCount || 0) + 1;
   entry.lastFalseAt = new Date(now).toISOString();
-  let blocked = false;
-  if (entry.falseReportsCount >= FALSE_BLOCK && !(entry.blockedUntil > now)) {
-    entry.blockedUntil = now + WINDOW_MS;
-    blocked = true;
+
+  const penalty = previewFalsePenalty(entry.falseReportsCount - 1);
+  if (penalty.muteMs > 0) {
+    entry.chatMuteUntil = Math.max(Number(entry.chatMuteUntil) || 0, now + penalty.muteMs);
   }
+  if (penalty.reportBlockMs > 0) {
+    entry.blockedUntil = Math.max(Number(entry.blockedUntil) || 0, now + penalty.reportBlockMs);
+  }
+
+  const notice = {
+    code: 'FALSE_REPORT_PENALTY',
+    falseCount: entry.falseReportsCount,
+    level: penalty.action,
+    reportId: record.id,
+    at: new Date(now).toISOString(),
+    reason: buildFalsePenaltyNotice(penalty, entry.falseReportsCount)
+  };
+  if (!Array.isArray(entry.pendingNotice)) entry.pendingNotice = [];
+  entry.pendingNotice.push(notice);
+  if (entry.pendingNotice.length > 5) entry.pendingNotice.splice(0, entry.pendingNotice.length - 5);
+
+  record.punishment = {
+    action: penalty.action,
+    label: penalty.label,
+    falseIndex: penalty.falseIndex,
+    muteUntil: entry.chatMuteUntil > now ? entry.chatMuteUntil : 0,
+    reportBlockUntil: entry.blockedUntil > now ? entry.blockedUntil : 0
+  };
+
   saveStats();
   saveReports();
 
   return {
     ok: true,
     report: record,
+    penalty,
     reporterFalseCount: entry.falseReportsCount,
     reporterBlockedUntil: entry.blockedUntil > now ? entry.blockedUntil : 0,
-    blocked
+    chatMuteUntil: entry.chatMuteUntil > now ? entry.chatMuteUntil : 0,
+    blocked: entry.blockedUntil > now,
+    notice
+  };
+}
+
+/** Текст уведомления заявителю о мере за ложную жалобу. */
+function buildFalsePenaltyNotice(penalty, falseCount) {
+  if (penalty.action === 'WARN') {
+    return `⚠️ Ложная жалоба отклонена модератором. Ложных жалоб: ${falseCount}/3. `
+      + 'Повторная приведёт к муту на 1 ч. и блокировке репортов на 24 ч.';
+  }
+  if (penalty.action === 'MUTE_1H') {
+    return `⛔ Ложные жалобы: ${falseCount}/3. Модератор отклонил вашу жалобу как ложную. `
+      + `Вы в муте на 1 ч., отправка жалоб запрещена на ${formatDuration(penalty.reportBlockMs)}.`;
+  }
+  return `⛔ Ложные жалобы: ${falseCount}. Модератор отклонил вашу жалобу как ложную. `
+    + `Вы в муте на 24 ч., отправка жалоб запрещена на ${formatDuration(penalty.reportBlockMs)}.`;
+}
+
+/** Забрать (и очистить) отложенные уведомления о санкциях за ложные жалобы. */
+function takePendingNotices(who = {}, now = Date.now(), persist = true) {
+  const key = reporterKeyFor(who.hwid, who.ip);
+  const entry = statsDb.reporters[key];
+  if (!entry || !Array.isArray(entry.pendingNotice) || !entry.pendingNotice.length) return [];
+  const notices = entry.pendingNotice.slice();
+  entry.pendingNotice = [];
+  if (persist) saveStats();
+  return notices.map((n) => ({ ...n, tookAt: now }));
+}
+
+/** Есть ли у репортёра отложенные уведомления (без очистки). */
+function peekPendingNotices(who = {}) {
+  const key = reporterKeyFor(who.hwid, who.ip);
+  const entry = statsDb.reporters[key];
+  return entry && Array.isArray(entry.pendingNotice) ? entry.pendingNotice.slice() : [];
+}
+
+/**
+ * Убирает из очереди уведомления по указанным id жалоб (их уже доставили
+ * живому заявителю). Новые уведомления не затрагивает — гонка «отклонили,
+ * пока заявитель переподключался» не теряет предупреждение.
+ */
+function clearPendingNoticesFor(who = {}, reportIds = []) {
+  const key = reporterKeyFor(who.hwid, who.ip);
+  const entry = statsDb.reporters[key];
+  if (!entry || !Array.isArray(entry.pendingNotice)) return 0;
+  const ids = new Set(reportIds.filter(Boolean));
+  if (!ids.size) return 0;
+  const before = entry.pendingNotice.length;
+  entry.pendingNotice = entry.pendingNotice.filter((n) => !ids.has(n.reportId));
+  const removed = before - entry.pendingNotice.length;
+  if (removed > 0) saveStats();
+  return removed;
+}
+
+/** Блокирующий мут в чате, наложенный лестницей ложных жалоб. */
+function falseReportMuteUntilFor(hwid, now = Date.now()) {
+  if (!hwid) return 0;
+  const entry = statsDb.reporters[String(hwid).slice(0, 160)];
+  return entry && entry.chatMuteUntil > now ? entry.chatMuteUntil : 0;
+}
+
+/**
+ * Статус репортов для клиента (auth/report_status):
+ * сколько ложных, сколько отправлено за 24 ч, активные запреты и мут.
+ */
+function reportStatusFor(who = {}, now = Date.now()) {
+  const state = getReporterState(who, now);
+  return {
+    falseReportsCount: state.falseReportsCount,
+    limit: REPORTS_PER_DAY_MAX,
+    sentLast24h: state.sentLast24h,
+    blocked: state.blocked,
+    blockedUntil: state.blockedUntil,
+    chatMuteUntil: state.chatMuteUntil,
+    suspicious: state.suspicious
   };
 }
 
@@ -433,6 +635,10 @@ module.exports = {
   MUTE_24H_MS,
   FALSE_SUSPICIOUS,
   FALSE_BLOCK,
+  REPORT_BLOCK_1ST_MS,
+  REPORT_BLOCK_REPEAT_MS,
+  REPORTS_PER_DAY_MAX,
+  SAME_TARGET_WINDOW_MS,
   CONTEXT_MESSAGES,
   AUTO_ESCALATE_UNIQUE_HWID,
   CLOSED_STATUSES,
@@ -440,10 +646,20 @@ module.exports = {
   getReporterState,
   checkReporterAllowed,
   checkDuplicate,
+  checkSameTargetCooldown,
+  checkDailyLimit,
   uniqueReportersFor,
   confirmedViolationsFor,
   shouldFlagSuspicious,
   nextLadderStep,
+  previewFalsePenalty,
+  buildFalsePenaltyNotice,
+  formatDuration,
+  takePendingNotices,
+  peekPendingNotices,
+  clearPendingNoticesFor,
+  falseReportMuteUntilFor,
+  reportStatusFor,
   addReport,
   findReport,
   rejectReport,

@@ -182,7 +182,9 @@ function muteUntilFor(user) {
   const byHwid = user.hwid ? (mutedHwids.get(user.hwid) || 0) : 0;
   const byName = user.username ? (mutedUsernames.get(user.username.toLowerCase()) || 0) : 0;
   const byIp = user.ip ? (bannedIps.get(user.ip) || 0) : 0;
-  return Math.max(byHwid, byName, byIp);
+  // 0.9.18: мут, наложенный лестницей за ложные жалобы (живёт в report-stats.json).
+  const byFalse = user.hwid ? reportsService.falseReportMuteUntilFor(user.hwid) : 0;
+  return Math.max(byHwid, byName, byIp, byFalse);
 }
 
 /** Постоянный бан по HWID или IP (выдан из админки). */
@@ -654,14 +656,50 @@ app.post('/api/admin/reports/:id/:action', requireAdmin, (req, res) => {
   const now = Date.now();
 
   try {
-    if (action === 'reject') {
-      const result = reportsService.rejectReport(record.id, now);
+    if (action === 'reject' || action === 'reject-no-penalty') {
+      const withPenalty = action === 'reject';
+      const result = reportsService.rejectReport(record.id, now, { withPenalty });
       if (!result.ok) {
         res.status(409).json(result);
         return;
       }
-      console.log(`[admin] жалоба ${record.id} отклонена как ложная (у отправителя ${result.reporterFalseCount})`);
-      res.json({ ok: true, action, ...result, stats: reportsService.stats() });
+
+      let delivered = false;
+      if (withPenalty && result.notice) {
+        // Заявитель онлайн → уведомление сразу; офлайн → очередь в report-stats.json,
+        // сервер отдаст её в `joined` при следующем подключении.
+        const reporterHwid = record.reporter.hwid || '';
+        const reporterName = String(record.reporter.username || '').toLowerCase();
+        for (const [sid, u] of users) {
+          const isReporter = (reporterHwid && u.hwid === reporterHwid)
+            || (reporterName && u.username.toLowerCase() === reporterName);
+          if (!isReporter) continue;
+          io.to(sid).emit('system_warn', {
+            code: 'FALSE_REPORT_PENALTY',
+            falseCount: result.notice.falseCount,
+            level: result.notice.level,
+            mutedUntil: result.chatMuteUntil || 0,
+            blockedUntil: result.reporterBlockedUntil || 0,
+            reason: result.notice.reason
+          });
+          if (result.chatMuteUntil > now) {
+            io.to(sid).emit('you_muted', {
+              until: result.chatMuteUntil,
+              reason: 'Модератор: ложные жалобы. Отправка сообщений и жалоб ограничена.'
+            });
+          }
+          delivered = true;
+        }
+        // Доставленное сразу уведомление не нужно повторять при следующем входе.
+        if (delivered) reportsService.clearPendingNoticesFor({ hwid: reporterHwid, ip: record.reporter.ip }, [record.id]);
+        console.log(
+          `[admin] жалоба ${record.id} отклонена как ложная: у отправителя ${result.reporterFalseCount} ` +
+          `(${result.penalty ? result.penalty.label : '—'}, ${delivered ? 'уведомление доставлено' : 'уведомление отложено'})`
+        );
+      } else {
+        console.log(`[admin] жалоба ${record.id} отклонена без штрафа`);
+      }
+      res.json({ ok: true, action, delivered, ...result, stats: reportsService.stats() });
       return;
     }
 
@@ -788,6 +826,8 @@ io.on('connection', (socket) => {
     trader: traderService.getStatusForHwid(user.hwid),
     frameStyle: user.frameStyle,
     referral: referralService.getStatus(user.hwid),
+    reportStatus: reportsService.reportStatusFor({ hwid: user.hwid, ip: user.ip }),
+    pendingFalseNotices: reportsService.takePendingNotices({ hwid: user.hwid, ip: user.ip }),
     totalOnline: totalOnlineCount()
   });
 
@@ -1157,6 +1197,18 @@ io.on('connection', (socket) => {
     console.log(`[switch] ${current.username}: ${oldPlaceId}/${oldJobId} -> ${current.placeId}/${current.jobId}`);
   });
 
+  socket.on('report_status', (_payload, ack) => {
+    const current = users.get(socket.id);
+    const respond = (result) => {
+      if (typeof ack === 'function') ack(result);
+      return result;
+    };
+    if (!current) return respond({ ok: false, code: 'NO_USER' });
+    const status = reportsService.reportStatusFor({ hwid: current.hwid, ip: current.ip });
+    console.log(`[report] статус для ${current.username}: ложных=${status.falseReportsCount} за24ч=${status.sentLast24h} блок=${status.blockedUntil ? 'да' : 'нет'}`);
+    return respond({ ok: true, ...status });
+  });
+
   socket.on('report_user', (payload = {}, ack) => {
     const reporter = users.get(socket.id);
     if (!reporter) {
@@ -1203,11 +1255,11 @@ io.on('connection', (socket) => {
     );
     if (!allowed.ok) {
       socket.emit('system_warn', { code: allowed.code, reason: allowed.reason, retryAfterMs: allowed.retryAfterMs });
-      if (typeof ack === 'function') ack(allowed);
+      if (typeof ack === 'function') ack({ ...allowed, reportStatus: reportsService.reportStatusFor({ hwid: reporter.hwid, ip: reporter.ip }, now) });
       return;
     }
 
-    // 2) Один HWID/IP — не чаще одной жалобы на игрока в 24 ч.
+    // 2) Не более 1 жалобы на одного игрока за 10 минут.
     const duplicate = reportsService.checkDuplicate(
       { hwid: reporter.hwid, ip: reporter.ip },
       { username: targetUsername, hwid: targetHwid },
@@ -1215,7 +1267,15 @@ io.on('connection', (socket) => {
     );
     if (!duplicate.ok) {
       socket.emit('system_warn', { code: duplicate.code, reason: duplicate.reason, retryAfterMs: duplicate.retryAfterMs });
-      if (typeof ack === 'function') ack(duplicate);
+      if (typeof ack === 'function') ack({ ...duplicate, reportStatus: reportsService.reportStatusFor({ hwid: reporter.hwid, ip: reporter.ip }, now) });
+      return;
+    }
+
+    // 3) Не более 3 жалоб за 24 ч с одного HWID (анти-спам).
+    const daily = reportsService.checkDailyLimit({ hwid: reporter.hwid, ip: reporter.ip }, now);
+    if (!daily.ok) {
+      socket.emit('system_warn', { code: daily.code, reason: daily.reason, retryAfterMs: daily.retryAfterMs });
+      if (typeof ack === 'function') ack({ ...daily, reportStatus: reportsService.reportStatusFor({ hwid: reporter.hwid, ip: reporter.ip }, now) });
       return;
     }
 
@@ -1313,7 +1373,8 @@ io.on('connection', (socket) => {
         count: uniqueHwidReporters,
         uniqueReporters: uniqueReporters.size,
         autoBan: escalated,
-        reportId: record.id
+        reportId: record.id,
+        reportStatus: reportsService.reportStatusFor({ hwid: reporter.hwid, ip: reporter.ip }, now)
       });
     }
   });

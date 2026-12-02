@@ -684,6 +684,49 @@ body {
   margin-top: 4px;
 }
 
+/* 0.9.18: предупреждение о ложных жалобах + персональный статус репортов.
+   Ширина модалки — 380 px, поэтому плашка компактная и без горизонталей. */
+.report-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+  font-size: 10.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.report-warning strong {
+  color: #fbbf24;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.report-user-status {
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+  font-size: 10.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.report-user-status.is-warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fde68a;
+}
+
+.report-user-status[hidden] {
+  display: none;
+}
+
 /* Модальное окно подписки TRADER */
 .trader-modal {
   display: none;

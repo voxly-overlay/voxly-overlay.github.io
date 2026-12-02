@@ -179,6 +179,131 @@ check('reports: clearClosed удаляет закрытые и сохраняе�
   assert.strictEqual(reportsService.stats().open, 1);
 });
 
+/* ===== 1b. 0.9.18: лестница за ложные жалобы, лимиты, уведомления ======== */
+
+function addReportAt(reporter, target, at) {
+  return reportsService.addReport({ at, reporter, target, reason: 'fake', context: [] });
+}
+
+check('reports 0.9.18: previewFalsePenalty — 1/3 предупреждение, 2/3 мут 1 ч + 24 ч, 3/3 мут 24 ч + 7 дн', () => {
+  const first = reportsService.previewFalsePenalty(0);
+  assert.strictEqual(first.action, 'WARN');
+  assert.strictEqual(first.muteMs, 0);
+  assert.ok(/1\/3/.test(first.label), first.label);
+  const second = reportsService.previewFalsePenalty(1);
+  assert.strictEqual(second.action, 'MUTE_1H');
+  assert.strictEqual(second.muteMs, reportsService.MUTE_1H_MS);
+  assert.strictEqual(second.reportBlockMs, 24 * 60 * 60 * 1000);
+  const third = reportsService.previewFalsePenalty(2);
+  assert.strictEqual(third.action, 'MUTE_24H');
+  assert.strictEqual(third.muteMs, reportsService.MUTE_24H_MS);
+  assert.strictEqual(third.reportBlockMs, 7 * 24 * 60 * 60 * 1000);
+  assert.strictEqual(reportsService.previewFalsePenalty(9).action, 'MUTE_24H', '4th+ stays on 24h/7d');
+});
+
+check('reports 0.9.18: ложные жалобы 1 → 2 → 3 эскалируют мут и запрет репортов по HWID', () => {
+  resetFiles();
+  const now = Date.now();
+  const reporter = { username: 'Liar', hwid: 'hw-liar-ladder', ip: '10.4.0.1' };
+  const ids = [0, 1, 2].map((i) => addReportAt(reporter, { username: `V${i}`, hwid: `hw-vl${i}` }, now + i * 60 * 60 * 1000).id);
+
+  const first = reportsService.rejectReport(ids[0], now + 10000);
+  assert.strictEqual(first.penalty.action, 'WARN');
+  assert.strictEqual(first.reporterFalseCount, 1);
+  assert.strictEqual(first.chatMuteUntil, 0, 'first false report must not mute');
+  assert.strictEqual(first.reporterBlockedUntil, 0, 'first false report must not block');
+  assert.strictEqual(reportsService.falseReportMuteUntilFor('hw-liar-ladder', now + 10000), 0);
+
+  const second = reportsService.rejectReport(ids[1], now + 2 * 60 * 60 * 1000);
+  assert.strictEqual(second.penalty.action, 'MUTE_1H');
+  assert.strictEqual(second.reporterFalseCount, 2);
+  const mute1 = reportsService.falseReportMuteUntilFor('hw-liar-ladder', now + 2 * 60 * 60 * 1000);
+  assert.ok(mute1 > 0, 'second false report must mute');
+  const muteLeft = mute1 - (now + 2 * 60 * 60 * 1000);
+  assert.ok(Math.abs(muteLeft - reportsService.MUTE_1H_MS) < 5000, 'mute must last ~1 h, got ' + muteLeft);
+  const blockLeft = second.reporterBlockedUntil - (now + 2 * 60 * 60 * 1000);
+  assert.ok(Math.abs(blockLeft - 24 * 60 * 60 * 1000) < 5000, 'report block must last ~24 h');
+
+  const third = reportsService.rejectReport(ids[2], now + 3 * 60 * 60 * 1000);
+  assert.strictEqual(third.penalty.action, 'MUTE_24H');
+  assert.strictEqual(third.reporterFalseCount, 3);
+  const blockLeft3 = third.reporterBlockedUntil - (now + 3 * 60 * 60 * 1000);
+  assert.ok(Math.abs(blockLeft3 - 7 * 24 * 60 * 60 * 1000) < 5000, 'report block must last ~7 d');
+
+  // Статус, который увидит клиент.
+  const status = reportsService.reportStatusFor(reporter, now + 3 * 60 * 60 * 1000 + 1000);
+  assert.strictEqual(status.falseReportsCount, 3);
+  assert.strictEqual(status.blocked, true);
+  assert.ok(status.chatMuteUntil > 0);
+});
+
+check('reports 0.9.18: «Отклонить без штрафа» не меняет счётчик, мут и блок', () => {
+  resetFiles();
+  const now = Date.now();
+  const reporter = { username: 'Maybe', hwid: 'hw-nopenalty', ip: '10.4.1.1' };
+  const record = addReportAt(reporter, { username: 'T', hwid: 'hw-t' }, now);
+  const result = reportsService.rejectReport(record.id, now + 1000, { withPenalty: false });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.report.status, 'rejected');
+  assert.strictEqual(result.reporterFalseCount, 0);
+  assert.strictEqual(result.chatMuteUntil, 0);
+  assert.strictEqual(result.reporterBlockedUntil, 0);
+  assert.strictEqual(result.notice, null);
+  assert.strictEqual(reportsService.peekPendingNotices(reporter).length, 0, 'no notice for no-penalty reject');
+  assert.strictEqual(reportsService.findReport(record.id).punishment.label, 'Отклонена без штрафа');
+});
+
+check('reports 0.9.18: уведомление о санкции копится, если заявитель офлайн', () => {
+  resetFiles();
+  const now = Date.now();
+  const reporter = { username: 'Offline', hwid: 'hw-offline', ip: '10.4.2.1' };
+  const record = addReportAt(reporter, { username: 'X', hwid: 'hw-x' }, now);
+  reportsService.rejectReport(record.id, now + 1000);
+  const pending = reportsService.peekPendingNotices(reporter);
+  assert.strictEqual(pending.length, 1);
+  assert.strictEqual(pending[0].code, 'FALSE_REPORT_PENALTY');
+  assert.ok(/Ложн/.test(pending[0].reason), pending[0].reason);
+
+  const taken = reportsService.takePendingNotices(reporter, now + 2000);
+  assert.strictEqual(taken.length, 1);
+  assert.strictEqual(reportsService.peekPendingNotices(reporter).length, 0, 'notice must be consumed once');
+});
+
+check('reports 0.9.18: лимит 3 жалобы за 24 ч с одного HWID', () => {
+  resetFiles();
+  const now = Date.now();
+  const reporter = { username: 'Spammer', hwid: 'hw-spam', ip: '10.4.3.1' };
+  for (let i = 0; i < 3; i += 1) {
+    assert.strictEqual(reportsService.checkDailyLimit(reporter, now + i).ok, true);
+    addReportAt(reporter, { username: `S${i}`, hwid: `hw-s${i}` }, now + i);
+  }
+  const denied = reportsService.checkDailyLimit(reporter, now + 1000);
+  assert.strictEqual(denied.ok, false);
+  assert.strictEqual(denied.code, 'REPORT_LIMIT');
+  assert.ok(denied.retryAfterMs > 23 * 60 * 60 * 1000, 'limit should reset in ~24 h');
+  assert.ok(/3 за 24/.test(denied.reason), denied.reason);
+  // Другой HWID лимит не наследует.
+  assert.strictEqual(reportsService.checkDailyLimit({ hwid: 'hw-other', ip: '10.4.3.2' }, now + 1000).ok, true);
+  // Через сутки лимит снова открыт.
+  assert.strictEqual(reportsService.checkDailyLimit(reporter, now + DAY + 2000).ok, true);
+});
+
+check('reports 0.9.18: повторный репорт на того же игрока в 10 минут блокируется', () => {
+  resetFiles();
+  const now = Date.now();
+  const reporter = { username: 'Again', hwid: 'hw-again', ip: '10.4.4.1' };
+  const target = { username: 'Same', hwid: 'hw-same' };
+  assert.strictEqual(reportsService.checkDuplicate(reporter, target, now).ok, true);
+  addReportAt(reporter, target, now);
+  const dup = reportsService.checkDuplicate(reporter, target, now + 5 * 60 * 1000);
+  assert.strictEqual(dup.ok, false);
+  assert.strictEqual(dup.code, 'DUPLICATE_REPORT');
+  assert.ok(dup.retryAfterMs <= 5 * 60 * 1000, 'window is 10 min, got ' + dup.retryAfterMs);
+  assert.strictEqual(reportsService.checkDuplicate(reporter, target, now + 10 * 60 * 1000 + 1000).ok, true);
+  // Другая цель — не блокируется.
+  assert.strictEqual(reportsService.checkDuplicate(reporter, { username: 'Other', hwid: 'hw-o' }, now + 1000).ok, true);
+});
+
 check('reports: reports.json и report-stats.json закрыты в .gitignore', () => {
   const gitignore = fs.readFileSync(path.join(__dirname, '..', '.gitignore'), 'utf8');
   assert.ok(/server\/data\/\*\.json/.test(gitignore), 'server/data/*.json must be ignored');
@@ -379,7 +504,166 @@ async function runLive() {
     assert.strictEqual(rejected.json.reporterFalseCount, 1);
     const row = rejected.json.report;
     assert.strictEqual(row.status, 'rejected');
+    // 0.9.18: первая ложная — только предупреждение, без мута и блока.
+    assert.strictEqual(rejected.json.penalty.action, 'WARN');
+    assert.strictEqual(rejected.json.chatMuteUntil, 0);
+    assert.strictEqual(rejected.json.reporterBlockedUntil, 0);
+    assert.strictEqual(rejected.json.delivered, true, 'online reporter must receive the notice immediately');
   });
+
+  // 0.9.18: живое уведомление о санкции + вторая ложная → мут 1 ч + блок 24 ч.
+  const lieRep2 = await connect('hw-lie2', 'LiarTwo', '10.6.5.1');
+  const lieStatus = await emitAck(lieRep2.socket, 'report_status', {});
+  check('live: report_status отдаёт счётчик и лимит по HWID', () => {
+    assert.strictEqual(lieStatus.ok, true);
+    assert.strictEqual(lieStatus.falseReportsCount, 0);
+    assert.strictEqual(lieStatus.limit, 3);
+    assert.strictEqual(lieStatus.blocked, false);
+  });
+
+  const lie2target = await connect('hw-lie2-target', 'Innocent2', '10.6.5.2');
+  const lie2Report = await emitAck(lieRep2.socket, 'report_user', {
+    targetUsername: 'Innocent2', targetHwid: 'hw-lie2-target', reason: 'FAKE', channel: 'server'
+  });
+  // Первое отклонение — предупреждение, доставляется системным сообщением.
+  const penaltyWarn = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 6000);
+    lieRep2.socket.once('system_warn', (data) => {
+      if (data && data.code === 'FALSE_REPORT_PENALTY') { clearTimeout(timer); resolve(data); }
+    });
+    request('POST', `/api/admin/reports/${lie2Report.reportId}/reject`, {}, token);
+  });
+  check('live: уведомление о ложной жалобе доставляется заявителю онлайн', () => {
+    assert.ok(penaltyWarn, 'FALSE_REPORT_PENALTY not delivered');
+    assert.strictEqual(penaltyWarn.falseCount, 1);
+    assert.ok(/Ложн/.test(penaltyWarn.reason), penaltyWarn.reason);
+  });
+
+  const lie2b = await emitAck(lieRep2.socket, 'report_user', {
+    targetUsername: 'Innocent3', targetHwid: 'hw-lie2-target3', reason: 'FAKE', channel: 'server'
+  });
+  const secondPenalty = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 6000);
+    lieRep2.socket.once('system_warn', (data) => {
+      if (data && data.code === 'FALSE_REPORT_PENALTY') { clearTimeout(timer); resolve(data); }
+    });
+    request('POST', `/api/admin/reports/${lie2b.reportId}/reject`, {}, token);
+  });
+  check('live: вторая ложная жалоба → мут 1 ч и запрет репортов 24 ч', () => {
+    assert.ok(secondPenalty, 'second penalty not delivered');
+    assert.strictEqual(secondPenalty.falseCount, 2);
+    assert.strictEqual(secondPenalty.level, 'MUTE_1H');
+    assert.ok(secondPenalty.mutedUntil > Date.now(), 'mute must be active');
+    assert.ok(secondPenalty.blockedUntil - Date.now() > 23 * 60 * 60 * 1000, 'report block ~24 h');
+  });
+
+  const muteAfterFalse = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 6000);
+    lieRep2.socket.once('system_warn', (data) => { clearTimeout(timer); resolve(data); });
+    lieRep2.socket.emit('chat_message', { text: 'Проверка мута за ложные жалобы', channel: 'server' }, () => {});
+  });
+  check('live: мут за ложные жалобы блокирует сообщения', () => {
+    assert.ok(muteAfterFalse, 'no system_warn');
+    assert.strictEqual(muteAfterFalse.code, 'MUTED');
+  });
+
+  const blockedReport = await emitAck(lieRep2.socket, 'report_user', {
+    targetUsername: 'Innocent2', targetHwid: 'hw-lie2-target', reason: 'FAKE', channel: 'server'
+  });
+  check('live: активный запрет репортов отклоняет новую жалобу', () => {
+    assert.strictEqual(blockedReport.ok, false);
+    assert.strictEqual(blockedReport.code, 'REPORTER_BLOCKED');
+    assert.ok(blockedReport.retryAfterMs > 23 * 60 * 60 * 1000);
+    assert.strictEqual(blockedReport.reportStatus.falseReportsCount, 2);
+  });
+
+  const statusAfter = await emitAck(lieRep2.socket, 'report_status', {});
+  check('live: report_status показывает активный запрет', () => {
+    assert.strictEqual(statusAfter.ok, true);
+    assert.strictEqual(statusAfter.falseReportsCount, 2);
+    assert.strictEqual(statusAfter.blocked, true);
+    assert.ok(statusAfter.blockedUntil > Date.now());
+  });
+
+  // «Отклонить без штрафа» — счётчик не меняется, уведомление не уходит.
+  const freeRep = await connect('hw-free-rep', 'FreeReporter', '10.6.7.1');
+  const freeTarget = await connect('hw-free-target', 'JustOk', '10.6.7.2');
+  const freeReport = await emitAck(freeRep.socket, 'report_user', {
+    targetUsername: 'JustOk', targetHwid: 'hw-free-target', reason: 'DOUBT', channel: 'server'
+  });
+  const noPenalty = await request('POST', `/api/admin/reports/${freeReport.reportId}/reject-no-penalty`, {}, token);
+  check('live: «Отклонить (без штрафа)» закрывает жалобу без санкций', () => {
+    assert.strictEqual(noPenalty.status, 200);
+    assert.strictEqual(noPenalty.json.report.status, 'rejected');
+    assert.strictEqual(noPenalty.json.reporterFalseCount, 0);
+    assert.strictEqual(noPenalty.json.delivered, false);
+    assert.strictEqual(noPenalty.json.notice, null);
+  });
+
+  const freeStatus = await emitAck(freeRep.socket, 'report_status', {});
+  check('live: после «без штрафа» у заявителя 0 ложных и нет блока', () => {
+    assert.strictEqual(freeStatus.falseReportsCount, 0);
+    assert.strictEqual(freeStatus.blocked, false);
+    assert.strictEqual(freeStatus.chatMuteUntil, 0);
+  });
+
+  // Отложенное уведомление: модератор отклонил жалобу, пока заявитель офлайн.
+  const offlineRep = await connect('hw-offline-rep', 'OfflineReporter', '10.6.8.1');
+  const offlineTarget = await connect('hw-offline-target', 'Someone', '10.6.8.2');
+  const offlineReport = await emitAck(offlineRep.socket, 'report_user', {
+    targetUsername: 'Someone', targetHwid: 'hw-offline-target', reason: 'FAKE', channel: 'server'
+  });
+  offlineRep.socket.close();
+  await new Promise((r) => setTimeout(r, 400));
+  const offlineReject = await request('POST', `/api/admin/reports/${offlineReport.reportId}/reject`, {}, token);
+  const backOnline = await connect('hw-offline-rep', 'OfflineReporter', '10.6.8.1');
+  check('live: решение модератора при офлайне доставляется при следующем входе', () => {
+    assert.strictEqual(offlineReject.status, 200);
+    assert.strictEqual(offlineReject.json.delivered, false, 'reporter was offline');
+    assert.ok(Array.isArray(backOnline.payload.pendingFalseNotices), 'pendingFalseNotices missing');
+    assert.strictEqual(backOnline.payload.pendingFalseNotices.length, 1);
+    assert.ok(/Ложн/.test(backOnline.payload.pendingFalseNotices[0].reason));
+    assert.strictEqual(backOnline.payload.reportStatus.falseReportsCount, 1);
+  });
+  const secondLogin = await connect('hw-offline-rep', 'OfflineReporter', '10.6.8.1');
+  check('live: доставленное уведомление не повторяется', () => {
+    assert.deepStrictEqual(secondLogin.payload.pendingFalseNotices, []);
+  });
+
+  // Лимит 3 жалобы / 24 ч — четвёртая отклоняется сервером.
+  const limitRep = await connect('hw-limit-rep', 'LimitReporter', '10.6.9.1');
+  const limitCodes = [];
+  for (let i = 0; i < 4; i += 1) {
+    const res = await emitAck(limitRep.socket, 'report_user', {
+      targetUsername: `LimitTarget${i}`, targetHwid: `hw-limit-target-${i}`, reason: 'SPAM', channel: 'server'
+    });
+    limitCodes.push(res);
+  }
+  check('live: четвёртая жалоба за 24 ч отклоняется лимитом', () => {
+    assert.strictEqual(limitCodes[0].ok, true);
+    assert.strictEqual(limitCodes[1].ok, true);
+    assert.strictEqual(limitCodes[2].ok, true);
+    assert.strictEqual(limitCodes[3].ok, false);
+    assert.strictEqual(limitCodes[3].code, 'REPORT_LIMIT');
+    assert.ok(/3 за 24/.test(limitCodes[3].reason), limitCodes[3].reason);
+  });
+
+  // Повторная жалоба на того же игрока в пределах 10 минут.
+  const sameRep = await connect('hw-same-rep', 'SameReporter', '10.6.10.1');
+  const sameTarget = await connect('hw-same-target', 'Repeated', '10.6.10.2');
+  const firstSame = await emitAck(sameRep.socket, 'report_user', {
+    targetUsername: 'Repeated', targetHwid: 'hw-same-target', reason: 'TOXIC', channel: 'server'
+  });
+  const secondSame = await emitAck(sameRep.socket, 'report_user', {
+    targetUsername: 'Repeated', targetHwid: 'hw-same-target', reason: 'TOXIC', channel: 'server'
+  });
+  check('live: повтор на того же игрока в 10 мин → DUPLICATE_REPORT', () => {
+    assert.strictEqual(firstSame.ok, true);
+    assert.strictEqual(secondSame.ok, false);
+    assert.strictEqual(secondSame.code, 'DUPLICATE_REPORT');
+    assert.ok(secondSame.retryAfterMs > 0 && secondSame.retryAfterMs <= 10 * 60 * 1000);
+  });
+
 
   // Бан HWID + IP: соединение обвиняемого рвётся, новый коннект отклоняется.
   const banRep = await connect('hw-ban-rep', 'BanRep', '10.5.5.1');
@@ -425,7 +709,9 @@ async function runLive() {
     assert.ok(fav.raw.length > 1000, 'ico too small');
   });
 
-  for (const s of [bad, rep1, rep2, warnTarget, warnRep, lieRep, lieTarget, banRep, banTarget]) {
+  for (const s of [bad, rep1, rep2, warnTarget, warnRep, lieRep, lieTarget, banRep, banTarget,
+    lieRep2, lie2target, freeRep, freeTarget, offlineTarget, backOnline, secondLogin,
+    limitRep, sameRep, sameTarget]) {
     try { s.socket.close(); } catch (_) { /* ignore */ }
   }
 }

@@ -141,6 +141,7 @@ contextBridge.exposeInMainWorld('chatAPI', {
   },
   sendMessage: (payload) => emitWithAck('chat_message', payload),
   reportUser: (payload) => emitWithAck('report_user', payload),
+  getReportStatus: () => emitWithAck('report_status', {}),
   activateTrader: (payload) => emitWithAck('activate_trader', payload),
   getTraderStatus: () => emitWithAck('get_trader_status', {}),
   setFrameStyle: (frameStyle) => emitWithAck('set_frame_style', { frameStyle }),

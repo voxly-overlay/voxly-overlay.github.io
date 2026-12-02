@@ -237,6 +237,11 @@
     <div class="report-modal" id="reportModal">
       <h4>🚩 Пожаловаться на <span id="reportTargetUser"></span></h4>
       <p class="report-preview">Сообщение: «<span id="reportTargetText"></span>»</p>
+      <div class="report-warning" id="reportFalseWarning" role="note">
+        <strong>⚠️ Ложные жалобы наказываются.</strong>
+        <span>За беспричинные репорты и спам жалобами накладывается ограничение (предупреждение → мут 1 ч. → мут 24 ч. и блокировка репортов).</span>
+      </div>
+      <div class="report-user-status" id="reportUserStatus" hidden></div>
       <button type="button" class="report-option" data-reason="Скам / попытка обмана">1. Скам / попытка обмана</button>
       <button type="button" class="report-option" data-reason="Оскорбления / мат">2. Оскорбления / мат</button>
       <button type="button" class="report-option" data-reason="Реклама / увод на сторонние сайты">3. Спам / попытка увода в соцсети</button>

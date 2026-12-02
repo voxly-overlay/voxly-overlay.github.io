@@ -50,6 +50,8 @@ const state = {
   reportUser: '',
   reportText: '',
   reportHwid: '',
+  // 0.9.18: статус репортов текущего HWID (ложные жалобы, запрет, мут).
+  reportStatus: null,
   trader: { isTrader: false, expiresAt: null, daysLeft: 0, key: null },
   frameStyle: 'default',
   referral: null,
@@ -541,13 +543,79 @@ function switchTab(tab, element) {
   updateHeader();
 }
 
+function formatReportUntil(ts) {
+  if (!ts) return '';
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function reportStatusText(status) {
+  if (!status || typeof status !== 'object') return '';
+  const falseCount = Number(status.falseReportsCount) || 0;
+  const blockedUntil = Number(status.blockedUntil) || 0;
+  const mutedUntil = Number(status.chatMuteUntil) || 0;
+  const now = Date.now();
+  if (blockedUntil > now) {
+    return `🚫 Отправка жалоб заблокирована до ${formatReportUntil(blockedUntil)}.`
+      + (falseCount ? ` Ложных жалоб: ${falseCount}.` : '');
+  }
+  if (falseCount === 1) {
+    const left = Number(status.limit) || 3;
+    return `У вас уже есть 1 ложная жалоба. Повторная приведёт к муту 1 ч. и блокировке репортов на 24 ч.${left ? ` (ложных ${falseCount}/${left})` : ''}`;
+  }
+  if (falseCount >= 2) {
+    return `У вас ${falseCount} ложных жалоб. Следующая приведёт к муту 24 ч. и блокировке репортов на 7 дн.`;
+  }
+  if (mutedUntil > now) {
+    return `Вы в муте до ${formatReportUntil(mutedUntil)} — отправка сообщений ограничена.`;
+  }
+  return '';
+}
+
+function renderReportStatus(status) {
+  const box = $('reportUserStatus');
+  if (!box) return;
+  const text = reportStatusText(status);
+  if (!text) {
+    box.textContent = '';
+    box.hidden = true;
+    return;
+  }
+  const falseCount = Number(status && status.falseReportsCount) || 0;
+  const blockedUntil = Number(status && status.blockedUntil) || 0;
+  box.textContent = text;
+  box.hidden = false;
+  box.classList.toggle('is-warn', falseCount === 1 && blockedUntil <= Date.now());
+}
+
+function applyReportStatus(status) {
+  if (!status || typeof status !== 'object') return;
+  state.reportStatus = status;
+  renderReportStatus(status);
+}
+
+async function refreshReportStatus() {
+  if (!window.chatAPI.getReportStatus) return;
+  try {
+    const status = await window.chatAPI.getReportStatus();
+    if (status && status.ok) applyReportStatus(status);
+  } catch (err) {
+    console.warn('[report] не удалось получить статус репортов:', err && err.message);
+  }
+}
+
 function openReport(message) {
   state.reportUser = message.author;
   state.reportText = message.text;
   state.reportHwid = message.hwid || '';
   $('reportTargetUser').textContent = message.author;
   $('reportTargetText').textContent = message.text;
+  renderReportStatus(state.reportStatus);
   $('reportModal').classList.add('open');
+  // Свежий статус с сервера: локальная копия могла устареть (решение модератора).
+  refreshReportStatus();
 }
 
 function closeReport() {
@@ -573,10 +641,12 @@ async function submitReport(reason) {
     state.hiddenUsers.add(target.toLowerCase());
     const suffix = result.autoBan ? ' Пользователь получил автобан.' : '';
     pushNotice('system', `✅ Жалоба на ${target} отправлена (${result.count || 1}/3).${suffix}`);
+    if (result.reportStatus) applyReportStatus(result.reportStatus);
   } else if (result && result.code === 'OFFLINE') {
     pushNotice('warn', '⚠ Нет соединения с сервером — жалоба не отправлена.');
   } else if (result && !['SELF_REPORT', 'BAD_REPORT'].includes(result.code)) {
     pushNotice('warn', `⚠ Не удалось отправить жалобу: ${result.reason || 'ошибка'}`);
+    if (result.reportStatus) applyReportStatus(result.reportStatus);
   }
   renderMessages();
 }
@@ -1326,6 +1396,14 @@ function bindSocketEvents() {
     if (data && data.trader) applyTraderStatus(data.trader);
     if (data && data.frameStyle) applyFrameStatus({ frameStyle: data.frameStyle });
     if (data && data.referral) applyReferralStatus(data.referral);
+    // 0.9.18: статус репортов + отложенные уведомления о санкциях за ложные жалобы
+    // (решение модератора пришло, пока игрок был офлайн).
+    if (data && data.reportStatus) applyReportStatus(data.reportStatus);
+    if (data && Array.isArray(data.pendingFalseNotices)) {
+      for (const notice of data.pendingFalseNotices) {
+        if (notice && notice.reason) pushNotice('warn', notice.reason);
+      }
+    }
   });
 
   window.chatAPI.on('trader_status', (status) => applyTraderStatus(status));
@@ -1355,6 +1433,17 @@ function bindSocketEvents() {
   });
 
   window.chatAPI.on('system_warn', (warning) => {
+    if (warning && warning.code === 'FALSE_REPORT_PENALTY') {
+      // Санкция за ложную жалобу: сообщение + обновлённый статус в окне жалобы.
+      pushNotice('warn', `🛡 ${warning.reason || 'Ложная жалоба отклонена модератором.'}`);
+      applyReportStatus({
+        ...(state.reportStatus || {}),
+        falseReportsCount: Number(warning.falseCount) || 0,
+        blockedUntil: Number(warning.blockedUntil) || 0,
+        chatMuteUntil: Number(warning.mutedUntil) || 0
+      });
+      return;
+    }
     pushNotice('warn', `🛡 ${(warning && warning.reason) || 'Сообщение отклонено.'}`);
   });
 

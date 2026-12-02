@@ -435,8 +435,23 @@ const REPORT_STATUS_LABELS = {
   warned: 'Предупреждён',
   muted: 'Мут выдан',
   banned: 'Забанен',
-  rejected: 'Отклонена (ложная)'
+  rejected: 'Отклонена (ложная)',
+  'rejected-no-penalty': 'Отклонена (без штрафа)'
 };
+
+/**
+ * Превью меры, которую получит заявитель при текущем счётчике ложных жалоб.
+ * Дублирует лестницу reportsService.previewFalsePenalty — админка статична.
+ * @param {number} falseCount
+ * @returns {string}
+ */
+function falsePenaltyLabel(falseCount) {
+  const count = Math.max(0, Number(falseCount) || 0);
+  const index = count + 1;
+  if (index <= 1) return 'Предупреждение (1/3)';
+  if (index === 2) return 'Мут 1 ч. + запрет репортов 24 ч. (2/3)';
+  return `Мут 24 ч. + запрет репортов 7 дн. (${index}/3)`;
+}
 
 function formatTime(ts) {
   if (!ts) return '—';
@@ -541,7 +556,15 @@ function renderReportCard(report) {
       if (data) Object.assign(btn.dataset, data);
       return btn;
     };
-    actions.appendChild(mk('Отклонить (ложная)', 'reject', 'danger'));
+    // Два разных отклонения (0.9.18): со штрафом заявителю и без него.
+    const rejectPenalty = mk('Отклонить (ложная)', 'reject', 'danger');
+    rejectPenalty.title = `Заявитель ${report.reporter.username || '—'} получит: ${falsePenaltyLabel(report.reporter.falseReportsCount)}`;
+    rejectPenalty.dataset.penalty = falsePenaltyLabel(report.reporter.falseReportsCount);
+    rejectPenalty.dataset.reporterName = report.reporter.username || 'заявитель';
+    actions.appendChild(rejectPenalty);
+    const rejectFree = mk('Отклонить (без штрафа)', 'reject-no-penalty', 'mute');
+    rejectFree.title = 'Закрыть жалобу, не наказывая заявителя (спорная ситуация)';
+    actions.appendChild(rejectFree);
     actions.appendChild(mk('Предупредить', 'warn', 'warn'));
     actions.appendChild(mk('Мут 1ч', 'mute', 'mute', { muteHours: '1' }));
     actions.appendChild(mk('Мут 24ч', 'mute', 'mute', { muteHours: '24' }));
@@ -577,6 +600,20 @@ async function handleReportAction(button) {
     if (!ok) return;
   }
 
+  if (action === 'reject') {
+    const reporterName = button.dataset.reporterName || 'заявитель';
+    const penalty = button.dataset.penalty || falsePenaltyLabel(button.dataset.falseCount);
+    const ok = window.confirm(
+      `Отклонить жалобу как ложную?\n\nИгрок ${reporterName} получит: ${penalty}`
+    );
+    if (!ok) return;
+  }
+
+  if (action === 'reject-no-penalty') {
+    const ok = window.confirm('Отклонить жалобу БЕЗ штрафа для заявителя?\n\nСчётчик ложных жалоб не изменится.');
+    if (!ok) return;
+  }
+
   const label = button.textContent;
   button.disabled = true;
   button.textContent = '…';
@@ -587,7 +624,13 @@ async function handleReportAction(button) {
       body
     });
     let message = 'Готово';
-    if (action === 'reject') message = `Жалоба отклонена. У отправителя ложных: ${result.reporterFalseCount || 0}`;
+    if (action === 'reject') {
+      const penalty = result.penalty && result.penalty.label ? result.penalty.label : '';
+      message = `Жалоба отклонена как ложная. У отправителя ложных: ${result.reporterFalseCount || 0}`
+        + (penalty ? ` · ${penalty}` : '')
+        + (result.delivered ? ' · уведомление отправлено' : ' · уведомление при следующем входе');
+    }
+    if (action === 'reject-no-penalty') message = 'Жалоба отклонена без штрафа для заявителя.';
     if (action === 'warn') message = result.delivered ? 'Предупреждение отправлено игроку.' : 'Жалоба закрыта (игрок офлайн).';
     if (action === 'mute') message = `Выдан ${result.punishment && result.punishment.label ? result.punishment.label : 'мут'}.`;
     if (action === 'ban') message = 'Игрок забанен по HWID + IP.';
