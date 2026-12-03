@@ -221,7 +221,8 @@ if (!haveStaging()) {
     // WFLUI заменяется целиком: без preload-моста его init() падает до bindUi().
     "window.WFLUI = { init: () => {}, activate: () => {}, deactivate: () => {}, items: () => [],",
     "  setValueMode: () => {}, getValueMode: () => 'frost', formatValue: (v) => String(v),",
-    "  openSearch: () => {}, closeSearch: () => {}, scanNow: () => {}, isAutoScanRunning: () => false };",
+    "  openSearch: () => {}, closeSearch: () => {}, scanNow: () => {}, isAutoScanRunning: () => false,",
+    "  isAutoScanPreferred: () => true, syncAutoScanCheckbox: () => {} };",
     "window.__VOXLY_TEST_ENV = true;",
     // chatAPI переопределяем как неперезаписываемое свойство: app.js не должен
     // получить undefined, даже если успеет выполниться раньше ожиданий.

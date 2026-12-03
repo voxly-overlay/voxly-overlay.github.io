@@ -843,9 +843,20 @@ function autoScanAllowed() {
   return state.currentTab === 'wfl' && state.trader.isTrader === true;
 }
 
+// 0.9.21: «Авто» — это ещё и выбор игрока, а не только гейт вкладки/VIP.
+// Снятая галочка переживает перезапуск и разрешает лишь ручной скан.
+function autoScanPreferred() {
+  if (!window.WFLUI || typeof window.WFLUI.isAutoScanPreferred !== 'function') return true;
+  return window.WFLUI.isAutoScanPreferred() === true;
+}
+
 function syncAutoScan() {
+  // Чекбокс «Авто» всегда отражает фактическое состояние: VIP + включено.
+  if (window.WFLUI && typeof window.WFLUI.syncAutoScanCheckbox === 'function') {
+    window.WFLUI.syncAutoScanCheckbox();
+  }
   if (!window.chatAPI) return;
-  const allowed = autoScanAllowed();
+  const allowed = autoScanAllowed() && autoScanPreferred();
   if (allowed) {
     if (typeof window.chatAPI.autoScanStatus === 'function') {
       Promise.resolve(window.chatAPI.autoScanStatus())

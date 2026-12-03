@@ -34,8 +34,10 @@ const EXE_NAME = 'Voxly-Overlay.exe';
 // 0.9.20: dist/Voxly-Overlay.exe бывает залочен запущенным оверлеем, поэтому
 // свежая сборка лежит в собственной папке вывода (--win portable
 // -c.directories.output=dist/rel920). Если она есть — публикуем её.
+const CLIENT_VERSION = JSON.parse(fs.readFileSync(CLIENT_PACKAGE, 'utf8')).version;
+const REL_DIR = 'rel' + String(CLIENT_VERSION).replace(/\./g, '').replace(/^0+(?=\d)/, '');
 const EXE_CANDIDATES = [
-  path.join(ROOT, 'client', 'dist', 'rel920', EXE_NAME),
+  path.join(ROOT, 'client', 'dist', REL_DIR, EXE_NAME),
   path.join(ROOT, 'client', 'dist', EXE_NAME)
 ];
 const EXE_PATH = EXE_CANDIDATES.find((p) => fs.existsSync(p)) || EXE_CANDIDATES[1];

@@ -12,13 +12,15 @@ const http = require('http');
 const ROOT = path.join(__dirname, '..', '..');
 // Источник сборки: portable-цель в отдельной папке (dist/Voxly-Overlay.exe
 // бывает залочен запущенным оверлеем и перезаписать его нельзя).
-const SRC = fs.existsSync(path.join(ROOT, 'client', 'dist', 'rel920', 'Voxly-Overlay.exe'))
-  ? path.join(ROOT, 'client', 'dist', 'rel920', 'Voxly-Overlay.exe')
+const CLIENT_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'client', 'package.json'), 'utf8')).version;
+const REL_DIR = 'rel' + String(CLIENT_VERSION).replace(/\./g, '').replace(/^0+(?=\d)/, '');
+const SRC = fs.existsSync(path.join(ROOT, 'client', 'dist', REL_DIR, 'Voxly-Overlay.exe'))
+  ? path.join(ROOT, 'client', 'dist', REL_DIR, 'Voxly-Overlay.exe')
   : path.join(ROOT, 'client', 'dist', 'Voxly-Overlay.exe');
 const DST_DIR = path.join(ROOT, 'server', 'updates');
 const DST = path.join(DST_DIR, 'Voxly-Overlay.exe');
 const LATEST = path.join(DST_DIR, 'latest.json');
-const VERSION = '0.9.20';
+const VERSION = CLIENT_VERSION;
 
 function sha256File(file) {
   return new Promise((resolve, reject) => {
@@ -44,7 +46,7 @@ function request(options, body) {
 }
 
 const NOTES =
-  '0.9.20: Авто-сканер 2.0 — полный фоновый автомат без F8 (лёгкий diff-мониторинг кадра 16×16/dHash, распознавание при открытии и изменении трейда, F8 — принудительный перескан), чёрная тема Adopt Me! (Favorite Color: Black) и защита от цветных тем, скроллбар до 18 слотов, индикатор точности в % с подсветкой неуверенных слотов и перенос в WFL-калькулятор в 1 клик.';
+  VERSION + ': «Авто» теперь включено по умолчанию для VIP и синхронизировано с чекбоксом (снятие галочки реально останавливает скан и запоминается); короткая подсказка про чёрную тему Adopt Me! (Settings -> Favorite Color: Black); сборка релиза идёт в отдельную папку dist/rel<версия> и не блокируется открытым окном оверлея.';
 
 (async () => {
   if (!fs.existsSync(SRC)) throw new Error('нет собранного portable exe: ' + SRC);

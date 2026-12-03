@@ -9,6 +9,9 @@
   const CACHE_KEY = 'voxly:wfl-values:v2';
   const FETCH_TIMEOUT_MS = 8000;
   const VALUE_MODE_KEY = 'voxly:value-mode';
+  // 0.9.21: пользовательский выбор «Авто». По умолчанию для VIP — включено;
+  // если игрок сам снял галочку, это запоминается и переживает перезапуск.
+  const AUTO_SCAN_KEY = 'voxly:auto-scan';
   const DEFAULT_VALUE_MODE = 'frost';
 
   const state = {
@@ -38,6 +41,9 @@
     // 0.9.20 — Авто-сканер 2.0: цикл живёт в главном процессе (client/autoScan.js),
     // рендер только рисует события auto-scan:state / auto-scan:result.
     auto: false,
+    // 0.9.21: намерение игрока (true = «Авто» включено). Гейт вкладки/VIP
+    // считает app.js::syncAutoScan, здесь только пользовательский выбор.
+    autoOnPref: true,
     busy: false,
     lastSignature: '',
     lowConfidence: new Set(),
@@ -192,7 +198,34 @@
     } catch (err) {
       // Квота/приватный режим — режим просто не запомнится, расчёт не ломается.
     }
+  }
+
+  // 0.9.21 — «Авто» по умолчанию включено для VIP. Значение хранится строкой
+  // '0'/'1', отсутствие записи = включено (новый пользователь видит галочку).
+  function loadAutoScanPref() {
+    try {
+      const raw = localStorage.getItem(AUTO_SCAN_KEY);
+      scan.autoOnPref = raw !== '0';
+    } catch (err) {
+      scan.autoOnPref = true;
+    }
+    return scan.autoOnPref;
   }
+
+  function saveAutoScanPref(on) {
+    try {
+      localStorage.setItem(AUTO_SCAN_KEY, on ? '1' : '0');
+    } catch (err) {
+      // Квота/приватный режим — выбор не запомнится, тумблер продолжит работать.
+    }
+  }
+
+  // Галочка показывает намерение игрока; гейты вкладки и VIP остаются в app.js.
+  function syncAutoScanCheckbox() {
+    if (!els.autoScan) return;
+    els.autoScan.checked = vipActive() && scan.autoOnPref === true;
+  }
+
 
   function updateValueModeSeg() {
     if (!els.valueModeSeg) return;
@@ -434,12 +467,14 @@
 
   function stopAutoScan() {
     scan.auto = false;
+    // 0.9.21: галочку снимаем визуально (ручной режим), но намерение игрока
+    // хранится отдельно в scan.autoOnPref и меняется только по клику.
     if (els.autoScan) els.autoScan.checked = false;
     // 0.9.20: цикл живёт в main — глушим его через IPC (без таймеров тут).
     if (window.chatAPI && typeof window.chatAPI.autoScanStop === 'function') {
       window.chatAPI.autoScanStop().catch(() => {});
     }
-    setAutoStatus('Авто-скан выключен');
+    setAutoStatus('Авто: выкл');
   }
 
   function mapScannedItem(scanned) {
@@ -622,6 +657,7 @@
       return;
     }
     scan.auto = true;
+    if (els.autoScan) els.autoScan.checked = true;
     setAutoStatus('Авто: слежу за кадром');
     // 0.9.20: монитор в main-процессе. Нет моста (старая сборка) — локальный
     // интервал как прежде, раз в 1.5 с.
@@ -834,6 +870,10 @@
 
     els.scanTrade.addEventListener('click', () => scanTradeOnce(false));
     els.autoScan.addEventListener('change', () => {
+      // 0.9.21: снятие галочки РЕАЛЬНО останавливает монитор и запоминается —
+      // после этого работает только ручной клик «Скан трейда» / F8.
+      scan.autoOnPref = els.autoScan.checked === true;
+      saveAutoScanPref(scan.autoOnPref);
       if (els.autoScan.checked) startAutoScan();
       else stopAutoScan();
     });
@@ -887,7 +927,9 @@
     els.valueModeSeg = $('wflValueModeSeg');
 
     loadValueMode();
+    loadAutoScanPref();
     bindEvents();
+    syncAutoScanCheckbox();
     updateSegments();
     updateValueModeSeg();
     renderAll();
@@ -904,6 +946,9 @@
     closeSearch,
     scanNow: () => scanTradeOnce(false),
     isAutoScanRunning: () => scan.auto,
+    // 0.9.21: app.js синхронизирует чекбокс «Авто» с гейтом вкладки/VIP.
+    isAutoScanPreferred: () => scan.autoOnPref === true,
+    syncAutoScanCheckbox,
     // 0.8.6: Value Mode — только перерисовка цифр, вердикт считается по процентам.
     setValueMode,
     getValueMode: () => state.valueMode,
