@@ -47,6 +47,16 @@ const SAME_ITEM_HOLD_CONFIDENCE = 0.72;
 const SAME_ITEM_HOLD_DISTANCE = 0.18;
 const HOLD_MARGIN = 0.09;
 
+// 0.9.29: калибровка якоря капсулы по живым кадрам. Пропорция pillH/rowH
+// (0.48) заложена в ANCHOR.pillRowRatio, поэтому для расчёта CENTRE сетки
+// строка берётся «как есть». Коррекция нужна только для РАЗМЕРА строки:
+// внутренняя карточка трейда на 1–2 px ниже межрядного шага сетки.
+//   ANCHOR_ROWH_TOLERANCE — допустимое расхождение профиля с якорем (4.5 %);
+//                          больше — профиль поехал, строки ставим по якорю.
+//   ANCHOR_SCALE_CORRECTION — поправка высоты строки при переходе на якорь.
+const ANCHOR_ROWH_TOLERANCE = 0.045;
+const ANCHOR_SCALE_CORRECTION = 1.04;
+
 const BADGE_COLORS = {
   // Live 0.7.1 measurements (1920×1039 window, 77×78 px cells):
   // Mega ≈ (150, 75, 235), Neon ≈ (150, 202, 83), Ride ≈ (233, 70, 134),
@@ -1573,6 +1583,12 @@ function anchorResult(hit, box, panelW) {
     height: hit.pillH,
     axisX: hit.axisX,
     rowH: hit.pillH / ANCHOR.pillRowRatio,
+    // 0.9.29: вертикальные границы капсулы ⇄. Второй геометрический якорь:
+    // середина капсулы = середина сетки по вертикали, высота = масштаб строки.
+    // Содержимое ячеек на эти числа не влияет.
+    pillTop: hit.top,
+    pillBottom: hit.bottom + 1,
+    axisY: (hit.top + hit.bottom + 1) / 2,
     relX: (hit.axisX - box.left) / panelW
   };
 }
@@ -2003,10 +2019,10 @@ function scrollbarWidthFor(bitmap, side, top, bottom, baseCellW) {
 
 function slotsForWindow(frame, bitmap) {
   const slots = [];
-  const top = frame.gridTop !== undefined
+  const detectedTop = frame.gridTop !== undefined
     ? frame.gridTop
     : frame.y + frame.height * (GRID.headerFallback + GRID.topGap);
-  const bottom = frame.gridBottom !== undefined
+  const detectedBottom = frame.gridBottom !== undefined
     ? frame.gridBottom
     : frame.y + frame.height * 0.8;
 
@@ -2019,9 +2035,29 @@ function slotsForWindow(frame, bitmap) {
   // найден, делим сетки по его оси, а не по геометрической середине панели.
   // Привязка к непрозрачной панели означает, что поворот 3D-камеры за
   // пределами карточки не сдвигает ни одну ячейку.
-  const center = frame.anchor && Number.isFinite(frame.anchor.axisX)
-    ? frame.anchor.axisX
-    : frame.x + frame.width / 2;
+  const anchor = frame.anchor && Number.isFinite(frame.anchor.axisX) ? frame.anchor : null;
+  const center = anchor ? anchor.axisX : frame.x + frame.width / 2;
+
+  // 0.9.29: вертикаль берётся из ТОГО ЖЕ якоря. Профиль строк смотрит на
+  // пиксели ячеек, поэтому 9-й пет (полоса прокрутки, отступ внутренней
+  // карточки) сдвигает gridTop/gridBottom на десятки пикселей и те же иконки
+  // читаются другими петами. Капсула ⇄ нарисована на непрозрачной панели:
+  // её середина = середина сетки, высота = реальная высота строки ячейки.
+  // Профиль принимается, только если он согласуется с якорем (допуск 4.5 %,
+  // по калибровке живых кадров; больше — значит профиль поехал).
+  let top = detectedTop;
+  let bottom = detectedBottom;
+  if (anchor && Number.isFinite(anchor.axisY) && anchor.rowH > 0 && detectedBottom > detectedTop) {
+    const detectedRowH = (detectedBottom - detectedTop) / 3;
+    const offBy = Math.abs(detectedRowH - anchor.rowH) / anchor.rowH;
+    if (offBy > ANCHOR_ROWH_TOLERANCE) {
+      // Верх и низ — от ЯКОРЯ (растёт вниз от верха сетки, не «раздувается»
+      // вокруг середины), высота строки — калиброванный размер.
+      const rowH = anchor.rowH * ANCHOR_SCALE_CORRECTION;
+      top = Math.round(anchor.pillTop - rowH);
+      bottom = Math.round(anchor.pillTop + rowH * 2);
+    }
+  }
 
   const sides = [
     { side: 'offer', left: leftEdge, right: center - gap / 2 },
@@ -2886,6 +2922,7 @@ module.exports = {
   resetSlotCache,
   SAME_ITEM_HOLD_CONFIDENCE,
   SAME_ITEM_HOLD_DISTANCE,
+  ANCHOR_ROWH_TOLERANCE,
   HOLD_MARGIN,
   detectTradeAnchor,
   variantForMods,

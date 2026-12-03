@@ -77,7 +77,7 @@ check('main.js: окно resizable с ручным размером и обра�
 });
 
 check('main.js/preload.js/app.js: параметр trade доезжает до main', () => {
-  assert.match(preloadJs, /setWindowHeight: \(wfl, banner, trade\) => ipcRenderer\.send\('set-window-height', \{ wfl[^}]*trade: Boolean\(trade\) \}\)/, 'preload не пробрасывает trade');
+  assert.match(preloadJs, /setWindowHeight: \(wfl, banner, trade(?:, hint)?\) => ipcRenderer\.send\('set-window-height', \{ wfl[^}]*trade: Boolean\(trade\)(?:[^}]*hint: Boolean\(hint\))? \}\)/, 'preload не пробрасывает trade');
   assert.match(mainJs, /typeof t\.trade === 'boolean' \? setTradeExpanded\(t\.trade\)/, 'main не читает t.trade');
   const sync = /function syncWindowHeight\(\) \{([\s\S]*?)\n\}/.exec(appJs);
   assert.ok(sync, 'syncWindowHeight() в app.js не найдена');

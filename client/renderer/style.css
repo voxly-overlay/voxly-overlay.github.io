@@ -1197,19 +1197,33 @@ body {
   color: #fbbf24;
 }
 
-/* 0.9.20 — Авто-сканер 2.0: памятка о чёрной теме, точность, скролл. */
+/* 0.9.20 — Авто-сканер 2.0: памятка о чёрной теме, точность, скролл.
+   0.9.29: плашка — предупреждение, а не постоянная надпись. По умолчанию у неё
+   атрибут hidden (display: none => место не занимается), высоту окна считает
+   измеритель оверлея. Отступ снизу убран: лишнюю пустоту над Value Mode давал
+   именно этот margin вместе с .wfl-scanmeta. */
 .wfl-scanhint {
   display: flex;
   align-items: flex-start;
   gap: 5px;
-  margin: 0 0 4px;
+  margin: 0;
   padding: 4px 6px;
   font-size: 9px;
   line-height: 1.35;
-  color: #94a3b8;
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.45);
   border-radius: 5px;
-  background: rgba(15, 23, 42, 0.55);
+  background: rgba(120, 53, 15, 0.25);
+}
+
+.wfl-scanhint[hidden] {
+  display: none;
+}
+
+.wfl-scanhint.warn {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(120, 53, 15, 0.25);
 }
 
 .wfl-scanhint-dot {
@@ -1237,9 +1251,14 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 0 4px;
+  margin: 0;
   font-size: 9px;
   color: #94a3b8;
+}
+
+/* 0.9.29: скрытая строка скролл-ноты не резервирует высоту. */
+.wfl-scanmeta[hidden] {
+  display: none;
 }
 
 /* 0.9.27: плашка точности и кнопка переноса в калькулятор удалены — скан сразу
@@ -1377,7 +1396,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 0.9.0: счётчик слотов стороны сделки (лимит 18, как в окне трейда). */
+/* 0.9.0: счётчик слотов стороны (лимит 9 = сетка 3×3 окна трейда). */
 .wfl-col-slots {
   color: #94a3b8;
   font-size: 9px;

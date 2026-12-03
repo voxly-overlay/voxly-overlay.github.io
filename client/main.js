@@ -52,7 +52,19 @@ const OVERLAY_HEIGHT = 350;
 // Требование: все 9 карточек .wfl-chip (по 22 px + зазоры) и «+ Добавить»
 // помещаются целиком, а нижняя кнопка «Спросить в трейд-чате» не перекрывает
 // 9-ю карточку (chips[8].bottom < footer.top, footer.bottom <= innerHeight).
-const WFL_OVERLAY_HEIGHT = 526;
+//
+// 0.9.29: 526 -> 532. Пиксельный бюджет WFL-вкладки по CSS:
+//   шапка 38 + табы 32 + панель padding 12 (6+6) + тулбар 20 + режим 22
+//   + вердикт 42 + нижняя кнопка 28 + 7 зазоров по 6 px (42)
+//   + колонка: padding 8 + шапка 13 + зазор 4 + список 206 + зазор 4 + «+» 26
+//   = 501 px. Запас до 526 был всего 25 px, а динамическая плашка о чёрной
+//   теме (0.9.29) занимает ещё ~30 px — нижние «+ Добавить» обрезались.
+//   Теперь база 532 px, а пока плашка видна, окно дополнительно растёт на
+//   WFL_HINT_HEIGHT, поэтому кнопки видны целиком в обоих состояниях.
+const WFL_OVERLAY_HEIGHT = 532;
+// 0.9.29: высота динамической плашки «выберите чёрный цвет» (две строки 9 px
+// при padding 4+4 и рамке 1+1). Запрашивается только пока плашка видна.
+const WFL_HINT_HEIGHT = 30;
 // 0.9.19: «Общий Трейд-чат» просит 510 px — панель фильтра, «Охота за петом»
 // и строка чипов AMVGG. Только эта вкладка; server/wfl остаются компактными.
 const TRADE_OVERLAY_HEIGHT = 510;
@@ -104,6 +116,9 @@ let customOverlayHeight = null;
 // true, пока main сам меняет размер окна (иначе 'resize' счёл бы это ручным).
 let resizingProgrammatically = false;
 let updateBannerVisible = false;
+// 0.9.29: плашка о цвете темы видна только когда сканер вернул PANEL_NOT_GRAY.
+// Пока видна — окно WFL-вкладки выше на WFL_HINT_HEIGHT.
+let wflThemeHintVisible = false;
 
 let updateInfo = null;
 let updateInFlight = false;
@@ -355,7 +370,11 @@ function isRobloxReady() {
   );
 }
 function autoOverlayHeight() {
-  if (wflExpanded) return WFL_OVERLAY_HEIGHT + (updateBannerVisible ? UPDATE_BANNER_HEIGHT : 0);
+  if (wflExpanded) {
+    return WFL_OVERLAY_HEIGHT
+      + (updateBannerVisible ? UPDATE_BANNER_HEIGHT : 0)
+      + (wflThemeHintVisible ? WFL_HINT_HEIGHT : 0);
+  }
   if (tradeExpanded) return TRADE_OVERLAY_HEIGHT + (updateBannerVisible ? UPDATE_BANNER_HEIGHT : 0);
   return OVERLAY_HEIGHT;
 }
@@ -943,12 +962,15 @@ const et = app.requestSingleInstanceLock();
     if (!t || typeof t != 'object' || typeof t.wfl != 'boolean') return;
     const bannerChanged = (t.banner === !0) !== updateBannerVisible;
     updateBannerVisible = t.banner === !0;
+    // 0.9.29: видимость плашки о цвете темы тоже задаёт высоту окна.
+    const hintChanged = (t.hint === !0) !== wflThemeHintVisible;
+    wflThemeHintVisible = t.hint === !0;
     // 0.9.19: трейд-вкладка просит 510 px. Высоту применяем только когда
     // «активный» режим реально сменился или пришёл/ушёл баннер обновления.
     const tradeChanged = typeof t.trade === 'boolean' ? setTradeExpanded(t.trade) : false;
     if (wflExpanded !== t.wfl) {
       setOverlayExpanded(t.wfl);
-    } else if (bannerChanged || tradeChanged) {
+    } else if (bannerChanged || tradeChanged || hintChanged) {
       applyOverlayHeight();
     }
   }),

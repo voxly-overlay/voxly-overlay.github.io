@@ -836,6 +836,115 @@ function testTradeAnchor() {
   console.log('[test-trade-scanner] 0.9.28 TRADE anchor: capsule axis, grid split, camera-rotation stability OK');
 }
 
+// 0.9.29: устойчивость 9 слотов к появлению полосы прокрутки / изменению
+// отступов внутренней карточки. Причина бага v0.9.28: вертикаль сетки бралась
+// из профиля строк (пиксели ячеек), а 9-й пет сдвигает профиль на десятки
+// пикселей — те же иконки читались другими петами. Теперь вертикаль строится
+// по якорю капсулы ⇄ (непрозрачная панель), который от содержимого не зависит.
+function testNinthPetGeometryStability() {
+  const probe = require('./scripts/scan-probe.js');
+  const fixturesDir = path.join(__dirname, 'test', 'fixtures');
+  const width = 1100;
+  const height = 680;
+
+  const makeShot = (occupied) => fixtures.buildTradeScreenshot({ width, height, occupied });
+
+  // 8 петов: левая сетка 3×3 без 9-го слота.
+  const eight = [];
+  for (let i = 0; i < 8; i += 1) {
+    eight.push({ side: 'offer', row: Math.floor(i / 3), col: i % 3, seed: i, mods: [], align: 'right' });
+  }
+  // 9 петов: та же сетка целиком, справа появляется полоса прокрутки.
+  const nine = [];
+  for (let i = 0; i < 9; i += 1) {
+    nine.push({ side: 'offer', row: Math.floor(i / 3), col: i % 3, seed: i, mods: [], align: 'right' });
+  }
+
+  const shot8 = makeShot(eight);
+  const shot9 = makeShot(nine);
+
+  // Живая полоса прокрутки: тёмный разделитель + почти белая полоса у правой
+  // границы левой сетки (ровно так её рисует Adopt Me! при 9 предметах).
+  const openFrame = scanner.detectTradeWindow(shot9.bitmap).frame;
+  const center = openFrame.x + openFrame.width / 2;
+  const offerRight = center - openFrame.width * scanner.GRID.centerGap / 2;
+  const gridH = openFrame.gridBottom - openFrame.gridTop;
+  const barW = 10;
+  fixtures.fillRect(shot9.bitmap, { x: Math.round(offerRight) - barW - 2, y: openFrame.gridTop, width: 2, height: gridH }, { r: 60, g: 60, b: 60 });
+  fixtures.fillRect(shot9.bitmap, { x: Math.round(offerRight) - barW, y: openFrame.gridTop, width: barW, height: gridH }, { r: 250, g: 250, b: 250 });
+
+  const slots8 = scanner.slotsForWindow(scanner.detectTradeWindow(shot8.bitmap).frame, shot8.bitmap)
+    .filter((slot) => slot.side === 'offer');
+  const slots9 = scanner.slotsForWindow(scanner.detectTradeWindow(shot9.bitmap).frame, shot9.bitmap)
+    .filter((slot) => slot.side === 'offer');
+
+  // 1. Строки не «уплывают» по вертикали: каждый ряд 8-слотового кадра
+  //    совпадает с тем же рядом 9-слотового в пределах 2 px (шум прокрутки).
+  for (let row = 0; row < 3; row += 1) {
+    const a = slots8.find((slot) => slot.row === row && slot.col === 0).rect;
+    const b = slots9.find((slot) => slot.row === row && slot.col === 0).rect;
+    assert.ok(Math.abs(a.y - b.y) <= 2,
+      `9th pet: row ${row} keeps its vertical position (${a.y.toFixed(1)} vs ${b.y.toFixed(1)})`);
+    assert.ok(Math.abs(a.height - b.height) <= 3,
+      `9th pet: row ${row} keeps its height (${a.height.toFixed(1)} vs ${b.height.toFixed(1)})`);
+  }
+
+  // 2. Сдвиг возможен только по горизонтали и только внутрь (полоса прокрутки
+  //    вырезается справа), поэтому левый столбец остаётся на месте.
+  for (let row = 0; row < 3; row += 1) {
+    const a = slots8.find((slot) => slot.row === row && slot.col === 0).rect;
+    const b = slots9.find((slot) => slot.row === row && slot.col === 0).rect;
+    assert.ok(Math.abs(a.x - b.x) <= 1.5,
+      `9th pet: left column x stays (row ${row}: ${a.x.toFixed(1)} vs ${b.x.toFixed(1)})`);
+  }
+
+  // 3. Сетка стоит на якоре капсулы, а не на профиле строк: середина сетки по
+  //    вертикали = ось капсулы ± 3 px даже после появления скроллбара.
+  // Синтетическая фикстура не рисует блок «TRADE»/капсулу ⇄ (он есть только на
+  // живых кадрах), поэтому вертикальный якорь проверяется ниже на Screenshot_52,
+  // а здесь — стабильность сетки между кадрами 8 и 9 петов.
+  const detection9 = scanner.detectTradeWindow(shot9.bitmap);
+  const detection8 = scanner.detectTradeWindow(shot8.bitmap);
+  assert.ok(Math.abs(detection9.frame.gridTop - detection8.frame.gridTop) <= 3,
+    `9th pet: grid top does not jump (${detection8.frame.gridTop} -> ${detection9.frame.gridTop})`);
+  assert.ok(Math.abs(detection9.frame.gridBottom - detection8.frame.gridBottom) <= 3,
+    `9th pet: grid bottom does not jump (${detection8.frame.gridBottom} -> ${detection9.frame.gridBottom})`);
+
+  // 4. Те же иконки остаются теми же петами на кадре с 9-м петом.
+  const entries = buildIconEntries(9);
+  const result8 = scanner.scan(shot8.bitmap, entries);
+  const result9 = scanner.scan(shot9.bitmap, entries);
+  assert.strictEqual(result8.open, true, '9th pet: 8-item trade opens');
+  assert.strictEqual(result9.open, true, '9th pet: 9-item trade opens');
+  for (const item8 of result8.offer) {
+    const item9 = result9.offer.find((it) => it.slot.row === item8.slot.row && it.slot.col === item8.slot.col);
+    assert.ok(item9, `9th pet: slot ${item8.slot.row}:${item8.slot.col} is still read`);
+    assert.strictEqual(item9.itemId, item8.itemId,
+      `9th pet: slot ${item8.slot.row}:${item8.slot.col} keeps the same pet (${item8.itemId} -> ${item9.itemId})`);
+  }
+
+  // 5. На живом кадре якорь тоже даёт полную сетку: сетка = 3 реальные строки.
+  const live = probe.loadImage(path.join(fixturesDir, 'Screenshot_52.jpg'));
+  const liveDetection = scanner.detectTradeWindow(live);
+  const liveAnchor = liveDetection.frame.anchor;
+  assert.ok(liveAnchor && Number.isFinite(liveAnchor.axisY), '9th pet: the live capsule carries a vertical axis');
+  const liveSlots = scanner.slotsForWindow(liveDetection.frame, live).filter((slot) => slot.side === 'offer')
+    .sort((a, b) => (a.row - b.row) || (a.col - b.col));
+  const rowHeight = liveSlots[3].rect.y - liveSlots[0].rect.y;
+  assert.ok(rowHeight >= 60 && rowHeight <= 95,
+    `9th pet: live grid keeps a real row pitch (${rowHeight.toFixed(0)} px)`);
+  // Живой кадр держит согласованный профиль (допуск 4.5 %), поэтому сетка
+  // берётся из профиля, а не из якоря: важны три РЕАЛЬНЫЕ строки без сдвига
+  // в шапку/статус (баг v0.9.28: границы расползались на десятки пикселей).
+  const liveFrame = liveDetection.frame;
+  assert.ok(liveFrame.gridTop >= liveAnchor.pillTop - rowHeight * 1.6,
+    `9th pet: live grid top does not jump into the header (${liveFrame.gridTop} vs pill ${liveAnchor.pillTop})`);
+  assert.ok(liveFrame.gridBottom <= liveAnchor.pillBottom + rowHeight * 1.6,
+    `9th pet: live grid bottom does not run into the status line (${liveFrame.gridBottom} vs pill ${liveAnchor.pillBottom})`);
+
+  console.log('[test-trade-scanner] 0.9.29 nine-slot geometry: scrollbar does not shift rows or pets OK');
+}
+
 function testSlotHysteresis() {
   // 0.9.28: гистерезис удержания распознанного слота. Пет — анимированная
   // 3D-модель, поэтому при повороте камеры отпечаток ячейки слегка дрожит.
@@ -903,6 +1012,7 @@ function testSlotHysteresis() {
     testNinePetStress();
     testWindowAndSlots();
     testScrollbarSqueeze();
+    testNinthPetGeometryStability();
     testCellKinds();
     testMatching();
     testNoMarginDrop();

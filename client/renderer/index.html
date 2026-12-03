@@ -71,7 +71,10 @@
         <span class="wfl-scan-status" id="wflScanStatus"></span>
         <button type="button" class="wfl-clear" id="btnWflClear" title="Очистить обе стороны калькулятора">Очистить</button>
       </div>
-      <div class="wfl-scanhint" id="wflScanHint">
+      <!-- 0.9.29: памятка о чёрной теме теперь динамическая — по умолчанию
+           скрыта и не занимает места, показывается только когда сканер
+           определил цветную тему окна трейда (PANEL_NOT_GRAY). -->
+      <div class="wfl-scanhint" id="wflScanHint" hidden>
         <span class="wfl-scanhint-dot" aria-hidden="true"></span>
         <span class="wfl-scanhint-text">Для работы сканера выберите в Adopt Me! чёрный цвет (Settings → Favorite Color: Black).</span>
       </div>
@@ -98,7 +101,7 @@
         <section class="wfl-col">
           <div class="wfl-col-head">
             <span>Я отдаю</span>
-            <span class="wfl-col-slots" id="wflOfferSlots">0/18</span>
+            <span class="wfl-col-slots" id="wflOfferSlots">0/9</span>
             <span class="wfl-col-total" id="wflOfferTotal">0.0</span>
           </div>
           <div class="wfl-chips" id="wflOfferChips"></div>
@@ -107,7 +110,7 @@
         <section class="wfl-col">
           <div class="wfl-col-head">
             <span>Мне дают</span>
-            <span class="wfl-col-slots" id="wflWantSlots">0/18</span>
+            <span class="wfl-col-slots" id="wflWantSlots">0/9</span>
             <span class="wfl-col-total" id="wflWantTotal">0.0</span>
           </div>
           <div class="wfl-chips" id="wflWantChips"></div>

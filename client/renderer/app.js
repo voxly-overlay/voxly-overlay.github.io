@@ -1563,7 +1563,10 @@ function syncWindowHeight() {
   window.chatAPI.setWindowHeight(
     state.currentTab === 'wfl',
     updateBannerShown(),
-    state.currentTab === 'trade'
+    state.currentTab === 'trade',
+    // 0.9.29: пока плашка о цвете темы видна, окно WFL-вкладки выше на её
+    // высоту — иначе нижние кнопки «+ Добавить» уходили под обрезку.
+    state.currentTab === 'wfl' && Boolean(window.WFLUI && window.WFLUI.themeHintVisible())
   );
 }
 

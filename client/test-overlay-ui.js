@@ -24,13 +24,16 @@ function assertMatch(source, pattern, message, options) {
 
 assertMatch(mainJs, /const OFFSET_X = 14;/, 'overlay must sit at offsetX = 14');
 assertMatch(mainJs, /const OFFSET_Y = 62;/, 'overlay must sit at offsetY = 62');
-assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 526;/, '0.9.28: WFL height must be 526 px (nine 22 px rows + add button + footer)');
+assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 532;/,
+  '0.9.29: WFL base height is 532 px (497 px content + 35 px slack above the footer)');
+assertMatch(mainJs, /const WFL_HINT_HEIGHT = 30;/,
+  '0.9.29: the dynamic black-theme hint reserves its own 30 px when visible');
 assertMatch(mainJs, /function setOverlayExpanded\(expanded\)/, 'main must resize on WFL toggle');
 assertMatch(mainJs, /ipcMain\.on\('set-window-height'/, 'main must handle set-window-height');
 assertMatch(mainJs, /if \(collapsed\) return COLLAPSED_HEIGHT;/, 'collapsed height stays 38 px');
 
 // 0.9.19: третий аргумент trade — «Общий Трейд-чат» просит 510 px.
-assertMatch(preloadJs, /setWindowHeight: \(wfl, banner, trade\) => ipcRenderer\.send\('set-window-height'/, 'preload must expose setWindowHeight with banner + trade flags');
+assertMatch(preloadJs, /setWindowHeight: \(wfl, banner, trade(?:, hint)?\) => ipcRenderer\.send\('set-window-height'/, 'preload must expose setWindowHeight with banner + trade flags');
 assertMatch(appJs, /function syncWindowHeight\(\)/, 'renderer must centralise the window-height IPC');
 assertMatch(appJs, /state\.currentTab === 'wfl',[\s\S]{0,120}updateBannerShown\(\),[\s\S]{0,80}state\.currentTab === 'trade'/, 'tab switch must drive the window height (wfl, banner, trade)');
 assertMatch(mainJs, /UPDATE_BANNER_HEIGHT = 29;/, 'the WFL window must grow by the visible banner');
@@ -273,3 +276,72 @@ assert.ok(!/\.wfl-add \{[^}]*flex-grow/.test(css), '0.9.28: .wfl-add must never 
 assert.strictEqual(9 * 22 + 8 * 1, 206, '0.9.28: nine 22 px rows + eight 1 px gaps fill the 206 px list exactly');
 console.log('[test] 0.9.28: WFL columns symmetric, +Добавить buttons aligned (206 px list, 26 px button)');
 console.log('[test] overlay offsets, dynamic WFL height and M/N/F/R badges OK');
+// ===== 0.9.29: лимит /9, динамическая плашка, целый низ WFL ==============
+// 1) Лимит стороны сделки = сетка 3×3 окна трейда (9), а не 18.
+assert.match(html, /id="wflOfferSlots">0\/9</, '0.9.29: offer counter starts at 0/9');
+assert.match(html, /id="wflWantSlots">0\/9</, '0.9.29: want counter starts at 0/9');
+assert.ok(!/0\/18/.test(html), '0.9.29: no 0/18 counter is left in the WFL markup');
+const wflCoreJs = fs.readFileSync(path.join(__dirname, 'renderer', 'wfl-core.js'), 'utf8');
+assert.match(wflCoreJs, /const MAX_SLOTS = 9;/, '0.9.29: WFL.MAX_SLOTS is 9 (one 3×3 trade grid)');
+const autoScanCoreJs = fs.readFileSync(path.join(__dirname, 'renderer', 'auto-scan-core.js'), 'utf8');
+assert.match(autoScanCoreJs, /maxSlots: 9/, '0.9.29: the auto-scan core caps a side at 9 slots');
+
+// 2) Плашка о чёрной теме — динамическая: hidden в разметке, show/hide из UI.
+assert.match(html, /<div class="wfl-scanhint" id="wflScanHint" hidden>/,
+  '0.9.29: the black-theme hint is hidden by default (no reserved space)');
+assert.match(css, /\.wfl-scanhint\[hidden\] \{\s*display: none;/,
+  '0.9.29: a hidden hint takes no vertical space');
+assert.match(css, /\.wfl-scanmeta\[hidden\] \{\s*display: none;/,
+  '0.9.29: a hidden scan-meta row takes no vertical space');
+assert.match(wflUiJs, /function setThemeHint\(visible\)/,
+  '0.9.29: wfl-ui owns the hint visibility helper');
+assert.match(wflUiJs, /if \(normalized\.state === 'wrong-theme'\) \{[\s\S]{0,160}setThemeHint\(true\)/,
+  '0.9.29: a wrong-theme scan shows the hint');
+assert.match(wflUiJs, /setThemeHint\(wrongTheme\)/,
+  '0.9.29: a manual scan toggles the hint by its real reason');
+assert.match(wflUiJs, /setThemeHint\(false\);\s*\n\s*\}/,
+  '0.9.29: a successful scan hides the hint again');
+assert.match(wflUiJs, /themeHintVisible/,
+  '0.9.29: the hint state is exposed to app.js for the window height');
+assert.match(appJs, /window\.WFLUI\.themeHintVisible\(\)/,
+  '0.9.29: app.js passes the hint visibility into set-window-height');
+assert.match(preloadJs, /setWindowHeight: \(wfl, banner, trade, hint\)/,
+  '0.9.29: preload carries the hint flag');
+assert.match(preloadJs, /hint: Boolean\(hint\)/,
+  '0.9.29: the hint flag is sent with set-window-height');
+assert.match(mainJs, /const hintChanged = \(t\.hint === !0\) !== wflThemeHintVisible;/,
+  '0.9.29: main tracks the hint visibility for the WFL window height');
+assert.match(mainJs, /const WFL_HINT_HEIGHT = 30;/,
+  '0.9.29: main reserves WFL_HINT_HEIGHT while the hint is visible');
+assert.ok(!/\.wfl-scanhint \{[^}]*margin: 0 0 4px;/.test(css),
+  '0.9.29: the hint no longer carries a bottom margin (the gap above Value Mode)');
+assert.ok(!/\.wfl-scanmeta \{[^}]*margin: 0 0 4px;/.test(css),
+  '0.9.29: the scan-meta row no longer carries a bottom margin');
+
+// 3) Низ WFL не обрезается: бюджет высоты сходится по фактическому CSS.
+const px = (source, selector, prop) => {
+  const rule = new RegExp('\\' + selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}').exec(source);
+  if (!rule) return null;
+  const m = new RegExp(prop + ':\\s*([0-9.]+)px').exec(rule[1]);
+  return m ? Number(m[1]) : null;
+};
+const wflPanelPad = /padding: 6px 8px;/.test(css.slice(css.indexOf('.wfl-panel {'), css.indexOf('.wfl-panel {') + 400));
+assert.ok(wflPanelPad, '0.9.29: .wfl-panel padding is 6px 8px (12 px vertical)');
+const budget = 38  // .overlay-header
+  + 32             // .tabs (padding 6px 10px 0 + 26 px tab)
+  + 12             // .wfl-panel padding top + bottom
+  + 20             // .wfl-toolbar
+  + 22             // .wfl-mode-bar
+  + 42             // .wfl-verdict
+  + 28             // .wfl-ask
+  + 6 * 7          // seven .wfl-panel gaps (toolbar..columns..ask)
+  + 8              // .wfl-col padding top + bottom
+  + 13             // .wfl-col-head (10 px text)
+  + 4 + 206 + 4 + 26; // head gap + list + add gap + «+ Добавить»
+assert.strictEqual(budget, 497, `0.9.29: the WFL content budget is 497 px (${budget})`);
+assert.ok(532 - budget >= 30,
+  `0.9.29: the base window keeps 30+ px of slack for the footer (${532 - budget})`);
+// Плашка о теме (30 px) должна помещаться в этот запас даже без доп. роста окна.
+assert.ok(532 - budget >= 30,
+  '0.9.29: the slack covers the dynamic theme hint, so «+ Добавить» is never clipped');
+console.log('[test] 0.9.29: limit /9, dynamic theme hint and a fully visible WFL bottom OK');

@@ -155,7 +155,7 @@ contextBridge.exposeInMainWorld('chatAPI', {
     if (socket) socket.disconnect();
   },
   toggleCollapse: () => ipcRenderer.send('overlay:toggle-collapse'),
-    setWindowHeight: (wfl, banner, trade) => ipcRenderer.send('set-window-height', { wfl: Boolean(wfl), banner: Boolean(banner), trade: Boolean(trade) }),
+    setWindowHeight: (wfl, banner, trade, hint) => ipcRenderer.send('set-window-height', { wfl: Boolean(wfl), banner: Boolean(banner), trade: Boolean(trade), hint: Boolean(hint) }),
     scanTrade: () => ipcRenderer.invoke('scan:trade'),
     // 0.9.20 — Авто-сканер 2.0: фоновый цикл живёт в главном процессе.
     autoScanStart: () => ipcRenderer.invoke('auto-scan:start'),

@@ -109,21 +109,21 @@ check('бейдж количества: ×N только при N > 1', () => {
 
 /* ===== 2. Лимит 18 слотов ================================================ */
 
-check('MAX_SLOTS = 18', () => {
-  assert.strictEqual(WFL.MAX_SLOTS, 18, 'лимит как в окне трейда Adopt Me');
+check('MAX_SLOTS = 9', () => {
+  assert.strictEqual(WFL.MAX_SLOTS, 9, 'лимит = сетка 3×3 окна трейда Adopt Me');
 });
 
 check('слоты считаются по единицам, а не по группам', () => {
   const entries = entryOf(crystalEgg, 'regular', 'noPot', 6);
-  assert.strictEqual(WFL.countSlots(entries), 6, '6 × Crystal Egg = 6 из 18 слотов');
+  assert.strictEqual(WFL.countSlots(entries), 6, '6 × Crystal Egg = 6 из 9 слотов');
   assert.strictEqual(WFL.groupEntries(entries).length, 1, 'но визуально это одна строка');
 });
 
-check('18 слотов — потолок, 19-й не добавляется', () => {
-  const full = entryOf(turtle, 'regular', 'fr', 18);
-  assert.strictEqual(WFL.countSlots(full), 18);
+check('9 слотов — потолок (сетка 3×3), 10-й не добавляется', () => {
+  const full = entryOf(turtle, 'regular', 'fr', 9);
+  assert.strictEqual(WFL.countSlots(full), 9);
   assert.strictEqual(WFL.canAddSlot(full), false);
-  assert.strictEqual(WFL.canAddSlot(entryOf(turtle, 'regular', 'fr', 17)), true);
+  assert.strictEqual(WFL.canAddSlot(entryOf(turtle, 'regular', 'fr', 8)), true);
 });
 
 /* ===== 3. Строка для трейд-чата ========================================== */

@@ -327,7 +327,7 @@
     rerender();
   }
 
-  // 0.9.0: +1 к группе, пока в стороне меньше 18 слотов.
+  // 0.9.0: +1 к группе, пока в стороне меньше лимита слотов (9 с 0.9.29).
   function addOneToGroup(side, group) {
     markManualEdit();
     const list = sideEntries(side);
@@ -575,10 +575,11 @@
 
     // Мета-строка: только предупреждение о скролле (0.9.27 — «Точность» и
     // кнопка переноса убраны, скан сразу заполняет слоты калькулятора).
-    if (els.scanMeta) {
-      els.scanMeta.hidden = false;
-      if (els.scrollNote) els.scrollNote.hidden = !(scan.scroll.left || scan.scroll.right);
-    }
+    // 0.9.29: контейнер показываем ТОЛЬКО если есть что сказать — иначе
+    // пустая мета-строка держала 9 px пустоты между подсказкой и Value Mode.
+    const hasScrollNote = Boolean(scan.scroll.left || scan.scroll.right);
+    if (els.scrollNote) els.scrollNote.hidden = !hasScrollNote;
+    if (els.scanMeta) els.scanMeta.hidden = !hasScrollNote;
 
     const parts = ['(Beta)'];
     parts.push(`распознано ${offer.length} / ${want.length}`);
@@ -588,6 +589,24 @@
     if (scan.scroll.left || scan.scroll.right) parts.push('скролл: первые 9 слотов стороны');
     setScanStatus(parts.join(' · '), missing > 0 || norm.unmatched > 0 || overflow > 0);
     return norm;
+  }
+
+  // 0.9.29: памятка о чёрной теме — динамическая. По умолчанию плашка скрыта
+  // (hidden => display:none, место не занимается). Показываем её только когда
+  // сканер реально вернул «тема окна не чёрная» (PANEL_NOT_GRAY), а первый же
+  // успешный скан скрывает обратно.
+  function setThemeHint(visible) {
+    if (!els.scanHint) return;
+    const hidden = !visible;
+    const changed = els.scanHint.hidden !== hidden;
+    els.scanHint.hidden = hidden;
+    els.scanHint.setAttribute('aria-hidden', hidden ? 'true' : 'false');
+    // 0.9.29: видимость плашки меняет высоту окна оверлея — просим main
+    // пересчитать её сразу, иначе низ с «+ Добавить» обрезается.
+    if (changed && typeof window.syncWindowHeight === 'function') window.syncWindowHeight();
+  }
+  function themeHintVisible() {
+    return Boolean(els.scanHint && !els.scanHint.hidden);
   }
 
   // 0.9.20: авто-сканер сам обновляет панель — рендер только слушает main.
@@ -610,7 +629,7 @@
         // Тихое ожидание следующего трейда: без ошибок PANEL_NOT_GRAY в ленту.
         if (normalized.state === 'wrong-theme') {
           setAutoStatus('Авто: выберите Favorite Color: Black', true);
-          if (els.scanHint) els.scanHint.classList.add('warn');
+          setThemeHint(true);
         } else if (normalized.state === 'no-roblox') {
           setAutoStatus('Авто: окно Roblox не найдено', true);
         } else {
@@ -665,13 +684,14 @@
           : (isAuto ? 'Авто: окно трейда не найдено' : 'Окно трейда не найдено'),
         wrongTheme
       );
-      if (els.scanHint) els.scanHint.classList.toggle('warn', wrongTheme);
+      setThemeHint(wrongTheme);
       return;
     }
 
     const norm = applyScanResult(result);
     if (norm && norm.signature) scan.lastSignature = norm.signature;
-    if (els.scanHint) els.scanHint.classList.remove('warn');
+    // 0.9.29: трейд распознан => рамка нейтрально-серая, плашка больше не нужна.
+    setThemeHint(false);
   }
 
   function startAutoScan() {
@@ -962,6 +982,9 @@
     // 0.9.23: сброс калькулятора кнопкой «Очистить» (для привязки клавиш/тестов).
     clear: () => clearCalculator('manual-clear'),
     isAutoScanRunning: () => scan.auto,
+    // 0.9.29: app.js запрашивает высоту окна с учётом видимой плашки о
+    // чёрной теме (dynamic hint).
+    themeHintVisible,
     // 0.9.21: app.js синхронизирует чекбокс «Авто» с гейтом вкладки/VIP.
     isAutoScanPreferred: () => scan.autoOnPref === true,
     syncAutoScanCheckbox,
