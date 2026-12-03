@@ -362,7 +362,7 @@ img { max-width: 100%; display: block; }
   outline: none;
 }
 
-/* На узких экранах бейдж не вылезает за контейнер */
+/* На узких экранах бейдж не вылезает за контейнер и переносит текст */
 @media (max-width: 480px) {
   .trust-badge {
     max-width: 100%;
@@ -373,6 +373,12 @@ img { max-width: 100%; display: block; }
     font-size: 12px;
     padding: 6px 12px;
     text-align: left;
+  }
+  .trust-badge__text {
+    white-space: normal;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
   }
 }
 
