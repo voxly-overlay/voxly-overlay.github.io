@@ -521,6 +521,12 @@ img { max-width: 100%; display: block; }
 
 .card__text { margin: 0; color: var(--text-muted); font-size: 15.5px; }
 
+/* Акцент на ключевой выгоде в карточке: базовая функция бесплатна. */
+.card__text .card__lead {
+  color: var(--blue);
+  font-weight: 700;
+}
+
 .card__tag {
   position: absolute;
   top: 20px;
