@@ -1435,16 +1435,17 @@ body {
   cursor: not-allowed;
 }
 
-/* 0.9.25: классический вертикальный список — одна колонка строк.
-   0.9.26: строка 26 px (иконка 16 px + бейджи не давят друг на друга).
-   9 × 26 px + 8 × 1 px (зазор) = 242 px — контейнер фиксируем ровно на эту
-   величину (жёстко, не через flex:1 — иначе при малой высоте окна появляется
-   внутренний скролл). Окно WFL поднято до 512 px в main.js. */
+/* 0.9.28: 9 × 22 px + 8 × 1 px (зазор) = 206 px. Высота ЖЁСТКО фиксирована и
+   не участвует в flex-распределении: иначе колонка с меньшим числом чипов
+   тянула кнопку «+ Добавить» вверх и она заезжала на список (видно на
+   v0.9.27 в правой колонке WFL). overflow: hidden — список не растягивает
+   колонку, лишние строки отсекаются. */
 .wfl-chips {
   flex: 0 0 auto;
-  height: 242px;
+  height: 206px;
+  flex-shrink: 0;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -1478,7 +1479,7 @@ body {
   position: relative;
   flex: 0 0 auto;
   min-width: 0;
-  height: 26px;
+  height: 22px;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -1695,7 +1696,8 @@ body {
 
 .wfl-add {
   flex-shrink: 0;
-  height: 22px;
+  height: 26px;
+  margin-top: 6px;
   border: 1px dashed rgba(56, 189, 248, 0.45);
   border-radius: 6px;
   background: rgba(56, 189, 248, 0.1);

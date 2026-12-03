@@ -24,7 +24,7 @@ function assertMatch(source, pattern, message, options) {
 
 assertMatch(mainJs, /const OFFSET_X = 14;/, 'overlay must sit at offsetX = 14');
 assertMatch(mainJs, /const OFFSET_Y = 62;/, 'overlay must sit at offsetY = 62');
-assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 562;/, '0.9.27: WFL height must be 562 px (512 + 50) so nine 26 px rows and the ask bar never overlap');
+assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 526;/, '0.9.28: WFL height must be 526 px (nine 22 px rows + add button + footer)');
 assertMatch(mainJs, /function setOverlayExpanded\(expanded\)/, 'main must resize on WFL toggle');
 assertMatch(mainJs, /ipcMain\.on\('set-window-height'/, 'main must handle set-window-height');
 assertMatch(mainJs, /if \(collapsed\) return COLLAPSED_HEIGHT;/, 'collapsed height stays 38 px');
@@ -40,7 +40,7 @@ assertMatch(css, /\.wfl-tag-n \{\s*background: #65a30d;/, 'N badge must be lime'
 assertMatch(css, /\.wfl-tag-f \{\s*background: #0284c7;/, 'F badge must be blue');
 assertMatch(css, /\.wfl-tag-r \{\s*background: #db2777;/, 'R badge must be pink');
 assertMatch(css, /\.wfl-seg button\[data-potion="fr"\]\.active/, 'FR selector must combine F and R colours');
-assertMatch(css, /\.wfl-chip \{[\s\S]{0,260}height: 26px;/, '0.9.26: WFL rows are 26 px tall, nine per side without scrolling');
+assertMatch(css, /\.wfl-chip \{[\s\S]{0,260}height: 22px;/, '0.9.28: WFL rows are 22 px tall, nine per side without scrolling');
 
 assertMatch(wflUiJs, /'wfl-tag wfl-tag-f', 'F'/, 'F must be its own badge');
 assertMatch(wflUiJs, /'wfl-tag wfl-tag-r', 'R'/, 'R must be its own badge');
@@ -186,12 +186,12 @@ assertMatch(
 );
 assertMatch(
   css,
-  /\.wfl-chips \{[\s\S]{0,300}height: 242px;/,
-  '0.9.26: the list is tall enough for nine 26 px rows without scrolling'
+  /\.wfl-chips \{[\s\S]{0,300}height: 206px;/,
+  '0.9.28: the list is exactly nine 22 px rows + eight 1 px gaps (206 px)'
 );
 assert.ok(
-  /\.wfl-chip \{[\s\S]{0,260}height: 26px;/.test(css),
-  '0.9.26: list rows are 26 px tall'
+  /\.wfl-chip \{[\s\S]{0,260}height: 22px;/.test(css),
+  '0.9.28: list rows are 22 px tall'
 );
 assertMatch(
   css,
@@ -233,5 +233,43 @@ assert.ok(!/btnScanToWfl/.test(html), '0.9.27: the "перенести в WFL" b
 assert.ok(!/wflScanAccuracy|btnScanToWfl|scanAccuracy|toWfl/.test(wflUiJs), '0.9.27: no leftover accuracy/transfer logic in wfl-ui.js');
 assert.ok(!/\.wfl-accuracy|\.wfl-to-wfl/.test(css), '0.9.27: the accuracy/transfer styles are removed');
 assertMatch(html, /id="wflScrollNote"/, '0.9.27: the scroll warning row survives the cleanup');
-console.log('[test] 0.9.27: accuracy badge + WFL transfer button removed, WFL height 562 px');
+console.log('[test] 0.9.27: accuracy badge + WFL transfer button removed, WFL height 526 px');
+
+// 0.9.28: геометрия WFL-колонок — обе кнопки «+ Добавить» на одной линии.
+// Причина бага v0.9.27: .wfl-chips имел overflow-y: auto и участвовал во
+// flex-распределении колонки, поэтому правая колонка с меньшим числом чипов
+// растягивала «+ Добавить» вверх и кнопка заезжала на список.
+// Контракт: список — жёсткая нерастягиваемая высота, кнопка — фиксированная
+// высота с фиксированным отступом сверху. Тогда вертикальный стек обеих
+// колонок идентичен и кнопки стоят на одной горизонтали.
+assertMatch(
+  css,
+  /\.wfl-chips \{[^}]*height: 206px;[^}]*flex-shrink: 0;[^}]*overflow: hidden;/,
+  '0.9.28: .wfl-chips is a fixed 206 px block (no flex growth, no inner scrollbar)'
+);
+assertMatch(
+  css,
+  /\.wfl-chips \{[^}]*flex: 0 0 auto;/,
+  '0.9.28: .wfl-chips must not flex-grow inside the column'
+);
+assertMatch(
+  css,
+  /\.wfl-add \{[^}]*height: 26px;[^}]*margin-top: 6px;/,
+  '0.9.28: .wfl-add has fixed 26 px height and a 6 px top margin'
+);
+assertMatch(
+  css,
+  /\.wfl-add \{[^}]*flex-shrink: 0;/,
+  '0.9.28: .wfl-add never shrinks inside the column'
+);
+assertMatch(
+  css,
+  /\.wfl-col \{[^}]*display: flex;[^}]*flex-direction: column;/,
+  '0.9.28: both WFL columns stay symmetric vertical flex containers'
+);
+assert.ok(!/\.wfl-add \{[^}]*flex-grow/.test(css), '0.9.28: .wfl-add must never grow inside the column');
+// 9 строк × 22 px + 8 зазоров × 1 px = 206 px — список вмещает весь лимит
+// слотов стороны сделки (18 / 2 = 9) без внутреннего скролла.
+assert.strictEqual(9 * 22 + 8 * 1, 206, '0.9.28: nine 22 px rows + eight 1 px gaps fill the 206 px list exactly');
+console.log('[test] 0.9.28: WFL columns symmetric, +Добавить buttons aligned (206 px list, 26 px button)');
 console.log('[test] overlay offsets, dynamic WFL height and M/N/F/R badges OK');

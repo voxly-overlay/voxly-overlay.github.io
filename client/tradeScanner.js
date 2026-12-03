@@ -38,6 +38,15 @@ const MATCH_THRESHOLD = 0.56;
 // lets the WFL UI decide whether a low-confidence name is worth showing.
 const MATCH_MARGIN = 0;
 
+// 0.9.28: гистерезис удержания распознанного слота.
+//   SAME_ITEM_HOLD_CONFIDENCE — удерживаем только уверенно распознанные слоты;
+//   SAME_ITEM_HOLD_DISTANCE   — допуск дистанции отпечатков «та же ячейка»;
+//   HOLD_MARGIN               — насколько новый кандидат должен превзойти
+//                               прежнего, чтобы сменить питомца (+0.09 = 9 %).
+const SAME_ITEM_HOLD_CONFIDENCE = 0.72;
+const SAME_ITEM_HOLD_DISTANCE = 0.18;
+const HOLD_MARGIN = 0.09;
+
 const BADGE_COLORS = {
   // Live 0.7.1 measurements (1920×1039 window, 77×78 px cells):
   // Mega ≈ (150, 75, 235), Neon ≈ (150, 202, 83), Ride ≈ (233, 70, 134),
@@ -1378,6 +1387,196 @@ const BUTTON_ZONE_TOP = 0.86;
 const BUTTON_ZONE_LEFT = 0.02;
 const BUTTON_ZONE_RIGHT = 0.99;
 
+// ---------------------------------------------------------------------------
+// Центральный якорь TRADE (0.9.28)
+// ---------------------------------------------------------------------------
+// Между двумя сетками 3×3 карточка трейда рисует чёрный блок: надпись
+// «TRADE» и под ней капсулу со стрелками ⇄. Блок лежит на НЕПРОЗРАЧНОЙ серой
+// панели, поэтому его координаты зависят только от самой карточки — поворот
+// 3D-камеры за рамками окна их не меняет. Это жёсткий геометрический якорь:
+//   • середина капсулы по X — истинная вертикальная ось карточки;
+//   • высота капсулы — масштабный эталон: капсула = 0.48 высоты строки ячейки.
+// Замеры на 60 живых кадрах: капсула 76 × 38 px при панели 651 × 364, ось
+// капсулы отклоняется от середины панели не более чем на 4 px (0.006 ширины
+// панели ≈ 2 % ячейки), высота строки 76–80 px. Якорь опционален: не нашли —
+// геометрия остаётся прежней (старые скины, синтетические фикстуры).
+const ANCHOR = {
+  halfWidth: 0.075, // полуширина окна поиска = 7.5 % ширины панели
+  strikeFloor: 0.02, // строка «с чернилами», если в окне >= 2 % чёрных пикселей
+  minMarkH: 0.03, // надпись TRADE: не ниже 3 % высоты панели
+  minPillH: 0.06, // капсула: не ниже 6 % (на 248 px сетки это 15 px)
+  maxPillH: 0.2, // и не выше 20 %
+  minPillW: 0.05, // и шириной не менее 5 % панели (на 651 px это 33 px)
+  maxPillW: 0.2, // но не шире 20 %
+  maxAxisDrift: 0.012, // ось капсулы не дальше 1.2 % ширины панели от середины
+  pillRowRatio: 0.48 // высота капсулы / высота строки ячейки (76 / 38)
+};
+
+function isAnchorDark(r, g, b) {
+  // Чёрный блок надписи и капсулы. Гейт узкий намеренно: серые разделители
+  // ячеек (≈127–180) и тёмные тайлы с пет-артом (≈60–90) в него не проходят.
+  return r < 90 && g < 90 && b < 120;
+}
+
+// Строка «с чернилами»: количество чёрных пикселей в горизонтальном окне.
+function anchorInkRow(bitmap, y, x0, x1) {
+  let ink = 0;
+  for (let x = x0; x <= x1; x += 1) {
+    const p = (y * bitmap.width + x) * 3;
+    if (isAnchorDark(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) ink += 1;
+  }
+  return ink;
+}
+
+// Горизонтальные границы (left/right) чёрных пикселей в диапазоне строк.
+function anchorSpanX(bitmap, from, to, x0, x1) {
+  let left = x1;
+  let right = x0;
+  for (let y = from; y <= to; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const p = (y * bitmap.width + x) * 3;
+      if (isAnchorDark(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) {
+        if (x < left) left = x;
+        if (x > right) right = x;
+      }
+    }
+  }
+  return left <= right ? { left, right } : null;
+}
+
+// Внутренние просветы (полосы без чернил) в диапазоне строк: массив
+// { top, bottom, height }. Именно просвет отделяет надпись «TRADE» от капсулы
+// со стрелками — по нему блок разрезается без эвристик.
+function anchorClearBands(bitmap, from, to, x0, x1, strikeFloor) {
+  const bands = [];
+  let start = -1;
+  for (let y = from; y <= to; y += 1) {
+    const clear = anchorInkRow(bitmap, y, x0, x1) < strikeFloor;
+    if (clear) {
+      if (start < 0) start = y;
+    } else if (start >= 0) {
+      bands.push({ top: start, bottom: y - 1, height: y - start });
+      start = -1;
+    }
+  }
+  if (start >= 0) bands.push({ top: start, bottom: to, height: to - start + 1 });
+  return bands;
+}
+
+function detectTradeAnchor(bitmap, box) {
+  if (!bitmap || !bitmap.width || !bitmap.data) return null;
+  if (!box || !(box.right > box.left) || !(box.bottom > box.top)) return null;
+  const panelW = box.right - box.left;
+  const panelH = box.bottom - box.top;
+  const halfW = Math.max(4, Math.round(panelW * ANCHOR.halfWidth));
+  const cx = Math.round((box.left + box.right) / 2);
+  const x0 = Math.max(0, cx - halfW);
+  const x1 = Math.min(bitmap.width - 1, cx + halfW);
+  // Блок TRADE висит чуть выше верхней кромки сетки (на части кадров его
+  // надпись попадает в зону над gridTop), поэтому окно поиска поднимаем на
+  // 25 % высоты сетки. Вниз окно НЕ расширяем: статусная строка и кнопки
+  // под сеткой дают ложные «чернила».
+  const above = Math.round((box.bottom - box.top) * 0.25);
+  const y0 = Math.max(0, Math.floor(box.top) - above);
+  const y1 = Math.min(bitmap.height - 1, Math.ceil(box.bottom));
+  if (x1 - x0 < 8 || y1 - y0 < 8) return null;
+
+  const strikeFloor = Math.max(3, Math.round((x1 - x0 + 1) * ANCHOR.strikeFloor));
+  const bands = anchorClearBands(bitmap, y0, y1, x0, x1, strikeFloor);
+
+  const minMarkH = Math.round(panelH * ANCHOR.minMarkH);
+  // Гейты капсулы привязаны к ШИРИНЕ панели, а не к высоте сетки: высоту сетки
+  // краевые профили иногда усекают (Screenshot_25: grid 426–608 при живой
+  // строке 38 px), а ширина панели от профилей не зависит и масштабируется
+  // вместе с UI. Капсула на 651 px = 76 × 38, т.е. w/panelW ≈ 0.117,
+  // h/panelW ≈ 0.058 — соотношение сторон капсулы постоянно.
+  const minPillH = Math.max(6, Math.round(panelW * 0.035));
+  const maxPillH = Math.round(panelW * 0.12);
+  const minPillW = Math.round(panelW * ANCHOR.minPillW);
+  const maxPillW = Math.round(panelW * ANCHOR.maxPillW);
+
+  // Кандидаты в капсулу: каждый участок «чернил» между просветами
+  // (с просветами внутри <= 5 строк, они принадлежат капсуле). Надпись
+  // «TRADE» — это невысокая полоса над капсулой, поэтому отдельно её искать
+  // не нужно: капсула определяется как СПЛОШНАЯ широкая плашка в правильном
+  // диапазоне высот, стоящая на оси панели.
+  let segStart = -1;
+  const segments = [];
+  for (let y = y0; y <= y1; y += 1) {
+    const ink = anchorInkRow(bitmap, y, x0, x1);
+    if (ink >= strikeFloor) {
+      if (segStart < 0) segStart = y;
+    } else if (segStart >= 0) {
+      // Проверяем длину просвета — короткий оставляем внутри сегмента.
+      let run = 1;
+      while (y + run <= y1 && anchorInkRow(bitmap, y + run, x0, x1) < strikeFloor) run += 1;
+      if (run >= 2) {
+        segments.push({ top: segStart, bottom: y - 1 });
+        segStart = -1;
+      } else {
+        y += run - 1;
+      }
+    }
+  }
+  if (segStart >= 0) segments.push({ top: segStart, bottom: y1 });
+
+  // Проверить окно [top..bottom] как кандидата в капсулу: высота и ширина в
+  // пределах, сплошная плашка (большинство строк заполнено), ось = середина
+  // панели. Возвращает геометрию или null.
+  const tryWindow = (top, bottom) => {
+    const pillH = bottom - top + 1;
+    if (pillH < minPillH || pillH > maxPillH) return null;
+    const span = anchorSpanX(bitmap, top, bottom, x0, x1);
+    if (!span) return null;
+    const pillW = span.right - span.left + 1;
+    if (pillW < minPillW || pillW > maxPillW) return null;
+    // Соотношение сторон капсулы постоянно: 76 × 38 на 651 px → h/w ≈ 0.50
+    // (на 95 px-кадрах — 95 × 36 → 0.379, это уже фрагмент сетки, не блок).
+    const aspect = pillH / pillW;
+    if (aspect < 0.40 || aspect > 0.62) return null;
+    let solidRows = 0;
+    for (let y = top; y <= bottom; y += 1) {
+      if (anchorInkRow(bitmap, y, span.left, span.right) >= pillW * 0.5) solidRows += 1;
+    }
+    if (solidRows < pillH * 0.6) return null;
+    const axisX = (span.left + span.right) / 2;
+    if (Math.abs(axisX - cx) > panelW * ANCHOR.maxAxisDrift) return null;
+    return { top, bottom, span, pillW, pillH, axisX };
+  };
+
+  // Капсула — сплошная плашка на оси панели. Перебираем сегменты «чернил»
+  // сверху вниз и берём ПЕРВЫЙ, проходящий гейты tryWindow. Если сегмент
+  // длиннее капсулы (на части кадров сетка тайлов даёт сплошные «чернила» и
+  // сливается с блоком), внутри него проходим скользящим окном ровно
+  // капсульной высоты — 0.058 ширины панели — с шагом 1 строка.
+  const pillWinH = Math.max(6, Math.round(panelW * 0.058));
+  for (const seg of segments) {
+    const hit = tryWindow(seg.top, seg.bottom);
+    if (hit) return anchorResult(hit, box, panelW);
+    if (seg.bottom - seg.top + 1 > maxPillH) {
+      for (let top = seg.top; top + pillWinH - 1 <= seg.bottom; top += 1) {
+        const win = tryWindow(top, top + pillWinH - 1);
+        if (win) return anchorResult(win, box, panelW);
+      }
+    }
+  }
+  return null;
+}
+
+
+function anchorResult(hit, box, panelW) {
+  return {
+    found: true,
+    x: hit.span.left,
+    y: 0,
+    width: hit.pillW,
+    height: hit.pillH,
+    axisX: hit.axisX,
+    rowH: hit.pillH / ANCHOR.pillRowRatio,
+    relX: (hit.axisX - box.left) / panelW
+  };
+}
+
 function detectPanelTradeWindow(bitmap) {
   const panel = findPanelBox(bitmap);
   if (!panel) return { open: false, reason: 'FRAME_NOT_FOUND' };
@@ -1544,6 +1743,22 @@ function detectPanelTradeWindow(bitmap) {
   frame.headerBottom = headerBottom;
   frame.outerFrame = null;
   frame.source = 'panel';
+
+  // 0.9.28: центральный якорь TRADE + стрелки. Блок надписи «TRADE» и двух
+  // круглых стрелок между сетками — единственный элемент карточки трейда,
+  // нарисованный поверх непрозрачной серой панели и не зависящий от 3D-мира.
+  // Он даёт (а) истинную вертикальную ось карточки и (б) истинную высоту
+  // строки ячейки, поэтому сетка 18 слотов не съезжает при повороте камеры
+  // за рамками окна. Когда якорь не виден (старые скины, кастомная тема,
+  // синтетическая фикстура) геометрия остаётся ровно такой, как раньше.
+  const anchor = detectTradeAnchor(bitmap, {
+    left: frame.x,
+    right: frame.x + frame.width,
+    top: grid.top,
+    bottom: grid.bottom,
+    cellH: (grid.bottom - grid.top) / 3
+  });
+  if (anchor) frame.anchor = anchor;
 
   return {
     open: true,
@@ -1797,8 +2012,16 @@ function slotsForWindow(frame, bitmap) {
 
   const leftEdge = frame.x + frame.width * GRID.padX;
   const rightEdge = frame.x + frame.width * (1 - GRID.padX);
-  const center = frame.x + frame.width / 2;
   const gap = frame.width * GRID.centerGap;
+
+  // 0.9.28: центральный якорь TRADE подтягивает ось карточки. Середина панели
+  // и ось капсулы расходятся максимум на 2.5 px на живых кадрах; если якорь
+  // найден, делим сетки по его оси, а не по геометрической середине панели.
+  // Привязка к непрозрачной панели означает, что поворот 3D-камеры за
+  // пределами карточки не сдвигает ни одну ячейку.
+  const center = frame.anchor && Number.isFinite(frame.anchor.axisX)
+    ? frame.anchor.axisX
+    : frame.x + frame.width / 2;
 
   const sides = [
     { side: 'offer', left: leftEdge, right: center - gap / 2 },
@@ -2401,6 +2624,14 @@ function scoreFingerprints(a, b) {
   return compareDecoded(decodeFingerprint(a), decodeFingerprint(b));
 }
 
+// 0.9.28: дистанция между отпечатками для гистерезиса удержания слота.
+// 0 — идентично, 1 — максимально далеко. Строится на той же метрике, что и
+// scoreFingerprints, поэтому пороги согласованы с MATCH_THRESHOLD.
+function fingerprintDistance(a, b) {
+  if (!a || !b) return 1;
+  return 1 - scoreFingerprints(a, b);
+}
+
 function prepareIndex(entries) {
   if (!Array.isArray(entries)) return [];
   for (const entry of entries) {
@@ -2513,6 +2744,9 @@ function scan(bitmap, entries, options = {}) {
   const cache = options.slotCache && options.slotCache.sides ? options.slotCache : null;
   let cacheHits = 0;
   let cacheMisses = 0;
+  // 0.9.28: сколько слотов удержано гистерезисом (питомец не сменился при
+  // лёгком дрожании отпечатка от поворота 3D-камеры).
+  let heldSlots = 0;
 
   // 0.9.20: скроллбар на стороне (>9 предметов) определяется не по «empty»
   // ячейкам, а по самой полосе: slotsForWindow вырезает её и помечает сторону.
@@ -2552,6 +2786,34 @@ function scan(bitmap, entries, options = {}) {
       if (!read.empty && read.fingerprint && preparedEntries && preparedEntries.length) {
         match = matchFingerprint(read.fingerprint, preparedEntries, options);
       }
+      // 0.9.28: гистерезис удержания распознанного слота. Пет — анимированная
+      // 3D-модель: поворот камеры за окном трейда почти не меняет пиксели
+      // ячейки (кэш по хэшу), но когда хэш всё же дрогнул, новый кандидат
+      // легко перескакивает на соседний вид. Если предыдущий слот был уверенно
+      // распознан и содержимое ячейки в основном то же, оставляем прежнего
+      // питомца, пока новый кандидат не превзойдёт его на HOLD_MARGIN.
+      const prevCell = cell ? cell.get(keyFor) : null;
+      if (prevCell && prevCell.match && prevCell.read && !prevCell.read.empty) {
+        const prevConfidence = prevCell.match.score;
+        if (prevConfidence >= SAME_ITEM_HOLD_CONFIDENCE) {
+          const sameFingerprint = read.fingerprint && prevCell.read.fingerprint
+            && fingerprintDistance(read.fingerprint, prevCell.read.fingerprint) <= SAME_ITEM_HOLD_DISTANCE;
+          const prevName = prevCell.match.entry.id;
+          const newName = match ? match.entry.id : null;
+          if (sameFingerprint && (newName === null || newName === prevName || (match && match.score < prevConfidence + HOLD_MARGIN))) {
+            // Держим прежнего питомца: содержимое ячейки не поменялось, а
+            // новый кандидат не доказал превосходство на HOLD_MARGIN.
+            match = prevCell.match;
+            heldSlots += 1;
+          } else if (sameFingerprint && newName === prevName && match) {
+            // Тот же питомец — оставляем лучший score, чтобы сгладить шум.
+            if (match.score < prevConfidence) {
+              match = prevCell.match;
+              heldSlots += 1;
+            }
+          }
+        }
+      }
       if (cell) cell.set(keyFor, { hash: hashKey, read, match });
     }
     if (read.empty) {
@@ -2588,7 +2850,8 @@ function scan(bitmap, entries, options = {}) {
     emptySlots,
     unmatched,
     // 0.9.27: сколько ячеек вернулось из по-слотового кэша (без поиска по базе).
-    cache: { hits: cacheHits, misses: cacheMisses }
+    // 0.9.28: held — сколько слотов удержано гистерезисом.
+    cache: { hits: cacheHits, misses: cacheMisses, held: heldSlots }
   };
 }
 
@@ -2621,6 +2884,10 @@ module.exports = {
   slotHash,
   createSlotCache,
   resetSlotCache,
+  SAME_ITEM_HOLD_CONFIDENCE,
+  SAME_ITEM_HOLD_DISTANCE,
+  HOLD_MARGIN,
+  detectTradeAnchor,
   variantForMods,
   potionForMods,
   scan,

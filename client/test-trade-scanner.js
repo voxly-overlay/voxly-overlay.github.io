@@ -764,6 +764,134 @@ function testSlotCache() {
   console.log('[test-trade-scanner] 0.9.27 per-slot cache: hits/misses/reset OK');
 }
 
+function testTradeAnchor() {
+  // 0.9.28: центральный якорь TRADE. Капсула со стрелками между сетками лежит
+  // на непрозрачной серой панели, поэтому её ось не зависит от 3D-мира.
+  const probe = require('./scripts/scan-probe.js');
+  const fixturesDir = path.join(__dirname, 'test', 'fixtures');
+
+  // 1. Якорь найден на живом кадре и стоит на оси панели.
+  const bitmap = probe.loadImage(path.join(fixturesDir, 'Screenshot_12.jpg'));
+  const detection = scanner.detectTradeWindow(bitmap);
+  assert.strictEqual(detection.open, true, 'anchor: live frame opens');
+  const anchor = detection.frame.anchor;
+  assert.ok(anchor, 'anchor: the TRADE block is found on the live frame');
+  assert.strictEqual(anchor.found, true, 'anchor: reports found');
+  const panelMid = detection.frame.x + detection.frame.width / 2;
+  assert.ok(
+    Math.abs(anchor.axisX - panelMid) <= detection.frame.width * 0.012,
+    `anchor: capsule axis sits on the panel centre (drift ${Math.abs(anchor.axisX - panelMid).toFixed(1)} px)`
+  );
+  // Капсула стабильна по масштабу: 76 × 38 при панели 651 px.
+  assert.ok(anchor.width / detection.frame.width >= 0.10 && anchor.width / detection.frame.width <= 0.13,
+    `anchor: capsule width is ~11.7 % of the panel (${(anchor.width / detection.frame.width).toFixed(3)})`);
+  const aspect = anchor.height / anchor.width;
+  assert.ok(aspect >= 0.40 && aspect <= 0.62, `anchor: capsule keeps its ~0.5 aspect (${aspect.toFixed(3)})`);
+
+  // 2. Сетка делится по оси якоря, а не по середине панели.
+  const slots = scanner.slotsForWindow(detection.frame);
+  const offerRight = Math.max(...slots.filter((s) => s.side === 'offer').map((s) => s.rect.x + s.rect.width));
+  const wantLeft = Math.min(...slots.filter((s) => s.side === 'want').map((s) => s.rect.x));
+  const gridMid = (offerRight + wantLeft) / 2;
+  assert.ok(Math.abs(gridMid - anchor.axisX) <= 2,
+    `anchor: the 3x3 grids are split on the capsule axis (grid mid ${gridMid.toFixed(1)}, axis ${anchor.axisX.toFixed(1)})`);
+
+  // 3. Без якоря геометрия остаётся прежней (якорь опционален).
+  const bare = Object.assign({}, detection.frame);
+  delete bare.anchor;
+  const bareSlots = scanner.slotsForWindow(bare);
+  const bareMid = (Math.max(...bareSlots.filter((s) => s.side === 'offer').map((s) => s.rect.x + s.rect.width))
+    + Math.min(...bareSlots.filter((s) => s.side === 'want').map((s) => s.rect.x))) / 2;
+  assert.ok(Math.abs(bareMid - panelMid) <= 2, 'anchor: without the anchor the grids split on the panel centre');
+
+  // 4. Ротация 3D-камеры за окном трейда: меняем пиксели ВНЕ панели трейда.
+  //    Координаты сетки и слоты обязаны остаться пиксель-в-пиксель.
+  const rotated = { width: bitmap.width, height: bitmap.height, data: Uint8Array.from(bitmap.data) };
+  const f = detection.frame;
+  for (let y = 0; y < rotated.height; y += 1) {
+    for (let x = 0; x < rotated.width; x += 1) {
+      const inside = x >= f.x - 2 && x <= f.x + f.width + 2 && y >= f.y - 2 && y <= f.y + f.height + 2;
+      if (inside) continue;
+      const p = (y * rotated.width + x) * 3;
+      // Грубая «другая сцена»: инверсия и сдвиг каналов.
+      rotated.data[p] = 255 - rotated.data[p];
+      rotated.data[p + 1] = 255 - rotated.data[p + 1];
+      rotated.data[p + 2] = 255 - rotated.data[p + 2];
+    }
+  }
+  const rotatedDetection = scanner.detectTradeWindow(rotated);
+  assert.strictEqual(rotatedDetection.open, true, 'anchor: the trade still opens with a different world behind it');
+  assert.ok(rotatedDetection.frame.anchor, 'anchor: the TRADE block is still found');
+  assert.strictEqual(rotatedDetection.frame.gridTop, f.gridTop, 'anchor: grid top does not move when the 3D camera turns');
+  assert.strictEqual(rotatedDetection.frame.gridBottom, f.gridBottom, 'anchor: grid bottom does not move when the 3D camera turns');
+  assert.ok(
+    Math.abs(rotatedDetection.frame.anchor.axisX - anchor.axisX) <= 1,
+    'anchor: the capsule axis is identical after the world changes outside the window'
+  );
+  const rotatedSlots = scanner.slotsForWindow(rotatedDetection.frame);
+  for (let i = 0; i < slots.length; i += 1) {
+    assert.ok(Math.abs(rotatedSlots[i].rect.x - slots[i].rect.x) <= 1, `anchor: slot ${i} x does not shift on a camera turn`);
+    assert.ok(Math.abs(rotatedSlots[i].rect.y - slots[i].rect.y) <= 1, `anchor: slot ${i} y does not shift on a camera turn`);
+  }
+  console.log('[test-trade-scanner] 0.9.28 TRADE anchor: capsule axis, grid split, camera-rotation stability OK');
+}
+
+function testSlotHysteresis() {
+  // 0.9.28: гистерезис удержания распознанного слота. Пет — анимированная
+  // 3D-модель, поэтому при повороте камеры отпечаток ячейки слегка дрожит.
+  // Уверенно распознанный слот (confidence >= 0.72) не должен менять питомца,
+  // пока новый кандидат не превзойдёт его на HOLD_MARGIN (0.09).
+  const probe = require('./scripts/scan-probe.js');
+  const bitmap = probe.loadImage(path.join(__dirname, 'test', 'fixtures', 'Screenshot_12.jpg'));
+  const entries = scanner.prepareIndex(
+    JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'server', 'data', 'icon-hashes.json'), 'utf8')).entries
+  );
+
+  const cache = scanner.createSlotCache();
+  const first = scanner.scan(bitmap, entries, { slotCache: cache });
+  assert.strictEqual(first.open, true, 'hysteresis: the base frame opens');
+  assert.strictEqual(first.cache.held, 0, 'hysteresis: the first scan holds nothing (cache is empty)');
+  const baseItems = [...first.offer, ...first.want].map((i) => `${i.slot.row}:${i.slot.col}=${i.itemId}`);
+  assert.ok(baseItems.length > 0, 'hysteresis: the base frame has at least one recognised pet');
+
+  // Лёгкий шум внутри ячеек: хэш ячейки меняется, отпечаток остаётся «тем же».
+  const shimmer = { width: bitmap.width, height: bitmap.height, data: Uint8Array.from(bitmap.data) };
+  const slots = scanner.slotsForWindow(first.frame);
+  for (const slot of slots) {
+    for (let y = Math.round(slot.rect.y); y < slot.rect.y + slot.rect.height; y += 3) {
+      for (let x = Math.round(slot.rect.x); x < slot.rect.x + slot.rect.width; x += 3) {
+        const p = (y * shimmer.width + x) * 3;
+        const delta = ((x + y) % 7) - 3;
+        for (let k = 0; k < 3; k += 1) {
+          shimmer.data[p + k] = Math.max(0, Math.min(255, shimmer.data[p + k] + delta));
+        }
+      }
+    }
+  }
+  cache.misses = 0;
+  const second = scanner.scan(shimmer, entries, { slotCache: cache });
+  assert.strictEqual(second.open, true, 'hysteresis: the shimmering frame still opens');
+  assert.ok(second.cache.misses > 0, 'hysteresis: the cell hash changed, so the slot is rescanned');
+  assert.ok(second.cache.held >= 1, `hysteresis: the confident slot is held (held ${second.cache.held})`);
+
+  const secondItems = [...second.offer, ...second.want].map((i) => `${i.slot.row}:${i.slot.col}=${i.itemId}`);
+  assert.deepStrictEqual(
+    secondItems,
+    baseItems,
+    'hysteresis: the pet in the confident slot does not flicker to another candidate'
+  );
+
+  // Сброс кэша снимает удержание: новый кадр считается с нуля.
+  scanner.resetSlotCache(cache);
+  const third = scanner.scan(bitmap, entries, { slotCache: cache });
+  assert.strictEqual(third.cache.held, 0, 'hysteresis: a cache reset clears the held count');
+
+  // Константы гистерезиса экспортируются для настройки и тестов.
+  assert.strictEqual(scanner.SAME_ITEM_HOLD_CONFIDENCE, 0.72, 'hysteresis: hold threshold is 0.72');
+  assert.strictEqual(scanner.HOLD_MARGIN, 0.09, 'hysteresis: hold margin is +0.09');
+  console.log('[test-trade-scanner] 0.9.28 slot hysteresis: held slot keeps its pet on a fingerprint shimmer OK');
+}
+
 (async () => {
   try {
     testBadges();
@@ -780,6 +908,8 @@ function testSlotCache() {
     testNoMarginDrop();
     testRealFixtures();
     testSlotCache();
+    testTradeAnchor();
+    testSlotHysteresis();
     await testIconIndexClientCache();
     console.log('[test-trade-scanner] ALL TESTS PASSED');
   } catch (err) {
