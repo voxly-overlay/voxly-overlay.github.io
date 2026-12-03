@@ -2443,6 +2443,60 @@ function matchFingerprint(fingerprint, entries, options = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// Per-slot recognition cache (0.9.27)
+//
+// A live Adopt Me! trade is mostly static: when the player adds one pet, the
+// other 17 cells are unchanged. Re-matching them against the whole icon index
+// (1000s of 1024-bit comparisons each) used to dominate the scan time. The
+// cache keys a cell on a cheap 8x8 luminance hash of its inner area, so an
+// unchanged cell returns the previous read/match without any index search.
+// ---------------------------------------------------------------------------
+
+function slotHash(bitmap, rect, size) {
+  const n = Number(size) > 0 ? Number(size) : 8;
+  let hash = 2166136261;
+  const x0 = Math.max(0, Math.round(rect.x));
+  const y0 = Math.max(0, Math.round(rect.y));
+  const rw = Math.max(1, Math.round(rect.width));
+  const rh = Math.max(1, Math.round(rect.height));
+  const padX = Math.max(0, Math.round((rw * 0.14) | 0));
+  const padY = Math.max(0, Math.round((rh * 0.14) | 0));
+  const innerX = x0 + padX;
+  const innerY = y0 + padY;
+  const innerW = Math.max(1, rw - padX * 2);
+  const innerH = Math.max(1, rh - padY * 2);
+  for (let gy = 0; gy < n; gy += 1) {
+    const yy = innerY + Math.min(innerH - 1, Math.floor(((gy + 0.5) * innerH) / n));
+    if (yy >= bitmap.height) {
+      hash = (hash * 16777619) >>> 0;
+      continue;
+    }
+    for (let gx = 0; gx < n; gx += 1) {
+      const xx = innerX + Math.min(innerW - 1, Math.floor(((gx + 0.5) * innerW) / n));
+      const p = (yy * bitmap.width + xx) * 3;
+      const lum = (bitmap.data[p] * 3 + bitmap.data[p + 1] * 6 + bitmap.data[p + 2]) / 10;
+      hash = ((hash ^ (lum | 0)) * 16777619) >>> 0;
+    }
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+// slotCache (0.9.27) — непрозрачный объект из createSlotCache(): для каждой
+// стороны хранит 8x8-хэш ячейки и готовый read/match, чтобы неизменённые
+// ячейки трейда не пересканировались по всей базе иконок.
+function createSlotCache() {
+  return { sides: { offer: new Map(), want: new Map() }, size: 8, hits: 0, misses: 0 };
+}
+
+function resetSlotCache(cache) {
+  if (!cache || !cache.sides) return;
+  cache.sides.offer.clear();
+  cache.sides.want.clear();
+  cache.hits = 0;
+  cache.misses = 0;
+}
+
+// ---------------------------------------------------------------------------
 // Full scan
 // ---------------------------------------------------------------------------
 
@@ -2456,6 +2510,9 @@ function scan(bitmap, entries, options = {}) {
   const want = [];
   let unmatched = 0;
   let emptySlots = 0;
+  const cache = options.slotCache && options.slotCache.sides ? options.slotCache : null;
+  let cacheHits = 0;
+  let cacheMisses = 0;
 
   // 0.9.20: скроллбар на стороне (>9 предметов) определяется не по «empty»
   // ячейкам, а по самой полосе: slotsForWindow вырезает её и помечает сторону.
@@ -2464,15 +2521,43 @@ function scan(bitmap, entries, options = {}) {
   if (slots.some((slot) => slot.side === 'offer' && slot.scrollbar > 0)) scroll.left = true;
   if (slots.some((slot) => slot.side === 'want' && slot.scrollbar > 0)) scroll.right = true;
 
+  const preparedEntries = entries && entries.length ? prepareIndex(entries) : null;
+
   for (const slot of slots) {
-    const read = readSlot(bitmap, slot);
+    // 0.9.27: по-слотовый кэш. Хэш ячейки дешёвый (64 сэмпла), поэтому его
+    // считаем всегда, а тяжёлый readSlot + matchFingerprint — только для
+    // ячеек, чьё содержимое реально изменилось.
+    const cell = cache ? cache.sides[slot.side] : null;
+    const keyFor = `${slot.row}:${slot.col}`;
+    let read;
+    let match = null;
+    let hit = false;
+    let hashKey = null;
+    if (cache) {
+      hashKey = slotHash(bitmap, toRect(slot.rect, bitmap), cache.size);
+      const prev = cell.get(keyFor);
+      if (prev && prev.hash === hashKey) {
+        read = prev.read;
+        match = prev.match;
+        hit = true;
+        cacheHits += 1;
+        cache.hits += 1;
+      } else {
+        cacheMisses += 1;
+        cache.misses += 1;
+      }
+    }
+    if (!hit) {
+      read = readSlot(bitmap, slot);
+      if (!read.empty && read.fingerprint && preparedEntries && preparedEntries.length) {
+        match = matchFingerprint(read.fingerprint, preparedEntries, options);
+      }
+      if (cell) cell.set(keyFor, { hash: hashKey, read, match });
+    }
     if (read.empty) {
       emptySlots += 1;
       continue;
     }
-    const match = read.fingerprint && entries && entries.length
-      ? matchFingerprint(read.fingerprint, entries, options)
-      : null;
     if (!match) {
       unmatched += 1;
       continue;
@@ -2501,7 +2586,9 @@ function scan(bitmap, entries, options = {}) {
     want,
     scroll,
     emptySlots,
-    unmatched
+    unmatched,
+    // 0.9.27: сколько ячеек вернулось из по-слотового кэша (без поиска по базе).
+    cache: { hits: cacheHits, misses: cacheMisses }
   };
 }
 
@@ -2531,6 +2618,9 @@ module.exports = {
   compareDecoded,
   prepareIndex,
   matchFingerprint,
+  slotHash,
+  createSlotCache,
+  resetSlotCache,
   variantForMods,
   potionForMods,
   scan,

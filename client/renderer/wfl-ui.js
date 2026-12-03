@@ -72,9 +72,7 @@
     scan.scroll = { left: false, right: false };
     scan.lowConfidence.clear();
     if (els.scanMeta) els.scanMeta.hidden = true;
-    if (els.toWfl) els.toWfl.hidden = true;
     if (els.scrollNote) els.scrollNote.hidden = true;
-    if (els.scanAccuracy) els.scanAccuracy.textContent = '';
     if (state.search.open) renderSearchResults();
     renderAll();
     setScanStatus(reason === 'manual-clear' ? 'Калькулятор очищен' : '');
@@ -575,15 +573,11 @@
     renderAll();
     if (state.search.open) renderSearchResults();
 
-    // Мета-строка: точность, скролл, перенос в калькулятор.
+    // Мета-строка: только предупреждение о скролле (0.9.27 — «Точность» и
+    // кнопка переноса убраны, скан сразу заполняет слоты калькулятора).
     if (els.scanMeta) {
       els.scanMeta.hidden = false;
-      if (els.scanAccuracy) {
-        els.scanAccuracy.textContent = norm.accuracy !== null ? `Точность: ${norm.accuracy}%` : 'Точность: —';
-        els.scanAccuracy.classList.toggle('low', norm.accuracy !== null && norm.accuracy < 70);
-      }
       if (els.scrollNote) els.scrollNote.hidden = !(scan.scroll.left || scan.scroll.right);
-      if (els.toWfl) els.toWfl.hidden = false;
     }
 
     const parts = ['(Beta)'];
@@ -911,19 +905,6 @@
       if (els.autoScan.checked) startAutoScan();
       else stopAutoScan();
     });
-    // 0.9.20: «Перенести в WFL-калькулятор» — кнопка есть в панели всегда,
-    // поэтому клик по ней на свежем результате просто оставляет значения и
-    // прокручивает к вердикту (ручная правка возможна в чипах выше).
-    if (els.toWfl) {
-      els.toWfl.addEventListener('click', () => {
-        if (!state.offer.length && !state.want.length) {
-          if (state.notify) state.notify('warn', 'Сначала распознайте трейд.');
-          return;
-        }
-        if (els.panel) els.panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        if (state.notify) state.notify('info', 'Открыто в WFL-калькуляторе — правьте любой слот.');
-      });
-    }
     bindAutoScanEvents();
   }
 
@@ -956,9 +937,7 @@
     els.scanStatus = $('wflScanStatus');
     els.scanHint = $('wflScanHint');
     els.scanMeta = $('wflScanMeta');
-    els.scanAccuracy = $('wflScanAccuracy');
     els.scrollNote = $('wflScrollNote');
-    els.toWfl = $('btnScanToWfl');
     els.valueModeSeg = $('wflValueModeSeg');
 
     loadValueMode();

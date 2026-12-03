@@ -1242,18 +1242,8 @@ body {
   color: #94a3b8;
 }
 
-.wfl-accuracy {
-  flex-shrink: 0;
-  padding: 1px 5px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  border-radius: 4px;
-  background: rgba(30, 41, 59, 0.6);
-}
-
-.wfl-accuracy.low {
-  color: #fbbf24;
-  border-color: rgba(251, 191, 36, 0.5);
-}
+/* 0.9.27: плашка точности и кнопка переноса в калькулятор удалены — скан сразу
+   заполняет слоты WFL. */
 
 .wfl-scrollnote {
   flex: 1;
@@ -1264,25 +1254,6 @@ body {
   color: #fbbf24;
 }
 
-.wfl-to-wfl {
-  flex-shrink: 0;
-  margin-left: auto;
-  height: 18px;
-  padding: 0 7px;
-  font-size: 9px;
-  font-weight: 700;
-  color: #dbeafe;
-  border: 1px solid rgba(96, 165, 250, 0.5);
-  border-radius: 4px;
-  background: rgba(37, 99, 235, 0.3);
-  cursor: pointer;
-}
-
-.wfl-to-wfl:hover {
-  filter: brightness(1.15);
-}
-
-/* Слот с уверенностью ниже 0.70 — жёлтый пунктир, чтобы игрок перепроверил. */
 .wfl-chip.low-confidence {
   outline: 1px dashed #fbbf24;
   outline-offset: -1px;

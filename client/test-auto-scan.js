@@ -7,8 +7,15 @@
 // ============================================================================
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const core = require('./renderer/auto-scan-core');
 const { createMonitor } = require('./autoScan');
+
+// Минимальная копия test-overlay-ui.js assertMatch: regex по исходнику.
+function assertMatch(source, re, message) {
+  assert.ok(re.test(source), message);
+}
 
 // --- helpers ---------------------------------------------------------------
 
@@ -73,7 +80,7 @@ function testGridHash() {
 
 function testScheduler() {
   // Первый кадр: primed, без скана.
-  const sch = core.createScheduler({ pollMs: 450, debounceMs: 180 });
+  const sch = core.createScheduler({ pollMs: 200, debounceMs: 70 });
   const f1 = core.gridHash(makeBitmap(160, 96, [100, 100, 100]));
   let d = sch.decide(1000, f1, true);
   assert.strictEqual(d.scan, false, 'first frame only primes');
@@ -103,11 +110,11 @@ function testScheduler() {
   assert.strictEqual(sch.isPending(), true, 'scan is pending');
 
   // Позже debounce истёк, кадр стабилен: shouldScanPending.
-  assert.strictEqual(sch.shouldScanPending(1500 + 180), true, 'pending scan due after debounce');
+  assert.strictEqual(sch.shouldScanPending(1500 + 70), true, 'pending scan due after debounce');
   assert.strictEqual(sch.isPending(), false, 'pending consumed');
 
   // Ручной скан игнорирует debounce и «primed».
-  const sch2 = core.createScheduler({ pollMs: 450, debounceMs: 180 });
+  const sch2 = core.createScheduler({ pollMs: 200, debounceMs: 70 });
   const g1 = core.gridHash(makeBitmap(160, 96, [90, 90, 90]));
   d = sch2.decide(0, g1, false);
   assert.strictEqual(d.scan, true, 'manual scan always scans');
@@ -253,7 +260,7 @@ function testMonitor() {
         emptySlots: 17
       };
     },
-    config: { pollMs: 450, debounceMs: 180 },
+    config: { pollMs: 200, debounceMs: 70 },
     onState: (state) => states.push(state),
     onResult: (norm) => results.push(norm)
   });
@@ -288,7 +295,7 @@ function testMonitor() {
       assert.strictEqual(scanCalls, 2);
 
       // Тик 5: повторный тик на том же кадре — нагрузки нет, скана нет.
-      clock += 450;
+      clock += 200;
       r = await monitor.tick();
       assert.strictEqual(r.scanned, false, 'tick 5 no rescan while unchanged');
       assert.strictEqual(scanCalls, 2);
@@ -308,7 +315,7 @@ function testMonitor() {
       const failing = createMonitor({
         captureThumb: async () => ({ ok: false, code: 'NO_ROBLOX', reason: 'no window' }),
         scanFull: async () => { throw new Error('must not be called'); },
-        config: { pollMs: 450, debounceMs: 180 },
+        config: { pollMs: 200, debounceMs: 70 },
         onState: (state) => states.push(state)
       });
       failing.start();
@@ -319,6 +326,19 @@ function testMonitor() {
       monitor.stop();
 
       console.log('[test-auto-scan] createMonitor (idle cycle, debounce, manual, states) OK');
+
+      // 0.9.27: интервалы по умолчанию — 200 мс цикл и 70 мс debounce.
+      const { DEFAULTS } = require('./autoScan');
+      assert.strictEqual(DEFAULTS.pollMs, 200, '0.9.27: default poll is 200 ms');
+      assert.strictEqual(DEFAULTS.debounceMs, 70, '0.9.27: default debounce is 70 ms');
+      const coreDefaults = require('./renderer/auto-scan-core').DEFAULTS;
+      assert.strictEqual(coreDefaults.pollMs, 200, '0.9.27: auto-scan-core poll default is 200 ms');
+      assert.strictEqual(coreDefaults.debounceMs, 70, '0.9.27: auto-scan-core debounce default is 70 ms');
+      const mainSrc = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+      assertMatch(mainSrc, /config: \{ pollMs: 200, debounceMs: 70, maxSlots: 18 \}/, '0.9.27: the main-process monitor uses the 200/70 ms cycle');
+      assertMatch(mainSrc, /captureDisplaySource\(/, '0.9.27: screen capture goes through the cached desktop source');
+      assertMatch(mainSrc, /CAPTURE_SOURCE_TTL_MS/, '0.9.27: the Roblox desktop source id is cached with a TTL');
+      console.log('[test-auto-scan] 0.9.27: 200 ms poll / 70 ms debounce + cached capture source OK');
     } finally {
       Date.now = realNow;
     }

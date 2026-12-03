@@ -27,8 +27,11 @@
   const DELTA_LEVEL = 6;
 
   const DEFAULTS = {
-    pollMs: 450,
-    debounceMs: 180,
+    // 0.9.27: 450/180 -> 200/70 мс (синхронно с autoScan.js). Цикл 200 мс
+    // замечает изменение кадра за один тик, debounce 70 мс склеивает анимацию
+    // пета — итоговая задержка распознавания ~0.3 с.
+    pollMs: 200,
+    debounceMs: 70,
     minConfidence: 0.7,
     maxSlots: 18
   };

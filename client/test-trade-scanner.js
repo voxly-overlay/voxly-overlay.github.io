@@ -708,6 +708,62 @@ function testScrollbarSqueeze() {
   console.log('[test-trade-scanner] scrollbar squeeze: left grid narrows, right side untouched OK');
 }
 
+// 0.9.27: по-слотовый кэш. Первый скан греет кэш (misses на занятых ячейках),
+// второй скан того же кадра не ищет по базе вовсе (все hits). Изменилась одна
+// ячейка — пересчитывается только она, остальные приходят из кэша.
+function testSlotCache() {
+  const entries = buildIconEntries(24);
+  const shot = fixtures.buildTradeScreenshot();
+  const cache = scanner.createSlotCache();
+
+  const first = scanner.scan(shot.bitmap, entries, { slotCache: cache });
+  assert.strictEqual(first.open, true, 'slot cache: first scan opens the trade');
+  assert.ok(first.cache.misses > 0, 'slot cache: the first scan misses (fills the cache)');
+
+  const second = scanner.scan(shot.bitmap, entries, { slotCache: cache });
+  assert.strictEqual(second.cache.misses, 0, 'slot cache: an unchanged frame is a full hit (no index search)');
+  assert.ok(second.cache.hits >= first.cache.misses, 'slot cache: every cell is served from the cache');
+  assert.deepStrictEqual(
+    second.offer.map((i) => i.itemId),
+    first.offer.map((i) => i.itemId),
+    'slot cache: cached scan returns the same offer items'
+  );
+  assert.deepStrictEqual(
+    second.want.map((i) => i.itemId),
+    first.want.map((i) => i.itemId),
+    'slot cache: cached scan returns the same want items'
+  );
+
+  // Меняем ровно одну ячейку (добавили пета) — остальные должны быть из кэша.
+  const target = fixtures.buildTradeScreenshot({
+    occupied: [
+      { side: 'offer', row: 0, col: 0, seed: 0, mods: ['F', 'R'], align: 'right' },
+      { side: 'want', row: 0, col: 0, seed: 1, mods: ['F'], align: 'right' },
+      { side: 'want', row: 0, col: 1, seed: 2, mods: ['M', 'R'], align: 'right' },
+      { side: 'offer', row: 1, col: 1, seed: 5, mods: [], align: 'right' }
+    ]
+  });
+  const third = scanner.scan(target.bitmap, entries, { slotCache: cache });
+  assert.ok(third.cache.hits >= 1, 'slot cache: unchanged cells hit after one new pet');
+  assert.ok(
+    third.cache.hits > third.cache.misses,
+    'slot cache: only the changed cell misses, the rest are cached'
+  );
+  assert.strictEqual(third.open, true, 'slot cache: the updated frame still opens');
+
+  // Сброс кэша: следующий скан снова считает всё.
+  scanner.resetSlotCache(cache);
+  const fourth = scanner.scan(shot.bitmap, entries, { slotCache: cache });
+  assert.strictEqual(fourth.cache.hits, 0, 'slot cache: reset clears the per-slot hits');
+
+  // Хэш ячейки стабилен и различает разные области.
+  const rect = shot.slots[0].rect;
+  assert.strictEqual(scanner.slotHash(shot.bitmap, rect), scanner.slotHash(shot.bitmap, rect), 'slotHash is deterministic');
+  const otherRect = shot.slots.find((s) => s.side === 'want').rect;
+  assert.strictEqual(typeof scanner.slotHash(shot.bitmap, otherRect), 'string', 'slotHash works for any cell');
+  console.log('[test-trade-scanner] 0.9.27 per-slot cache: hits/misses/reset OK');
+}
+
 (async () => {
   try {
     testBadges();
@@ -723,6 +779,7 @@ function testScrollbarSqueeze() {
     testMatching();
     testNoMarginDrop();
     testRealFixtures();
+    testSlotCache();
     await testIconIndexClientCache();
     console.log('[test-trade-scanner] ALL TESTS PASSED');
   } catch (err) {

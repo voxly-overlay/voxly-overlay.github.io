@@ -44,7 +44,11 @@ const OVERLAY_HEIGHT = 350;
 // 447 px 7-я строка налезала на «Спросить в трейд-чате», а 8–9-я уходили за
 // край. 512 px = шапка 38 + вкладки 32 + тулбар/hint/toolbar-mode/verdict +
 // 9 × 26 px списка в обеих колонках + «+ Добавить» + нижняя панель.
-const WFL_OVERLAY_HEIGHT = 512;
+// 0.9.27: 512 -> 562 (+50 px сверх места, освобождённого удалённой мета-плашкой).
+// Требование: все 9 карточек .wfl-chip (по 26 px + зазоры) и «+ Добавить»
+// помещаются целиком, а нижняя кнопка «Спросить в трейд-чате» не перекрывает
+// 9-ю карточку (chips[8].bottom < footer.top, footer.bottom <= innerHeight).
+const WFL_OVERLAY_HEIGHT = 562;
 // 0.9.19: «Общий Трейд-чат» просит 510 px — панель фильтра, «Охота за петом»
 // и строка чипов AMVGG. Только эта вкладка; server/wfl остаются компактными.
 const TRADE_OVERLAY_HEIGHT = 510;
@@ -372,6 +376,51 @@ function getRobloxClientDipPoint() {
   return typeof screen.screenToDipPoint == 'function' ? screen.screenToDipPoint(e) : e;
 }
 const MAX_CAPTURE_WIDTH = 1600;
+// 0.9.27: desktopCapturer.getSources() перебирает все дисплеи на каждый захват,
+// поэтому выбор «дисплей Roblox → источник экрана» кэшируется: повторный поиск
+// по display_id выполняется только при смене дисплея или истечении TTL.
+const CAPTURE_SOURCE_TTL_MS = 10 * 60 * 1000;
+let captureSourceCache = { displayId: null, sourceId: null, at: 0 };
+
+function resetCaptureSourceCache() {
+  captureSourceCache = { displayId: null, sourceId: null, at: 0 };
+}
+
+// Возвращает source текущего снимка экрана. Кэшируется только выбор displayId →
+// source.id: миниатюра обязана быть свежей на каждом захвате, поэтому
+// getSources() вызывается всегда, но переиспользуется известный source.id
+// (без повторного поиска по display_id) и не сбрасывается состояние кэша.
+async function captureDisplaySource(display, thumbSize) {
+  const displayId = String(display.id);
+  const query = { types: ['screen'], thumbnailSize: thumbSize, fetchWindowIcons: !1 };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const list = await desktopCapturer.getSources(query);
+      if (!list || !list.length) return null;
+      const cachedId = captureSourceCache.sourceId;
+      const cachedFresh =
+        cachedId &&
+        captureSourceCache.displayId === displayId &&
+        Date.now() - captureSourceCache.at < CAPTURE_SOURCE_TTL_MS;
+      let src = cachedFresh ? list.find((s) => s.id === cachedId) : null;
+      if (!src) src = list.find((s) => String(s.display_id) === displayId);
+      if (!src) src = list[0];
+      // Кэш запоминает выбор displayId → source.id только при смене дисплея:
+      // раньше не «протухаем», иначе теряется весь смысл кэша.
+      if (!cachedFresh || cachedId !== src.id) {
+        captureSourceCache = {
+          displayId,
+          sourceId: src.id,
+          at: cachedFresh ? captureSourceCache.at : Date.now(),
+        };
+      }
+      return src;
+    } catch (err) {
+      resetCaptureSourceCache();
+    }
+  }
+  return null;
+}
 function imageToRgbBitmap(e) {
   const t = e.getSize(),
     o = e.toBitmap(),
@@ -398,23 +447,17 @@ async function captureRobloxClient() {
     t = Number(e.scaleFactor) || 1,
     o = Math.max(1, Math.round(e.bounds.width * t)),
     s = Math.max(1, Math.round(e.bounds.height * t)),
-    r = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: {
-        width: o,
-        height: s,
-      },
-      fetchWindowIcons: !1,
+    r = await captureDisplaySource(e, {
+      width: o,
+      height: s,
     });
-  if (!r || !r.length)
+  if (!r)
     return {
       ok: !1,
       code: 'NO_SCREEN_SOURCE',
       reason: 'Не удалось захватить экран.',
     };
-  let i = r.find((I) => String(I.display_id) === String(e.id));
-  i || (i = r[0]);
-  const f = i.thumbnail;
+  const f = r.thumbnail;
   if (!f || f.isEmpty())
     return {
       ok: !1,
@@ -1002,6 +1045,10 @@ async function getIconEntriesForScan() {
 
 // 0.9.20: полный скан вынесен из IPC-хендлера, чтобы им пользовались и ручная
 // кнопка (F8), и фоновый авто-монитор. Захват — полный кадр клиента Roblox.
+// 0.9.27: по-слотовый кэш живёт между сканами. Когда игрок добавляет один
+// предмет, остальные 17 ячеек не пересчитываются по всей базе иконок — только
+// изменившийся слот. Кэш сбрасывается, когда трейд закрыт или сменился набор.
+const scanSlotCache = tradeScanner.createSlotCache();
 async function scanTradeFull() {
   if (scanInFlight)
     return { ok: !1, code: 'BUSY', reason: 'Сканер уже выполняет снимок.' };
@@ -1011,7 +1058,8 @@ async function scanTradeFull() {
     if (!e.ok) return e;
     const idx = await getIconEntriesForScan();
     if (!idx.ok) return idx;
-    const o = tradeScanner.scan(e.bitmap, idx.entries);
+    const o = tradeScanner.scan(e.bitmap, idx.entries, { slotCache: scanSlotCache });
+    if (!o.open) tradeScanner.resetSlotCache(scanSlotCache);
     return {
       ok: !0,
       open: o.open,
@@ -1053,15 +1101,10 @@ async function captureRobloxThumb(opts = {}) {
     const t = Number(e.scaleFactor) || 1;
     const dw = Math.max(1, Math.round(e.bounds.width * t));
     const dh = Math.max(1, Math.round(e.bounds.height * t));
-    const r = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: { width: dw, height: dh },
-      fetchWindowIcons: !1,
-    });
-    if (!r || !r.length)
+    const r = await captureDisplaySource(e, { width: dw, height: dh });
+    if (!r)
       return { ok: !1, code: 'NO_SCREEN_SOURCE', reason: 'Не удалось захватить экран.' };
-    let src = r.find((i) => String(i.display_id) === String(e.id));
-    src || (src = r[0]);
+    const src = r;
     const shot = src.thumbnail;
     if (!shot || shot.isEmpty())
       return { ok: !1, code: 'EMPTY_CAPTURE', reason: 'Пустой снимок экрана.' };
@@ -1099,7 +1142,7 @@ function ensureAutoMonitor() {
   autoMonitor = createAutoMonitor({
     captureThumb: (opts) => captureRobloxThumb(opts),
     scanFull: () => scanTradeFull(),
-    config: { pollMs: 450, debounceMs: 180, maxSlots: 18 },
+    config: { pollMs: 200, debounceMs: 70, maxSlots: 18 },
     onState: (st, payload) => send('auto-scan:state', { state: st, ...payload }),
     onResult: (normalized) => send('auto-scan:result', normalized),
   });

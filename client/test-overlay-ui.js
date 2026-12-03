@@ -24,7 +24,7 @@ function assertMatch(source, pattern, message, options) {
 
 assertMatch(mainJs, /const OFFSET_X = 14;/, 'overlay must sit at offsetX = 14');
 assertMatch(mainJs, /const OFFSET_Y = 62;/, 'overlay must sit at offsetY = 62');
-assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 512;/, '0.9.26: WFL height must be 512 px so nine 26 px rows fit with the ask bar');
+assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 562;/, '0.9.27: WFL height must be 562 px (512 + 50) so nine 26 px rows and the ask bar never overlap');
 assertMatch(mainJs, /function setOverlayExpanded\(expanded\)/, 'main must resize on WFL toggle');
 assertMatch(mainJs, /ipcMain\.on\('set-window-height'/, 'main must handle set-window-height');
 assertMatch(mainJs, /if \(collapsed\) return COLLAPSED_HEIGHT;/, 'collapsed height stays 38 px');
@@ -226,5 +226,12 @@ assertMatch(
   /s = t && !robloxState\.minimized &&[\s\S]{0,120}robloxState\.focused \|\| o \|\| robloxState\.helperForeground/,
   '0.9.26: unfocused-but-not-minimized Roblox keeps the overlay (clicks on the overlay itself)'
 );
-console.log('[test] manual clear button + compact vertical list (nine rows per side) OK');
+// 0.9.27: плашка «Точность: XX%» и кнопка «Перенести в WFL-калькулятор» убраны
+// из разметки, логики и стилей — скан сразу заполняет слоты калькулятора.
+assert.ok(!/wflScanAccuracy/.test(html), '0.9.27: the accuracy badge is gone from the WFL markup');
+assert.ok(!/btnScanToWfl/.test(html), '0.9.27: the "перенести в WFL" button is gone from the WFL markup');
+assert.ok(!/wflScanAccuracy|btnScanToWfl|scanAccuracy|toWfl/.test(wflUiJs), '0.9.27: no leftover accuracy/transfer logic in wfl-ui.js');
+assert.ok(!/\.wfl-accuracy|\.wfl-to-wfl/.test(css), '0.9.27: the accuracy/transfer styles are removed');
+assertMatch(html, /id="wflScrollNote"/, '0.9.27: the scroll warning row survives the cleanup');
+console.log('[test] 0.9.27: accuracy badge + WFL transfer button removed, WFL height 562 px');
 console.log('[test] overlay offsets, dynamic WFL height and M/N/F/R badges OK');
