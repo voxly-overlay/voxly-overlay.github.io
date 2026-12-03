@@ -1464,18 +1464,20 @@ body {
   cursor: not-allowed;
 }
 
-/* 0.9.24: крупная сетка 3×3 — 3 карточки в ряд × 3 ряда = 9 слотов стороны,
-   как в окне трейда Adopt Me!. Ширина колонки ~175 px даёт карточку ~55 px,
-   а высота блока WFL — ~175 px под сетку: 3 ряда по ~53 px влезают без скролла. */
+/* 0.9.25: классический вертикальный список — одна колонка строк.
+   9 слотов стороны идут друг под другом и влезают без скролла:
+   9 × 22 px (строка) + 8 × 1 px (зазор) = 206 px, контейнер фиксируем на
+   206 px (жёстко, не через flex:1 — иначе при малой высоте окна появляется
+   внутренний скролл). */
 .wfl-chips {
-  flex: 1;
+  flex: 0 0 auto;
+  height: 206px;
   min-height: 0;
   overflow-y: auto;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   align-content: stretch;
-  gap: 3px;
 }
 
 .wfl-chips {
@@ -1498,24 +1500,24 @@ body {
   font-style: italic;
 }
 
-/* 0.9.24: карточка предмета в сетке 3×3. Верхняя строка — иконка 22×22 и
-   бейджи M/N/F/R (с множителем ×N), нижняя — цена 11 px во всю ширину.
-   Название в карточке не выводится: полное имя в title при наведении.
-   min-width/min-height 0 обязательны, иначе grid-элемент не сжимается. */
+/* 0.9.25: строка списка — мини-иконка 14×14, название с ellipsis, бейджи
+   M/N/F/R и ×N, цена справа, крестик удаления. Высота 22 px, чтобы 9 строк
+   гарантированно влезли в 206 px контейнера без скролла. */
 .wfl-chip {
   position: relative;
+  flex: 0 0 auto;
   min-width: 0;
-  min-height: 0;
+  height: 22px;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 2px;
-  padding: 3px 3px 4px;
+  padding: 2px 6px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 5px;
   background: rgba(0, 0, 0, 0.34);
-  font-size: 10px;
+  font-size: 11px;
   overflow: hidden;
 }
 
@@ -1534,30 +1536,58 @@ body {
   min-width: 0;
 }
 
-.wfl-chip .wfl-chip-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
+/* 0.9.25: в строке списка head не оборачивается — это просто ряд
+   «иконка → бейджи → ×N» с обрезкой длинных рядов бейджей. */
+.wfl-chip .wfl-chip-head {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow: hidden;
 }
 
+.wfl-chip .wfl-chip-icon {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+/* 0.9.25: бейджи в строке — 12×12, чтобы строка оставалась 22 px. */
 .wfl-chip .wfl-tag {
-  height: 11px;
-  min-width: 11px;
+  height: 12px;
+  min-width: 12px;
   padding: 0 2px;
-  font-size: 7px;
+  font-size: 8px;
   border-radius: 3px;
 }
 
 .wfl-chip .wfl-chip-count {
-  height: 11px;
-  font-size: 8px;
-  line-height: 11px;
+  height: 12px;
+  padding: 0 3px;
+  font-size: 9px;
+  line-height: 12px;
+  border-radius: 3px;
 }
 
-/* Цена — чёткая, контрастная, во всю ширину карточки, без обрезки. */
-.wfl-chip .wfl-chip-price {
-  flex-shrink: 0;
+/* Название — занимает всё свободное место, обрезается многоточием;
+   полное имя всегда в title. */
+.wfl-chip .wfl-chip-name {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
   max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #f1f5f9;
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* Цена — прижата к правому краю, не сжимается. */
+.wfl-chip .wfl-chip-price {
+  flex: 0 0 auto;
+  max-width: 52px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1566,31 +1596,37 @@ body {
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.1px;
-  text-align: center;
+  text-align: right;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
 
-/* Крестик удаления — в правом верхнем углу, всегда кликабельный. */
+/* Крестик удаления — в конце строки, компактный, всегда кликабельный. */
 .wfl-chip .wfl-chip-del {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 15px;
-  height: 15px;
+  position: static;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 0 6px 0 5px;
-  background: rgba(15, 23, 42, 0.55);
-  font-size: 11px;
+  margin-left: 1px;
+  border-radius: 3px;
+  background: none;
+  color: #94a3b8;
+  font-size: 13px;
   line-height: 1;
-  opacity: 0;
-  transition: opacity 0.12s ease;
+  opacity: 0.75;
+  transition: opacity 0.12s ease, background 0.12s ease;
 }
 
 .wfl-chip:hover .wfl-chip-del,
 .wfl-chip:focus-within .wfl-chip-del {
   opacity: 1;
+}
+
+.wfl-chip .wfl-chip-del:hover {
+  background: rgba(248, 113, 113, 0.2);
+  color: #f87171;
 }
 
 .wfl-chip .wfl-chip-dec,
@@ -1645,8 +1681,10 @@ body {
   color: #f1f5f9;
 }
 
+/* 0.9.25: название снова видно в строке списка (см. правило выше по файлу);
+   полное имя дублируется в title. */
 .wfl-chip .wfl-chip-name {
-  display: none;
+  display: block;
 }
 
 /* 0.9.5: мини-иконка предмета в строках «Я отдаю» / «Мне дают».
@@ -1660,12 +1698,7 @@ body {
   flex-shrink: 0;
 }
 
-/* Половинный размер иконки в карточке — 18×18 было слишком крупно для 9 в линию. */
-.wfl-chip .wfl-chip-icon {
-  width: 15px;
-  height: 15px;
-  border-radius: 3px;
-}
+/* 0.9.25: иконка строки — 14×14 (задаётся правилом выше, до этой секции). */
 
 .wfl-chip-price {
   flex-shrink: 0;

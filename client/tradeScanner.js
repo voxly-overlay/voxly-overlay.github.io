@@ -605,8 +605,20 @@ function detectGridVertical(bitmap, frame, headerBottom, buttonTop) {
 
 const PANEL_MIN_WIDTH_RATIO = 0.18;
 const PANEL_MAX_WIDTH_RATIO = 0.92;
-const PANEL_MIN_HEIGHT = 80;
+// Device-pixel ceilings for the scaled floors below (a drag-minimised trade
+// window is ~140 × 84 px at 100 %).
 const PANEL_MIN_WIDTH = 120;
+const PANEL_MIN_HEIGHT = 80;
+// 0.9.25: the absolute floor used to be 120 × 80 px, which is 0.18·W only down
+// to 667 px. Below that it would win over the ratio and let a sub-cell strip
+// pass on a small (720p / 150 % DPI) capture. The floor now scales with the
+// bitmap, clamped to sane device pixels so it stays meaningful at both extremes.
+function minPanelWidthFor(w) {
+  return Math.max(40, Math.min(PANEL_MIN_WIDTH, Math.round(w * PANEL_MIN_WIDTH_RATIO)));
+}
+function minPanelHeightFor(h) {
+  return Math.max(30, Math.min(PANEL_MIN_HEIGHT, Math.round(h * 0.12)));
+}
 
 // Light-grey panel with a looser tolerance than isPanelGray: empty trade cells
 // are #8f…#98 with a slight green tint ((152,154,149) on the fixture), still
@@ -935,7 +947,7 @@ function colBand(bitmap, top, bottom, floor, bridge, from, to, dark) {
 function findPanelBox(bitmap) {
   const w = bitmap.width;
   const h = bitmap.height;
-  const minPanelWidth = Math.max(PANEL_MIN_WIDTH, Math.round(w * PANEL_MIN_WIDTH_RATIO));
+  const minPanelWidth = minPanelWidthFor(w);
   const bridge = Math.max(6, Math.round(h * PANEL_BAND_BRIDGE_RATIO));
   const roiX0 = Math.round(w * PANEL_ROI_X0_RATIO);
   const roiX1 = Math.round(w * PANEL_ROI_X1_RATIO);
@@ -960,7 +972,7 @@ function findPanelBox(bitmap) {
 function findPanelBoxWith(bitmap, opts, dark) {
   const { w, h, bridge, roiX0, roiX1, roiY0, roiFloor, minPanelWidth } = opts;
   const bands = rowBands(bitmap, roiFloor, bridge, roiX0, roiX1, roiY0, h, dark);
-  const minBandHeight = Math.max(PANEL_MIN_HEIGHT, Math.round(h * PANEL_MIN_BAND_HEIGHT_RATIO));
+  const minBandHeight = Math.max(minPanelHeightFor(h), Math.round(h * PANEL_MIN_BAND_HEIGHT_RATIO));
   let best = null;
   for (let i = bands.length - 1; i >= 0; i -= 1) {
     const band = bands[i];
@@ -1369,7 +1381,7 @@ const BUTTON_ZONE_RIGHT = 0.99;
 function detectPanelTradeWindow(bitmap) {
   const panel = findPanelBox(bitmap);
   if (!panel) return { open: false, reason: 'FRAME_NOT_FOUND' };
-  if (panel.width < PANEL_MIN_WIDTH || panel.height < PANEL_MIN_HEIGHT) {
+  if (panel.width < minPanelWidthFor(bitmap.width) || panel.height < minPanelHeightFor(bitmap.height)) {
     return { open: false, reason: 'PANEL_GEOMETRY' };
   }
   // Temporary "Reloading!" window: the trade is not loaded yet, so this frame
@@ -1713,9 +1725,31 @@ function detectTradeWindow(bitmap) {
 // (2) it is BRIGHT (>= 236) for almost the whole grid height; (3) the column
 // immediately to its LEFT is NOT bright (a panel/separator gap), which pet art
 // feeding the edge does not have. Every calibrated fixture returns 0 here.
+// 0.9.25: geometry is invariant to resolution and Windows DPI — every threshold
+// that used to be a fixed pixel count is now a fraction of the trade-panel width
+// (the real scale reference: the panel is drawn at the same relative size on
+// 720p/1080p/1440p/4K and scales with the display scale factor), or of the
+// captured bitmap width where no panel exists yet.
+//   SCROLLBAR_MIN_WIDTH_RATIO — 4 px on a 1100 px frame, 14 px at 4K;
+//   SCROLLBAR_MAX_WIDTH_RATIO — a bar is never wider than ~0.116 of a cell;
+//   minPanelWidthFor / minPanelHeightFor — the smallest scannable panel
+//   (140 × 84 px), i.e. a tiny dragged-down window.
+const SCROLLBAR_MIN_WIDTH_RATIO = 0.0036;
+const SCROLLBAR_MAX_WIDTH_RATIO = 0.35; // × cell width
+const SCROLLBAR_MAX_OF_SIDE = 0.15; // never consume more than 15 % of a side
+
 function scrollbarWidthFor(bitmap, side, top, bottom, baseCellW) {
   if (!bitmap || bottom - top <= 0) return 0;
   const cellW = baseCellW || (side.right - side.left) / 3;
+  const sideW = side.right - side.left;
+  // Bounds derived from the geometry, not from pixels: the floor is a small
+  // share of the bitmap width, the ceiling is a share of the cell (a real bar is
+  // ~10-14 % of a cell) and never more than 15 % of the whole side.
+  const minWidth = Math.max(2, Math.round(bitmap.width * SCROLLBAR_MIN_WIDTH_RATIO * 0.5));
+  const maxWidth = Math.max(4, Math.min(
+    Math.round(cellW * SCROLLBAR_MAX_WIDTH_RATIO),
+    Math.round(sideW * SCROLLBAR_MAX_OF_SIDE)
+  ));
   // Only the outer ~0.4 cell can hold a scrollbar; scanning further left would
   // reach the pet art inside the third column.
   const scanFrom = Math.max(Math.round(side.left), Math.round(side.right - cellW * 0.4));
@@ -1746,7 +1780,7 @@ function scrollbarWidthFor(bitmap, side, top, bottom, baseCellW) {
   }
   if (runEnd < 0) return 0;
   const width = runEnd - runStart + 1;
-  if (width < 3 || width > 14) return 0;
+  if (width < minWidth || width > maxWidth) return 0;
   // Require a non-bright separator directly left of the strip.
   if (runStart - 1 >= Math.round(side.left) && brightShare(runStart - 1) >= 0.5) return 0;
   return width;

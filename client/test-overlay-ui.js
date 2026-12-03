@@ -17,8 +17,9 @@ const wflUiJs = fs.readFileSync(path.join(__dirname, 'renderer', 'wfl-ui.js'), '
 const css = fs.readFileSync(path.join(__dirname, 'renderer', 'style.css'), 'utf8');
 const html = fs.readFileSync(path.join(__dirname, 'renderer', 'index.html'), 'utf8');
 
-function assertMatch(source, pattern, message) {
-  assert.ok(pattern.test(source), message);
+function assertMatch(source, pattern, message, options) {
+  if (options && options.negate) assert.ok(!pattern.test(source), message);
+  else assert.ok(pattern.test(source), message);
 }
 
 assertMatch(mainJs, /const OFFSET_X = 14;/, 'overlay must sit at offsetX = 14');
@@ -39,7 +40,7 @@ assertMatch(css, /\.wfl-tag-n \{\s*background: #65a30d;/, 'N badge must be lime'
 assertMatch(css, /\.wfl-tag-f \{\s*background: #0284c7;/, 'F badge must be blue');
 assertMatch(css, /\.wfl-tag-r \{\s*background: #db2777;/, 'R badge must be pink');
 assertMatch(css, /\.wfl-seg button\[data-potion="fr"\]\.active/, 'FR selector must combine F and R colours');
-assertMatch(css, /\.wfl-chip \{[\s\S]{0,220}min-height: 0;/, 'WFL cards stretch to fill three rows, nine slots per side');
+assertMatch(css, /\.wfl-chip \{[\s\S]{0,260}height: 22px;/, 'WFL rows are 22 px tall, nine per side without scrolling');
 
 assertMatch(wflUiJs, /'wfl-tag wfl-tag-f', 'F'/, 'F must be its own badge');
 assertMatch(wflUiJs, /'wfl-tag wfl-tag-r', 'R'/, 'R must be its own badge');
@@ -171,35 +172,47 @@ assertMatch(
   /els\.scanMeta\.hidden = true;/,
   '0.9.23: clearing hides #wflScanMeta'
 );
-// 0.9.24: крупная сетка 3×3 — 9 слотов стороны, как в окне трейда.
+// 0.9.25: классический вертикальный список — 9 строк стороны друг под другом.
 assertMatch(
   css,
   /\.wfl-chips \{[\s\S]{0,260}grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/,
-  '0.9.24: chips container is a 3-column grid'
+  '0.9.24: chips container is a 3-column grid',
+  { negate: true }
+);
+assertMatch(
+  css,
+  /\.wfl-chips \{[\s\S]{0,300}flex-direction: column;/,
+  '0.9.25: chips container is a single-column list'
+);
+assertMatch(
+  css,
+  /\.wfl-chips \{[\s\S]{0,300}height: 206px;/,
+  '0.9.25: the list is tall enough for nine rows without scrolling'
 );
 assert.ok(
-  /\.wfl-chip \{[\s\S]{0,220}min-height: 0;/.test(css),
-  '0.9.24: cards stretch to fill the three rows without scrolling'
+  /\.wfl-chip \{[\s\S]{0,260}height: 22px;/.test(css),
+  '0.9.25: list rows are 22 px tall'
 );
 assertMatch(
   css,
   /\.wfl-chip-head \{/,
-  '0.9.24: the card has an icon + badges head row'
+  '0.9.25: the row has an icon + badges head block'
 );
 assertMatch(
   css,
-  /\.wfl-chip \.wfl-chip-icon \{\s*width: 22px;\s*height: 22px;/,
-  '0.9.24: card icon is 22×22'
+  /\.wfl-chip \.wfl-chip-icon \{\s*width: 14px;\s*height: 14px;/,
+  '0.9.25: row icon is 14×14'
 );
 assertMatch(
   css,
   /\.wfl-chip \.wfl-chip-price \{[\s\S]{0,240}font-size: 11px;/,
-  '0.9.24: the card price is 11 px'
+  '0.9.25: the row price is 11 px'
 );
-assertMatch(css, /\.wfl-chip \{[\s\S]{0,200}position: relative;/, '0.9.23: chip is a positioned card');
-assertMatch(css, /\.wfl-chip \.wfl-chip-del \{[\s\S]{0,200}position: absolute;/, '0.9.23: the remove cross sits in the card corner');
-assertMatch(css, /\.wfl-chip:hover \.wfl-chip-del,/, '0.9.23: the remove cross appears on hover');
-assertMatch(css, /\.wfl-chip \.wfl-chip-name \{\s*display: none;/, '0.9.23: the full name lives in title only');
-assertMatch(wflUiJs, /chip\.title = fullName;/, '0.9.23: the card tooltip carries the full name');
-console.log('[test] manual clear button + 3×3 grid (nine slots per side) OK');
+assertMatch(css, /\.wfl-chip \.wfl-chip-del \{[\s\S]{0,200}position: static;/, '0.9.25: the remove cross sits inline at the row end');
+assertMatch(css, /\.wfl-chip:hover \.wfl-chip-del,/, '0.9.25: the remove cross brightens on hover');
+assertMatch(css, /\.wfl-chip \.wfl-chip-name \{[\s\S]{0,260}text-overflow: ellipsis;/, '0.9.25: the row name is clipped with an ellipsis');
+assertMatch(css, /\.wfl-chip\.low-confidence \{/, '0.9.20: low-confidence rows keep the yellow dashed outline');
+assertMatch(wflUiJs, /chip\.title = fullName;/, '0.9.25: the row tooltip carries the full name');
+assertMatch(wflUiJs, /'wfl-chip-name', shownName\)/, '0.9.25: rows render the item name');
+console.log('[test] manual clear button + compact vertical list (nine rows per side) OK');
 console.log('[test] overlay offsets, dynamic WFL height and M/N/F/R badges OK');

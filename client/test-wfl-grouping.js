@@ -213,10 +213,11 @@ check('wfl-ui.js: кнопки − / + / × и лимит слотов', () => {
   assert.ok(/function removeGroup/.test(ui), 'удалить всю группу');
   assert.ok(/function addOneToGroup/.test(ui), 'добавить 1');
   assert.ok(/function canAddSlot/.test(read('renderer/wfl-core.js')), 'лимит слотов в ядре');
-  assert.ok(/canAddSlot\(list, window\.WFL\.MAX_SLOTS\)/.test(ui), 'кнопка + уважает лимит 18');
-  assert.ok(/'wfl-chip-dec', '−'/.test(ui), 'кнопка − с символом U+2212');
-  assert.ok(/'wfl-chip-inc', '\+'/.test(ui), 'кнопка +');
+  // 0.9.25: the 22 px row keeps a single × that removes the row (group or single),
+  // so there is no room for the −/+ pair; the count badge ×N carries the number.
   assert.ok(/grouped \? `Убрать все \(\$\{group\.count\}\)`/.test(ui), '× удаляет всю группу');
+  assert.ok(/'wfl-chip-del', '×'/.test(ui), 'кнопка × удаляет строку');
+  assert.ok(/window\.WFL\.quantityLabel\(group\.count\)/.test(ui), '×N бейдж показывает количество');
 });
 
 check('style.css: сгруппированная строка и счётчик слотов', () => {
