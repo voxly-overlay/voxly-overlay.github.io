@@ -9,9 +9,6 @@
   const CACHE_KEY = 'voxly:wfl-values:v2';
   const FETCH_TIMEOUT_MS = 8000;
   const VALUE_MODE_KEY = 'voxly:value-mode';
-  // 0.9.21: пользовательский выбор «Авто». По умолчанию для VIP — включено;
-  // если игрок сам снял галочку, это запоминается и переживает перезапуск.
-  const AUTO_SCAN_KEY = 'voxly:auto-scan';
   const DEFAULT_VALUE_MODE = 'frost';
 
   const state = {
@@ -38,12 +35,10 @@
   };
 
   const scan = {
-    // 0.9.20 — Авто-сканер 2.0: цикл живёт в главном процессе (client/autoScan.js),
-    // рендер только рисует события auto-scan:state / auto-scan:result.
+    // 0.9.30 — Автоскан: только снимок по нажатию кнопки. Фонового цикла в
+    // рендере больше нет, но события auto-scan:state / auto-scan:result из
+    // главного процесса по-прежнему рисуются в строке статуса.
     auto: false,
-    // 0.9.21: намерение игрока (true = «Авто» включено). Гейт вкладки/VIP
-    // считает app.js::syncAutoScan, здесь только пользовательский выбор.
-    autoOnPref: true,
     busy: false,
     lastSignature: '',
     lowConfidence: new Set(),
@@ -229,31 +224,8 @@
 
 
 
-  // 0.9.21 — «Авто» по умолчанию включено для VIP. Значение хранится строкой
-  // '0'/'1', отсутствие записи = включено (новый пользователь видит галочку).
-  function loadAutoScanPref() {
-    try {
-      const raw = localStorage.getItem(AUTO_SCAN_KEY);
-      scan.autoOnPref = raw !== '0';
-    } catch (err) {
-      scan.autoOnPref = true;
-    }
-    return scan.autoOnPref;
-  }
-
-  function saveAutoScanPref(on) {
-    try {
-      localStorage.setItem(AUTO_SCAN_KEY, on ? '1' : '0');
-    } catch (err) {
-      // Квота/приватный режим — выбор не запомнится, тумблер продолжит работать.
-    }
-  }
-
-  // Галочка показывает намерение игрока; гейты вкладки и VIP остаются в app.js.
-  function syncAutoScanCheckbox() {
-    if (!els.autoScan) return;
-    els.autoScan.checked = vipActive() && scan.autoOnPref === true;
-  }
+  // 0.9.30 — Автоскан: панель больше не управляет фоновым циклом. События
+  // монитора главного процесса (если он запущен) только отрисовываются.
 
 
   function updateValueModeSeg() {
@@ -486,20 +458,18 @@
       window.VOXLY_TRADER.openModal();
     }
     if (window.VOXLY_TRADER && typeof window.VOXLY_TRADER.setHint === 'function') {
-      window.VOXLY_TRADER.setHint('Авто-сканер трейдов доступен только владельцам VIP-статуса', true);
+      window.VOXLY_TRADER.setHint('Автоскан трейдов доступен только владельцам VIP-статуса', true);
     }
   }
 
+  // 0.9.30: фонового цикла в рендере нет — останавливаем только монитор main,
+  // если он был поднят, и снимаем ошибку со строки статуса.
   function stopAutoScan() {
     scan.auto = false;
-    // 0.9.21: галочку снимаем визуально (ручной режим), но намерение игрока
-    // хранится отдельно в scan.autoOnPref и меняется только по клику.
-    if (els.autoScan) els.autoScan.checked = false;
-    // 0.9.20: цикл живёт в main — глушим его через IPC (без таймеров тут).
     if (window.chatAPI && typeof window.chatAPI.autoScanStop === 'function') {
       window.chatAPI.autoScanStop().catch(() => {});
     }
-    setAutoStatus('Авто: выкл');
+    setScanStatus('');
   }
 
   function mapScannedItem(scanned) {
@@ -609,18 +579,19 @@
     return Boolean(els.scanHint && !els.scanHint.hidden);
   }
 
-  // 0.9.20: авто-сканер сам обновляет панель — рендер только слушает main.
+  // 0.9.30: монитор главного процесса стал необязательным — если его события
+  // приходят (F8 / старая сборка), рисуем их; кнопка «Автоскан» работает без него.
   function bindAutoScanEvents() {
     if (!window.chatAPI || typeof window.chatAPI.onAutoScanState !== 'function') return;
     window.chatAPI.onAutoScanState((data) => {
       if (!data) return;
       // 0.9.23: закрытие окна трейда больше НЕ очищает калькулятор —
       // распознанные предметы остаются до кнопки «Очистить».
-      if (data.state === 'open') setAutoStatus('Авто: трейд распознан');
-      else if (data.state === 'scan') setAutoStatus('Авто: снимок...');
-      else if (data.state === 'waiting') setAutoStatus('Авто: жду окно Roblox');
-      else if (data.state === 'closed') setAutoStatus('Авто: жду следующий трейд');
-      else if (data.state === 'idle') setAutoStatus('Авто: слежу за кадром');
+      if (data.state === 'open') setAutoStatus('Трейд распознан');
+      else if (data.state === 'scan') setAutoStatus('Снимок...');
+      else if (data.state === 'waiting') setAutoStatus('Жду окно Roblox');
+      else if (data.state === 'closed') setAutoStatus('');
+      else if (data.state === 'idle') setAutoStatus('');
       else if (data.state === 'off') setAutoStatus('');
     });
     window.chatAPI.onAutoScanResult((normalized) => {
@@ -628,12 +599,12 @@
       if (!normalized.open) {
         // Тихое ожидание следующего трейда: без ошибок PANEL_NOT_GRAY в ленту.
         if (normalized.state === 'wrong-theme') {
-          setAutoStatus('Авто: выберите Favorite Color: Black', true);
+          setAutoStatus('Выберите Favorite Color: Black', true);
           setThemeHint(true);
         } else if (normalized.state === 'no-roblox') {
-          setAutoStatus('Авто: окно Roblox не найдено', true);
+          setAutoStatus('Окно Roblox не найдено', true);
         } else {
-          setAutoStatus('Авто: жду следующий трейд');
+          setAutoStatus('');
         }
         return;
       }
@@ -643,6 +614,10 @@
     });
   }
 
+  // 0.9.30 — «Автоскан»: один клик = один свежий снимок текущего окна трейда.
+  // Фонового цикла нет, поэтому кэш подложки/слотов в main сбрасывается перед
+  // захватом, а подпись прошлого результата обнуляется — иначе тот же кадр
+  // считался бы уже распознанным и панель не обновилась бы.
   async function scanTradeOnce(isAuto) {
     if (scan.busy) return;
     if (!vipActive()) {
@@ -661,7 +636,8 @@
     }
 
     scan.busy = true;
-    setScanStatus(isAuto ? 'Авто: снимок...' : 'Снимок экрана...');
+    scan.lastSignature = '';
+    setScanStatus(isAuto ? 'Снимок...' : 'Снимок экрана...');
     let result = null;
     try {
       result = await window.chatAPI.scanTrade();
@@ -681,7 +657,7 @@
       setScanStatus(
         wrongTheme
           ? 'Нужен Favorite Color: Black в настройках Adopt Me!'
-          : (isAuto ? 'Авто: окно трейда не найдено' : 'Окно трейда не найдено'),
+          : 'Окно трейда не найдено',
         wrongTheme
       );
       setThemeHint(wrongTheme);
@@ -692,30 +668,6 @@
     if (norm && norm.signature) scan.lastSignature = norm.signature;
     // 0.9.29: трейд распознан => рамка нейтрально-серая, плашка больше не нужна.
     setThemeHint(false);
-  }
-
-  function startAutoScan() {
-    if (!vipActive()) {
-      requestVip();
-      stopAutoScan();
-      setScanStatus('Нужен VIP-статус', true);
-      return;
-    }
-    scan.auto = true;
-    if (els.autoScan) els.autoScan.checked = true;
-    setAutoStatus('Авто: слежу за кадром');
-    // 0.9.20: монитор в main-процессе. Нет моста (старая сборка) — локальный
-    // интервал как прежде, раз в 1.5 с.
-    if (window.chatAPI && typeof window.chatAPI.autoScanStart === 'function') {
-      window.chatAPI.autoScanStart().catch(() => {
-        scan.auto = false;
-        setAutoStatus('Авто-скан недоступен', true);
-      });
-      return;
-    }
-    if (scan.timer) clearInterval(scan.timer);
-    scan.timer = setInterval(() => scanTradeOnce(true), 1500);
-    scanTradeOnce(true);
   }
 
   function setAutoStatus(text, isWarn) {
@@ -914,17 +866,10 @@
 
     els.ask.addEventListener('click', askTradeChat);
 
+    // 0.9.30: кнопка «Автоскан» — разовый свежий снимок текущего окна трейда.
     els.scanTrade.addEventListener('click', () => scanTradeOnce(false));
     // 0.9.23: ручная очистка обеих сторон + вердикт и мета-строка сканера.
     if (els.clear) els.clear.addEventListener('click', () => clearCalculator('manual-clear'));
-    els.autoScan.addEventListener('change', () => {
-      // 0.9.21: снятие галочки РЕАЛЬНО останавливает монитор и запоминается —
-      // после этого работает только ручной клик «Скан трейда» / F8.
-      scan.autoOnPref = els.autoScan.checked === true;
-      saveAutoScanPref(scan.autoOnPref);
-      if (els.autoScan.checked) startAutoScan();
-      else stopAutoScan();
-    });
     bindAutoScanEvents();
   }
 
@@ -953,7 +898,6 @@
     els.potionSeg = $('wflPotionSeg');
     els.scanTrade = $('btnScanTrade');
     els.clear = $('btnWflClear');
-    els.autoScan = $('wflAutoScan');
     els.scanStatus = $('wflScanStatus');
     els.scanHint = $('wflScanHint');
     els.scanMeta = $('wflScanMeta');
@@ -961,9 +905,7 @@
     els.valueModeSeg = $('wflValueModeSeg');
 
     loadValueMode();
-    loadAutoScanPref();
     bindEvents();
-    syncAutoScanCheckbox();
     updateSegments();
     updateValueModeSeg();
     renderAll();
@@ -985,9 +927,6 @@
     // 0.9.29: app.js запрашивает высоту окна с учётом видимой плашки о
     // чёрной теме (dynamic hint).
     themeHintVisible,
-    // 0.9.21: app.js синхронизирует чекбокс «Авто» с гейтом вкладки/VIP.
-    isAutoScanPreferred: () => scan.autoOnPref === true,
-    syncAutoScanCheckbox,
     // 0.8.6: Value Mode — только перерисовка цифр, вердикт считается по процентам.
     setValueMode,
     getValueMode: () => state.valueMode,

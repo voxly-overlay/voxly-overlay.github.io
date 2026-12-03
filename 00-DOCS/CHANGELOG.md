@@ -1,3 +1,36 @@
+## 2026-12-03 — v0.9.30: сканер по кнопке «Автоскан», фоновый режим убран
+
+### 1. Что изменено
+
+1. **Фонового авто-скана больше нет (`client/main.js`, `client/preload.js`, `client/renderer/index.html`, `client/renderer/wfl-ui.js`, `client/renderer/app.js`, `client/renderer/style.css`).**
+   - Причина: по итогам живого теста v0.9.29 фоновый цикл (монитор в главном процессе, «Авто» включено по умолчанию) давал лишние сканы, лишний расход и непредсказуемость — игроку нужен предсказуемый снимок «по требованию».
+   - `main.js`: удалены `ensureAutoMonitor()`, `autoMonitor`, IPC `auto-scan:start/stop/status/scan-now`, `captureRobloxThumb()` и импорт `createMonitor`. Ручной скан `scan:trade` теперь начинается с `resetScanCaches()` — сброс кэша источника захвата (`resetCaptureSourceCache()`) и по-слотового кэша (`tradeScanner.resetSlotCache()`), чтобы каждое нажатие было свежим снимком.
+   - `preload.js`: убраны `autoScanStart/autoScanNow/autoScanStatus`; `autoScanStop()` оставлен стабом (резолвит `{ ok, running: false }`), события `auto-scan:state`/`auto-scan:result` подписки сохранены для совместимости рендера.
+   - `wfl-ui.js`: убраны чекбокс `#wflAutoScan`, преф `voxly:auto-scan`, `loadAutoScanPref/saveAutoScanPref/syncAutoScanCheckbox/startAutoScan`; `scanTradeOnce()` перед снимком обнуляет `scan.lastSignature`; статус — только итог последнего нажатия (`Снимок экрана...` → `(Beta) · распознано X / Y`), состояния монитора рисуются без слова «Авто:».
+   - `app.js`: `syncAutoScan()` стал пустой заглушкой (фоновый цикл гасить нечего), `F8` идёт через тот же `WFLUI.scanNow()` со сбросом кэшей.
+   - `style.css`: удалены неиспользуемые правила `.wfl-auto`.
+
+2. **Кнопка переименована в `⚡ Автоскан` (`client/renderer/index.html`).**
+   - Бейдж `BETA` остался рядом; `title` объясняет разовость снимка. В модалке `VIP ✓` и списке преимуществ формулировка — «Автоскан трейдов» (без описания фонового цикла); подсказка без VIP — «Автоскан трейдов доступен только владельцам VIP-статуса».
+
+3. **Динамическая плашка о чёрном цвете сохранена.**
+   - `setThemeHint()`/`themeHintVisible()` не тронуты: плашка показывается на `PANEL_NOT_GRAY` и после успешного скана скрывается, высота окна пересчитывается через `setWindowHeight(wfl, banner, trade, hint)`.
+
+4. **Тесты.**
+   - `client/test-overlay-ui.js`: кнопка `⚡ Автоскан`, `BETA` на месте, `#wflAutoScan` и `<span>Авто</span>` отсутствуют, `scanTradeOnce` обнуляет `lastSignature`, `main.js` содержит `resetScanCaches()` и не содержит монитора, `preload.js` без `autoScanNow/autoScanStart`, плашка (`setThemeHint`, `PANEL_NOT_GRAY`) рабочая.
+   - `client/test-auto-scan.js`: проверка «цикл 200/70 в main» заменена на «в main нет фонового монитора + скан сбрасывает кэши»; сам `createMonitor` по-прежнему покрыт.
+   - `client/test-trade-chat.js`: из мока `WFLUI` убраны `isAutoScanPreferred`/`syncAutoScanCheckbox`.
+
+### 2. Сборка
+
+- `Voxly-Overlay.exe` (portable, `client/dist/rel930/`), PE-версия `0.9.30`.
+- SHA-256 и размер — в `server/updates/latest.json` и в теле GitHub-релиза.
+
+### 3. Проверка
+
+- `client`: `npm test` → **exit 0**, 0 провалов.
+- `server`: `VALUES_DISABLE_REMOTE=1 npm test` → **exit 0**.
+
 ## 2026-12-03 — v0.9.29: лимит WFL «/9», устойчивая геометрия 9 слотов и динамическая подсказка о чёрной теме
 
 ### 1. Что изменено

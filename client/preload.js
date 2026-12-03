@@ -157,11 +157,9 @@ contextBridge.exposeInMainWorld('chatAPI', {
   toggleCollapse: () => ipcRenderer.send('overlay:toggle-collapse'),
     setWindowHeight: (wfl, banner, trade, hint) => ipcRenderer.send('set-window-height', { wfl: Boolean(wfl), banner: Boolean(banner), trade: Boolean(trade), hint: Boolean(hint) }),
     scanTrade: () => ipcRenderer.invoke('scan:trade'),
-    // 0.9.20 — Авто-сканер 2.0: фоновый цикл живёт в главном процессе.
-    autoScanStart: () => ipcRenderer.invoke('auto-scan:start'),
-    autoScanStop: () => ipcRenderer.invoke('auto-scan:stop'),
-    autoScanStatus: () => ipcRenderer.invoke('auto-scan:status'),
-    autoScanNow: () => ipcRenderer.invoke('auto-scan:scan-now'),
+    // 0.9.30 — Автоскан: разовый снимок по кнопке, фонового цикла больше нет.
+    // Стабы autoScanStop/autoScanState оставлены для совместимости рендера.
+    autoScanStop: () => Promise.resolve({ ok: true, running: false }),
     onAutoScanState: (callback) => subscribe(autoScanStateListeners, callback),
     onAutoScanResult: (callback) => subscribe(autoScanResultListeners, callback),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),

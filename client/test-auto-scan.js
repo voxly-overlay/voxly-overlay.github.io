@@ -335,10 +335,13 @@ function testMonitor() {
       assert.strictEqual(coreDefaults.pollMs, 200, '0.9.27: auto-scan-core poll default is 200 ms');
       assert.strictEqual(coreDefaults.debounceMs, 70, '0.9.27: auto-scan-core debounce default is 70 ms');
       const mainSrc = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
-      assertMatch(mainSrc, /config: \{ pollMs: 200, debounceMs: 70, maxSlots: 18 \}/, '0.9.27: the main-process monitor uses the 200/70 ms cycle');
+      // 0.9.30: фоновый монитор из main убран — цикл 200/70 больше не поднимается
+      // в главном процессе, сканирование идёт только по кнопке «Автоскан».
+      assert.ok(!/createAutoMonitor|autoMonitor/.test(mainSrc), '0.9.30: no background monitor in main');
+      assertMatch(mainSrc, /function resetScanCaches\(\)/, '0.9.30: manual scan resets capture/slot caches');
       assertMatch(mainSrc, /captureDisplaySource\(/, '0.9.27: screen capture goes through the cached desktop source');
       assertMatch(mainSrc, /CAPTURE_SOURCE_TTL_MS/, '0.9.27: the Roblox desktop source id is cached with a TTL');
-      console.log('[test-auto-scan] 0.9.27: 200 ms poll / 70 ms debounce + cached capture source OK');
+      console.log('[test-auto-scan] 0.9.30: no background cycle, manual scan resets caches OK');
     } finally {
       Date.now = realNow;
     }

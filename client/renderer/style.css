@@ -1162,26 +1162,6 @@ body {
   user-select: none;
 }
 
-.wfl-auto {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 10px;
-  font-weight: 600;
-  color: #cbd5e1;
-  cursor: pointer;
-  user-select: none;
-}
-
-.wfl-auto input {
-  width: 11px;
-  height: 11px;
-  margin: 0;
-  accent-color: #f59e0b;
-  cursor: pointer;
-}
-
 .wfl-scan-status {
   flex: 1;
   min-width: 0;

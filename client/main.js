@@ -18,7 +18,6 @@ const { startWindowTracker } = require('./windowTracker');
 const { MIN_WIDTH: MIN_GAME_WIDTH, MIN_HEIGHT: MIN_GAME_HEIGHT } = require('./winRules');
 const { SERVER_URL } = require('./config');
 const tradeScanner = require('./tradeScanner');
-const { createMonitor: createAutoMonitor } = require('./autoScan');
 const { createIconIndexClient } = require('./iconIndexClient');
 const updater = require('./updater');
 const autostart = require('./autostart');
@@ -1111,87 +1110,21 @@ async function scanTradeFull() {
   }
 }
 
-// Лёгкий снимок для авто-монитора: только центральный регион, сжатый до
-// миниатюры (≈160×96). PNG не кодируется — imageToRgbBitmap читает пиксели
-// миниатюры напрямую, дальше auto-scan-core считает блочный хэш 16×16.
-async function captureRobloxThumb(opts = {}) {
-  const w = Math.max(32, Math.min(320, Number(opts.maxWidth) || 160));
-  const h = Math.max(32, Math.min(200, Number(opts.maxHeight) || 96));
-  if (!isRobloxReady())
-    return { ok: !1, code: 'NO_ROBLOX', reason: 'Окно Roblox не найдено или свёрнуто.' };
-  try {
-    const e = screen.getDisplayNearestPoint({
-      x: Math.round(Number(robloxState.left) || 0),
-      y: Math.round(Number(robloxState.top) || 0),
-    });
-    const t = Number(e.scaleFactor) || 1;
-    const dw = Math.max(1, Math.round(e.bounds.width * t));
-    const dh = Math.max(1, Math.round(e.bounds.height * t));
-    const r = await captureDisplaySource(e, { width: dw, height: dh });
-    if (!r)
-      return { ok: !1, code: 'NO_SCREEN_SOURCE', reason: 'Не удалось захватить экран.' };
-    const src = r;
-    const shot = src.thumbnail;
-    if (!shot || shot.isEmpty())
-      return { ok: !1, code: 'EMPTY_CAPTURE', reason: 'Пустой снимок экрана.' };
-    // Координаты контента Roblox в пикселях снимка (как в captureRobloxClient).
-    const size = shot.getSize();
-    const sx = size.width / dw;
-    const sy = size.height / dh;
-    const bx = Number(robloxState.left) - Math.round(e.bounds.x * t);
-    const by = Number(robloxState.top) - Math.round(e.bounds.y * t);
-    const bw = Number(robloxState.width) * t;
-    const bh = Number(robloxState.height) * t;
-    const x = Math.max(0, Math.round(bx * sx));
-    const y = Math.max(0, Math.round(by * sy));
-    const cw = Math.max(1, Math.round(Math.min(bw * sx, size.width - x)));
-    const ch = Math.max(1, Math.round(Math.min(bh * sy, size.height - y)));
-    // Центральный регион: окно трейда занимает середину экрана игры.
-    const cropW = Math.max(1, Math.round(cw * 0.8));
-    const cropH = Math.max(1, Math.round(ch * 0.8));
-    const crop = shot.crop({
-      x: x + Math.round((cw - cropW) / 2),
-      y: y + Math.round((ch - cropH) / 2),
-      width: cropW,
-      height: cropH,
-    });
-    const thumb = crop.resize({ width: w, height: h, quality: 'good' });
-    return { ok: !0, bitmap: imageToRgbBitmap(thumb), width: w, height: h };
-  } catch (err) {
-    return { ok: !1, code: 'CAPTURE_FAILED', reason: err.message };
-  }
+// 0.9.30 — фоновый цикл авто-скана убран. Ручной скан (кнопка «Автоскан» / F8)
+// всегда делает свежий снимок: перед захватом сбрасываются кэш подложки клиента
+// и по-слотовый кэш, поэтому повторы одного и того же трейда не переиспользуют
+// старые read-ы ячеек.
+function resetScanCaches() {
+  resetCaptureSourceCache();
+  tradeScanner.resetSlotCache(scanSlotCache);
 }
 
-let autoMonitor = null;
-function ensureAutoMonitor() {
-  if (autoMonitor) return autoMonitor;
-  autoMonitor = createAutoMonitor({
-    captureThumb: (opts) => captureRobloxThumb(opts),
-    scanFull: () => scanTradeFull(),
-    config: { pollMs: 200, debounceMs: 70, maxSlots: 18 },
-    onState: (st, payload) => send('auto-scan:state', { state: st, ...payload }),
-    onResult: (normalized) => send('auto-scan:result', normalized),
-  });
-  return autoMonitor;
-}
-ipcMain.handle('scan:trade', () => scanTradeFull());
-ipcMain.handle('auto-scan:start', () => {
-  ensureAutoMonitor().start();
-  return { ok: !0, running: !0 };
-});
-ipcMain.handle('auto-scan:stop', () => {
-  if (autoMonitor) autoMonitor.stop();
-  return { ok: !0, running: !1 };
-});
-ipcMain.handle('auto-scan:status', () => ({ running: Boolean(autoMonitor && autoMonitor.isActive()) }));
-ipcMain.handle('auto-scan:scan-now', async () => {
-  const m = ensureAutoMonitor();
-  const res = await m.scanNow();
-  return { ok: !0, result: res };
+ipcMain.handle('scan:trade', () => {
+  resetScanCaches();
+  return scanTradeFull();
 });
 
 app.on('will-quit', () => {
-  if (autoMonitor) autoMonitor.stop();
   if (updateTimer) {
     clearTimeout(updateTimer);
     updateTimer = null;

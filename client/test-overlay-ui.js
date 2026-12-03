@@ -344,4 +344,25 @@ assert.ok(532 - budget >= 30,
 // Плашка о теме (30 px) должна помещаться в этот запас даже без доп. роста окна.
 assert.ok(532 - budget >= 30,
   '0.9.29: the slack covers the dynamic theme hint, so «+ Добавить» is never clipped');
-console.log('[test] 0.9.29: limit /9, dynamic theme hint and a fully visible WFL bottom OK');
+// 4) 0.9.30 — Автоскан по кнопке: чекбокса фонового «Авто» нет, кнопка делает
+//    разовый свежий снимок со сбросом кэша и подписи прошлого результата.
+assertMatch(html, /id="btnScanTrade"[^>]*>⚡ Автоскан</, '0.9.30: the scan button is renamed to «Автоскан»');
+assertMatch(html, /id="wflBetaBadge"/, '0.9.30: the BETA badge stays next to the scan button');
+assertMatch(html, /wflAutoScan/, '0.9.30: the background «Авто» checkbox is gone', { negate: true });
+assertMatch(html, /<span>Авто<\/span>/, '0.9.30: the «Авто» label is gone', { negate: true });
+assertMatch(wflUiJs, /els\.scanTrade\.addEventListener\('click', \(\) => scanTradeOnce\(false\)\)/,
+  '0.9.30: the button starts a single scan');
+assertMatch(wflUiJs, /function scanTradeOnce[\s\S]{0,900}?scan\.lastSignature = '';/,
+  '0.9.30: every click clears the previous result signature (fresh snapshot)');
+assertMatch(wflUiJs, /loadAutoScanPref|syncAutoScanCheckbox|startAutoScan\(/, '0.9.30: no background auto loop in the renderer', { negate: true });
+assertMatch(mainJs, /function resetScanCaches\(\)/, '0.9.30: main resets capture + slot caches before a scan');
+assertMatch(mainJs, /resetCaptureSourceCache\(\);[\s\S]{0,120}resetSlotCache\(scanSlotCache\)/,
+  '0.9.30: both caches are cleared on «Автоскан»');
+assertMatch(mainJs, /autoMonitor|auto-scan:start/, '0.9.30: the background monitor is gone from main', { negate: true });
+assertMatch(preloadJs, /autoScanNow|autoScanStart/, '0.9.30: dead auto-scan IPC is gone from preload', { negate: true });
+// Динамическая плашка про чёрный цвет осталась рабочей.
+assertMatch(wflUiJs, /function setThemeHint\(visible\)/, '0.9.30: the dynamic black-theme hint still works');
+assertMatch(wflUiJs, /PANEL_NOT_GRAY/, '0.9.30: the hint still reacts to a non-gray trade frame');
+assertMatch(wflUiJs, /data\.state === 'idle'\) setAutoStatus\(''\)/, '0.9.30: idle monitor states keep the status row quiet');
+
+console.log('[test] 0.9.30: limit /9, dynamic theme hint and a fully visible WFL bottom OK');

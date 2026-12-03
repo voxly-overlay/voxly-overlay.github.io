@@ -836,59 +836,28 @@ function bindTradeChatUi() {
   }
 }
 
-// 0.9.20 — Авто-сканер 2.0: один источник истины для гейтов цикла.
-// Монитор запускает сам main (ensureAutoMonitor), но только когда рендер
-// разрешает: вкладка WFL + VIP. Ушли с вкладки или потеряли VIP — гасим.
-function autoScanAllowed() {
-  return state.currentTab === 'wfl' && state.trader.isTrader === true;
-}
-
-// 0.9.21: «Авто» — это ещё и выбор игрока, а не только гейт вкладки/VIP.
-// Снятая галочка переживает перезапуск и разрешает лишь ручной скан.
-function autoScanPreferred() {
-  if (!window.WFLUI || typeof window.WFLUI.isAutoScanPreferred !== 'function') return true;
-  return window.WFLUI.isAutoScanPreferred() === true;
-}
-
-function syncAutoScan() {
-  // Чекбокс «Авто» всегда отражает фактическое состояние: VIP + включено.
-  if (window.WFLUI && typeof window.WFLUI.syncAutoScanCheckbox === 'function') {
-    window.WFLUI.syncAutoScanCheckbox();
-  }
-  if (!window.chatAPI) return;
-  const allowed = autoScanAllowed() && autoScanPreferred();
-  if (allowed) {
-    if (typeof window.chatAPI.autoScanStatus === 'function') {
-      Promise.resolve(window.chatAPI.autoScanStatus())
-        .then((status) => {
-          if (!status || status.running !== true) {
-            return typeof window.chatAPI.autoScanStart === 'function'
-              ? window.chatAPI.autoScanStart()
-              : null;
-          }
-          return null;
-        })
-        .catch(() => {});
-    }
-  } else if (typeof window.chatAPI.autoScanStop === 'function') {
-    window.chatAPI.autoScanStop().catch(() => {});
-  }
-}
+// 0.9.30 — Автоскан: фонового цикла больше нет. Сканирование запускается
+// только кнопкой «Автоскан» (или F8) и гейтится VIP-статусом. Заглушка
+// оставлена, чтобы точки вызова при смене вкладки/статуса ничего не меняли.
+function syncAutoScan() {}
 
 // F8 — принудительный перескан текущего трейда. Из другой вкладки сначала
-// переключаемся в WFL (там живёт панель сканера), затем ручной скан через main.
+// переключаемся в WFL (там живёт панель сканера), затем тот же разовый снимок,
+// что и по кнопке «Автоскан»: со сбросом кэша и подписи прошлого результата.
 async function forceAutoScan() {
   if (state.currentTab !== 'wfl') switchTab('wfl');
   if (state.trader.isTrader !== true) {
-    pushNotice('warn', 'Скан трейда доступен владельцам VIP-статуса.');
+    pushNotice('warn', 'Автоскан трейдов доступен владельцам VIP-статуса.');
     return;
   }
   try {
-    if (window.chatAPI && typeof window.chatAPI.autoScanNow === 'function') {
-      await window.chatAPI.autoScanNow();
+    if (window.WFLUI && typeof window.WFLUI.scanNow === 'function') {
+      await window.WFLUI.scanNow();
       return;
     }
-    if (window.WFLUI && typeof window.WFLUI.scanNow === 'function') window.WFLUI.scanNow();
+    if (window.chatAPI && typeof window.chatAPI.scanTrade === 'function') {
+      await window.chatAPI.scanTrade();
+    }
   } catch (err) {
     console.error('[auto-scan:f8]', err);
     pushNotice('warn', 'Не удалось сделать снимок трейда.');
