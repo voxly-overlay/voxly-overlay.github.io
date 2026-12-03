@@ -721,7 +721,7 @@
           toast('Кнопка Go доступна со статусом TRADER (VIP): включи VIP в панели статуса.');
           return;
         }
-        toast('В игре: мгновенный телепорт на сервер продавца Adopt Me!');
+        toast('В игре: мгновенный телепорт на сервер нужного игрока Adopt Me!');
       });
       row.appendChild(go);
       goRows.push({ row: row, btn: go });
@@ -745,7 +745,7 @@
       if (!item.row.parentNode) return;
       var vip = vipMode === 'vip';
       item.btn.classList.toggle('vxl__go--locked', !vip);
-      item.btn.setAttribute('aria-label', vip ? 'Перейти на сервер продавца' : 'Доступно со статусом TRADER (VIP)');
+      item.btn.setAttribute('aria-label', vip ? 'Перейти на сервер игрока' : 'Доступно со статусом TRADER (VIP)');
     });
     Array.prototype.forEach.call(root.querySelectorAll('[data-me-badge]'), function (badge) {
       badge.hidden = vipMode !== 'vip';
