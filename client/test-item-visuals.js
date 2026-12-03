@@ -553,10 +553,15 @@ check('0.9.5: строка сделки имеет иконку, бейджи и
   assert.ok(/appendChipIcon\(chip, item\)/.test(wflUiJs), 'иконка в строке стороны');
   assert.ok(/wfl-chip-icon/.test(wflUiJs), 'класс .wfl-chip-icon');
   assert.ok(/appendChipIcon\(chip, item\)[\s\S]{0,1200}appendTags\(chip, item/.test(wflUiJs), 'иконка перед бейджами');
-  // 0.9.9: порядок в чипе — иконка, название (и ×N), затем бейджи M/N/F/R.
+  // 0.9.23: чип стал компактной карточкой — название вынесено в title, в самой
+  // карточке идут иконка, счётчик ×N, бейджи M/N/F/R и цена.
   assert.ok(
-    /appendChipIcon\(chip, item\)[\s\S]{0,1200}wfl-chip-name[\s\S]{0,1200}appendTags\(chip, item/.test(wflUiJs),
-    'порядок 0.9.9: иконка -> название -> бейджи'
+    /chip\.title = fullName;/.test(wflUiJs),
+    'порядок 0.9.23: полное название в title карточки'
+  );
+  assert.ok(
+    /appendChipIcon\(chip, item\)[\s\S]{0,1200}appendTags\(chip, item/.test(wflUiJs),
+    'порядок 0.9.23: иконка перед бейджами'
   );
   assert.ok(
     !/appendChipIcon\(chip, item\)\s*\r?\n\s*appendTags\(chip, item/.test(wflUiJs),
@@ -564,7 +569,11 @@ check('0.9.5: строка сделки имеет иконку, бейджи и
   );
   const chipIcon = css.match(/\.wfl-chip-icon\s*\{([^}]*)\}/);
   assert.ok(chipIcon, '.wfl-chip-icon стилизован');
-  assert.ok(/width:\s*18px/.test(chipIcon[1]) && /height:\s*18px/.test(chipIcon[1]), 'иконка 18×18');
+  assert.ok(/width:\s*18px/.test(chipIcon[1]) && /height:\s*18px/.test(chipIcon[1]), 'иконка 18×18 по умолчанию');
+  // 0.9.23: в компактной карточке сетки иконка уменьшена до 15×15.
+  const cardIcon = css.match(/\.wfl-chip \.wfl-chip-icon\s*\{([^}]*)\}/);
+  assert.ok(cardIcon, '.wfl-chip .wfl-chip-icon стилизован для карточки');
+  assert.ok(/width:\s*15px/.test(cardIcon[1]) && /height:\s*15px/.test(cardIcon[1]), 'иконка карточки 15×15');
   assert.ok(/object-fit:\s*contain/.test(chipIcon[1]), 'не искажается');
   assert.ok(/flex-shrink:\s*0/.test(chipIcon[1]), 'не сжимается при длинном имени');
   assert.ok(/text-overflow:\s*ellipsis/.test(css.match(/\.wfl-chip-name\s*\{([^}]*)\}/)[1]), 'имя обрезается ellipsis');

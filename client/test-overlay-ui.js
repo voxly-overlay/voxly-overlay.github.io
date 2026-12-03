@@ -39,7 +39,7 @@ assertMatch(css, /\.wfl-tag-n \{\s*background: #65a30d;/, 'N badge must be lime'
 assertMatch(css, /\.wfl-tag-f \{\s*background: #0284c7;/, 'F badge must be blue');
 assertMatch(css, /\.wfl-tag-r \{\s*background: #db2777;/, 'R badge must be pink');
 assertMatch(css, /\.wfl-seg button\[data-potion="fr"\]\.active/, 'FR selector must combine F and R colours');
-assertMatch(css, /min-height: 17px;/, 'WFL chips must be compact enough for nine slots');
+assertMatch(css, /\.wfl-chip \{[\s\S]{0,200}min-height: 34px;/, 'WFL cards must stay compact enough for nine slots per row');
 
 assertMatch(wflUiJs, /'wfl-tag wfl-tag-f', 'F'/, 'F must be its own badge');
 assertMatch(wflUiJs, /'wfl-tag wfl-tag-r', 'R'/, 'R must be its own badge');
@@ -135,33 +135,52 @@ const pinkUsers = css.split('\n').filter((line) => /\.msg\.frame-(?!rose)[a-z_]+
 assert.deepStrictEqual(pinkUsers, [], 'pink nick colour is exclusive to the rose style');
 console.log('[test] 0.8.4 default nick is neutral #f1f5f9, pink only for rose OK');
 
-// 0.9.22: авто-очистка калькулятора при закрытии окна трейда.
+// 0.9.23: авто-очистка отменена, сброс — только по кнопке «Очистить».
+assert.ok(!/createAutoClear/.test(wflUiJs), '0.9.23: auto-clear on trade close must be removed');
+assert.ok(!/observeTradeState/.test(wflUiJs), '0.9.23: no automatic clearing on trade close');
 assertMatch(
   wflUiJs,
   /function clearCalculator\(reason\) \{/,
-  '0.9.22: wfl-ui must expose clearCalculator(reason)'
+  '0.9.23: wfl-ui must expose clearCalculator(reason)'
 );
 assertMatch(
   wflUiJs,
-  /function observeTradeState\(observation\) \{/,
-  '0.9.22: wfl-ui must route trade state into the auto-clear machine'
+  /clearCalculator\('manual-clear'\)/,
+  '0.9.23: the «Очистить» button clears the calculator'
+);
+assertMatch(
+  html,
+  /id="btnWflClear"/,
+  '0.9.23: the toolbar must have the «Очистить» button'
+);
+assertMatch(html, />Очистить<\/button>/, '0.9.23: the clear button is labelled «Очистить»');
+assertMatch(
+  css,
+  /\.wfl-clear \{/,
+  '0.9.23: the clear button has its own style'
 );
 assertMatch(
   wflUiJs,
   /scanFilled = true;/,
-  '0.9.22: a scan result marks the calculator as auto-filled'
+  '0.9.23: a scan result still marks the calculator as auto-filled'
 );
 const manualMarks = (wflUiJs.match(/markManualEdit\(\);/g) || []).length;
-assert.ok(manualMarks >= 4, `0.9.22: manual edits reset scanFilled (${manualMarks} call sites)`);
-assertMatch(
-  wflUiJs,
-  /decision\.confirmed && scanFilled/,
-  '0.9.22: the clear applies only to auto-filled slots'
-);
+assert.ok(manualMarks >= 4, `0.9.23: manual edits reset scanFilled (${manualMarks} call sites)`);
 assertMatch(
   wflUiJs,
   /els\.scanMeta\.hidden = true;/,
-  '0.9.22: the clear hides #wflScanMeta'
+  '0.9.23: clearing hides #wflScanMeta'
 );
-console.log('[test] 0.9.22 auto-clear on trade close is wired into wfl-ui OK');
+// Компактная сетка до 9 предметов в линию.
+assertMatch(
+  css,
+  /\.wfl-chips \{[\s\S]{0,240}grid-template-columns: repeat\(9, minmax\(0, 1fr\)\);/,
+  '0.9.23: chips container is a 9-column grid'
+);
+assertMatch(css, /\.wfl-chip \{[\s\S]{0,200}position: relative;/, '0.9.23: chip is a positioned card');
+assertMatch(css, /\.wfl-chip \.wfl-chip-del \{[\s\S]{0,200}position: absolute;/, '0.9.23: the remove cross sits in the card corner');
+assertMatch(css, /\.wfl-chip:hover \.wfl-chip-del,/, '0.9.23: the remove cross appears on hover');
+assertMatch(css, /\.wfl-chip \.wfl-chip-name \{\s*display: none;/, '0.9.23: the full name lives in title only');
+assertMatch(wflUiJs, /chip\.title = fullName;/, '0.9.23: the card tooltip carries the full name');
+console.log('[test] 0.9.23 manual clear button + compact 9-per-row grid OK');
 console.log('[test] overlay offsets, dynamic WFL height and M/N/F/R badges OK');

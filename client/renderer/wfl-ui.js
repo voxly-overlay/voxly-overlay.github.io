@@ -48,33 +48,21 @@
     lastSignature: '',
     lowConfidence: new Set(),
     lastResult: null,
-    scroll: { left: false, right: false },
-    // 0.9.22: автомат авто-очистки после закрытия окна трейда.
-    autoClear: null
+    scroll: { left: false, right: false }
   };
 
-  // 0.9.22: слоты заполнил авто-сканер (true) или игрок собрал/поправил вручную
-  // (false). Сброс по закрытию окна трейда трогает только авто-слоты, чтобы не
-  // уничтожить ручную сборку игрока.
+  // 0.9.23: слоты заполнил авто-сканер (true) или игрок собрал/поправил вручную
+  // (false). Нужно только для аккуратной работы с ручной сборкой — сброс по
+  // закрытию окна трейда отменён (по итогам живого теста он мешал в игре).
   let scanFilled = false;
 
-  // Авто-очистка: 1.5 с или 3 подряд пустых проверки после закрытия трейда.
-  // Логика в VoxlyAutoScanCore.createAutoClear (без DOM и таймеров), здесь —
-  // только применение решения к состоянию калькулятора.
-  function autoClear() {
-    if (!scan.autoClear && window.VoxlyAutoScanCore && typeof window.VoxlyAutoScanCore.createAutoClear === 'function') {
-      scan.autoClear = window.VoxlyAutoScanCore.createAutoClear();
-    }
-    return scan.autoClear;
-  }
-
-  // Любое ручное добавление/удаление предмета: сборку при закрытии окна в игре
-  // больше не трогаем.
+  // Ручная правка: сборку игрока при новом скане помечаем как «не авто».
   function markManualEdit() {
     scanFilled = false;
   }
 
-  // Полный сброс калькулятора: обе стороны, плашка WFL, мета-строка сканера.
+  // 0.9.23: полный сброс калькулятора — обе стороны, вердикт, мета-строка
+  // сканера. Вызывается ТОЛЬКО по кнопке «Очистить».
   function clearCalculator(reason) {
     state.offer = [];
     state.want = [];
@@ -89,25 +77,7 @@
     if (els.scanAccuracy) els.scanAccuracy.textContent = '';
     if (state.search.open) renderSearchResults();
     renderAll();
-    setScanStatus(reason === 'auto-clear' ? 'Авто: трейд закрыт — калькулятор очищен' : '');
-  }
-
-  // Единая точка наблюдения за состоянием трейда (события цикла и результаты
-  // скана). Возвращает true, если калькулятор был очищен.
-  function observeTradeState(observation) {
-    const state2 = autoClear();
-    if (!state2) return false;
-    const decision = state2.observe(Date.now(), observation);
-    if (decision.cancelled) {
-      // Confirm/анимация вернули трейд — сброс отменяем, слоты остаются.
-      setAutoStatus('Авто: трейд распознан');
-      return false;
-    }
-    if (decision.confirmed && scanFilled) {
-      clearCalculator('auto-clear');
-      return true;
-    }
-    return false;
+    setScanStatus(reason === 'manual-clear' ? 'Калькулятор очищен' : '');
   }
 
   const els = {};
@@ -415,31 +385,32 @@
     }
 
     // 0.9.0: одинаковые предметы (id + вариант + поция) — одна строка ×N.
+    // 0.9.23: компактная сетка — до 9 предметов одной стороны в строку.
+    // Карточка: иконка, счётчик ×N, бейджи M/N/F/R и цена; полное название —
+    // в title при наведении, а крестик удаления — в углу карточки.
     for (const group of window.WFL.groupEntries(list)) {
       const item = state.byId.get(group.itemId);
       if (!item) continue;
       const grouped = group.count > 1;
       const chip = make('div', grouped ? 'wfl-chip wfl-chip-grouped' : 'wfl-chip');
       if (grouped) chip.dataset.count = String(group.count);
+      // 0.9.5: короткое имя зелий (Fly Potion / Ride Potion) и в списках сторон.
+      const shownName = window.WFL.shortPotionName(item.name);
+      const fullName = grouped ? `${shownName} ×${group.count}` : shownName;
+      chip.title = fullName;
       // 0.9.20: слот распознан неуверенно (< 0.70) — жёлтый пунктир.
       if (group.entry && group.entry.slot && scan.lowConfidence.has(lowKey(side, group.entry.slot))) {
         chip.classList.add('low-confidence');
-        chip.title = 'Распознано неуверенно — проверьте предмет';
+        chip.title = `${fullName} — распознано неуверенно, проверьте предмет`;
       }
 
       appendChipIcon(chip, item);
-
-      // 0.9.5: короткое имя зелий (Fly Potion / Ride Potion) и в списках сторон.
-      const shownName = window.WFL.shortPotionName(item.name);
-      const name = make('span', 'wfl-chip-name', shownName);
-      name.title = grouped ? `${shownName} ×${group.count}` : shownName;
-      chip.appendChild(name);
 
       if (grouped) {
         chip.appendChild(make('span', 'wfl-chip-count', window.WFL.quantityLabel(group.count)));
       }
 
-      // 0.9.9: порядок как в чате — иконка, название, затем бейджи [M][F][R].
+      // 0.9.9: бейджи [M][N][F][R] как в чате, но в компактной строке под иконкой.
       appendTags(chip, item, group.variant, group.potion);
 
       const price = grouped
@@ -447,6 +418,7 @@
         : valueForEntry(list.find((entry) => entry.uid === group.uid) || group);
       chip.appendChild(make('span', 'wfl-chip-price', displayValue(price)));
 
+      // 0.9.23: ±1 для группы — крошечные кнопки в нижней строке карточки.
       if (grouped) {
         const minus = make('button', 'wfl-chip-dec', '−');
         minus.type = 'button';
@@ -603,8 +575,7 @@
     want = want.slice(0, max);
     const missing = offerSort.length + wantSort.length - offer.length - want.length;
 
-    // 0.9.22: результат скана всегда перезаписывает обе стороны начисто и
-    // помечает сборку как «заполнено сканером» — её можно авто-очистить.
+    // 0.9.23: результат нового скана всегда перезаписывает обе стороны начисто.
     state.offer = offer;
     state.want = want;
     scanFilled = true;
@@ -637,11 +608,8 @@
     if (!window.chatAPI || typeof window.chatAPI.onAutoScanState !== 'function') return;
     window.chatAPI.onAutoScanState((data) => {
       if (!data) return;
-      // 0.9.22: цикл сообщает переход open → закрыто/waiting/closed. Если слоты
-      // заполнил сканер, после ~1.5 с подтверждения калькулятор очищается.
-      if (data.state !== 'scan' && data.state !== 'off') {
-        observeTradeState({ open: data.state === 'open' || data.open === true, state: data.state });
-      }
+      // 0.9.23: закрытие окна трейда больше НЕ очищает калькулятор —
+      // распознанные предметы остаются до кнопки «Очистить».
       if (data.state === 'open') setAutoStatus('Авто: трейд распознан');
       else if (data.state === 'scan') setAutoStatus('Авто: снимок...');
       else if (data.state === 'waiting') setAutoStatus('Авто: жду окно Roblox');
@@ -652,9 +620,6 @@
     window.chatAPI.onAutoScanResult((normalized) => {
       if (!normalized) return;
       if (!normalized.open) {
-        // 0.9.22: подтверждение закрытия (1.5 с / 3 пустых проверки). Если
-        // сработало — калькулятор уже очищен, статус перезаписывать не нужно.
-        if (observeTradeState({ open: false, state: normalized.state })) return;
         // Тихое ожидание следующего трейда: без ошибок PANEL_NOT_GRAY в ленту.
         if (normalized.state === 'wrong-theme') {
           setAutoStatus('Авто: выберите Favorite Color: Black', true);
@@ -943,6 +908,8 @@
     els.ask.addEventListener('click', askTradeChat);
 
     els.scanTrade.addEventListener('click', () => scanTradeOnce(false));
+    // 0.9.23: ручная очистка обеих сторон + вердикт и мета-строка сканера.
+    if (els.clear) els.clear.addEventListener('click', () => clearCalculator('manual-clear'));
     els.autoScan.addEventListener('change', () => {
       // 0.9.21: снятие галочки РЕАЛЬНО останавливает монитор и запоминается —
       // после этого работает только ручной клик «Скан трейда» / F8.
@@ -991,6 +958,7 @@
     els.variantSeg = $('wflVariantSeg');
     els.potionSeg = $('wflPotionSeg');
     els.scanTrade = $('btnScanTrade');
+    els.clear = $('btnWflClear');
     els.autoScan = $('wflAutoScan');
     els.scanStatus = $('wflScanStatus');
     els.scanHint = $('wflScanHint');
@@ -1019,6 +987,8 @@
     openSearch,
     closeSearch,
     scanNow: () => scanTradeOnce(false),
+    // 0.9.23: сброс калькулятора кнопкой «Очистить» (для привязки клавиш/тестов).
+    clear: () => clearCalculator('manual-clear'),
     isAutoScanRunning: () => scan.auto,
     // 0.9.21: app.js синхронизирует чекбокс «Авто» с гейтом вкладки/VIP.
     isAutoScanPreferred: () => scan.autoOnPref === true,

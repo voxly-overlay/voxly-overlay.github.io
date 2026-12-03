@@ -325,108 +325,52 @@ function testMonitor() {
   })();
 }
 
-// --- 6. createAutoClear: авто-очистка после закрытия трейда (0.9.22) --------
+// --- 6. 0.9.23: закрытие трейда НЕ очищает слоты -----------------------------
 
-function testAutoClear() {
-  // Конфиг по умолчанию: 1.5 с / 3 пустых проверки.
-  assert.strictEqual(core.CLEAR_CONFIRM.confirmMs, 1500, 'confirm window is 1.5 s');
-  assert.strictEqual(core.CLEAR_CONFIRM.confirmEmptyChecks, 3, 'three empty checks confirm');
+function testClosedTradeKeepsSlots() {
+  // Авто-очистка по закрытию трейда отменена (0.9.23): чистого автомата в ядре
+  // больше нет, а закрытый результат скана обязан приходить с пустыми списками
+  // и НЕ должен сигнализировать UI об очистке уже собранного калькулятора.
+  assert.strictEqual(core.createAutoClear, undefined, 'auto-clear machine is removed');
+  assert.strictEqual(core.CLEAR_CONFIRM, undefined, 'auto-clear config is removed');
 
-  // 1. Срабатывание после задержки ~1.5 с.
-  let ac = core.createAutoClear();
-  let d = ac.observe(0, { open: true, state: 'open' });
-  assert.strictEqual(d.open, true);
-  assert.strictEqual(d.confirmed, false, 'open trade does not clear');
+  const normalized = core.normalizeScanResult({ ok: true, open: false, reason: 'FRAME_NOT_FOUND' });
+  assert.strictEqual(normalized.open, false, 'closed trade stays closed');
+  assert.strictEqual(normalized.state, 'idle');
+  assert.deepStrictEqual(normalized.offer, [], 'closed scan carries no offer items');
+  assert.deepStrictEqual(normalized.want, [], 'closed scan carries no want items');
 
-  d = ac.observe(5000, { open: true, state: 'open' });
-  assert.strictEqual(d.confirmed, false);
-
-  // Закрылось: окно подтверждения стартует, но не срабатывает сразу.
-  d = ac.observe(5500, { open: false, state: 'closed' });
-  assert.strictEqual(d.confirmed, false, 'close is not confirmed instantly');
-  assert.strictEqual(ac.isPending(), true, 'close confirmation pending');
-  assert.strictEqual(d.wasOpen, true, 'transition from an active trade');
-
-  d = ac.observe(6300, { open: false, state: 'closed' });
-  assert.strictEqual(d.confirmed, false, '0.8 s later — still pending');
-
-  // Через 1.5 с окно подтверждения истекло.
-  d = ac.observe(7000, { open: false, state: 'closed' });
-  assert.strictEqual(d.confirmed, true, 'confirmed after ~1.5 s of a closed trade');
-  assert.strictEqual(ac.clears(), 1);
-  assert.strictEqual(ac.isPending(), false, 'pending consumed');
-
-  // 2. Отмена сброса, если трейд снова open (Confirm/анимация).
-  ac = core.createAutoClear();
-  ac.observe(0, { open: true, state: 'open' });
-  ac.observe(1000, { open: false, state: 'closed' });
-  assert.strictEqual(ac.isPending(), true);
-  d = ac.observe(1600, { open: true, state: 'open' });
-  assert.strictEqual(d.cancelled, true, 'returning to open cancels the clear');
-  assert.strictEqual(d.confirmed, false);
-  assert.strictEqual(ac.isPending(), false, 'cancel drops the pending window');
-  // И после отмены ни один поздний тик не срабатывает.
-  d = ac.observe(9000, { open: true, state: 'open' });
-  assert.strictEqual(d.confirmed, false, 'no clear after cancel while open');
-  assert.strictEqual(ac.clears(), 0, 'nothing was cleared');
-
-  // 3. waiting / idle тоже считаются закрытым состоянием.
-  ac = core.createAutoClear();
-  ac.observe(0, { open: true, state: 'open' });
-  d = ac.observe(100, { open: false, state: 'waiting' });
-  assert.strictEqual(d.confirmed, false);
-  d = ac.observe(1700, { open: false, state: 'waiting' });
-  assert.strictEqual(d.confirmed, true, 'waiting (no roblox window) also confirms');
-
-  // 4. Быстрое подтверждение по 3 подряд пустым проверкам (длинный опрос).
-  ac = core.createAutoClear({ confirmMs: 10000, confirmEmptyChecks: 3 });
-  ac.observe(0, { open: true, state: 'open' });
-  assert.strictEqual(ac.observe(100, { open: false, state: 'closed' }).confirmed, false);
-  assert.strictEqual(ac.observe(200, { open: false, state: 'closed' }).confirmed, false);
-  d = ac.observe(300, { open: false, state: 'closed' });
-  assert.strictEqual(d.confirmed, true, 'three empty checks are enough');
-  assert.strictEqual(ac.clears(), 1);
-
-  // 5. Закрытое состояние без активного трейда (просто игра) — не срабатывает.
-  ac = core.createAutoClear();
-  d = ac.observe(0, { open: false, state: 'closed' });
-  assert.strictEqual(d.confirmed, false, 'idle game never triggers a clear');
-  d = ac.observe(60000, { open: false, state: 'closed' });
-  assert.strictEqual(d.confirmed, false, 'no pending window outside a trade');
-  assert.strictEqual(ac.isPending(), false);
-
-  // 6. Ошибка скана (state: error) не считается закрытием трейда.
-  ac = core.createAutoClear();
-  ac.observe(0, { open: true, state: 'open' });
-  d = ac.observe(500, { open: false, state: 'error' });
-  assert.strictEqual(d.confirmed, false, 'scan error does not start the window');
-  assert.strictEqual(ac.isPending(), false, 'scan error does not arm the clear');
-
-  // 7. Ручная сборка (scanFilled=false) не трогается: автомат сообщает
-  //    confirmed, но сброс применяет только wfl-ui при scanFilled=true.
-  ac = core.createAutoClear();
-  ac.observe(0, { open: true, state: 'open' });
-  ac.observe(100, { open: false, state: 'closed' });
-  const decision = ac.observe(2000, { open: false, state: 'closed' });
-  assert.strictEqual(decision.confirmed, true, 'decision is reported to the UI');
-  const calc = { offer: ['manual'], want: ['manual'], scanFilled: false };
-  if (decision.confirmed && calc.scanFilled) {
-    calc.offer = [];
-    calc.want = [];
+  // Контракт wfl-ui (applyScanResult): при open:false он сбрасывает только
+  // метаданные сканера (точность/скролл) и перерисовывает панель, но сами
+  // state.offer / state.want не очищает. Моделируем это поведение.
+  const calc = {
+    offer: [{ itemId: 'pet-a' }, { itemId: 'pet-b' }],
+    want: [{ itemId: 'pet-c' }],
+    scanMeta: { hidden: false },
+    scanFilled: true
+  };
+  if (!normalized.open) {
+    calc.scanMeta.hidden = true; // скрывается только #wflScanMeta
   }
-  assert.deepStrictEqual(calc.offer, ['manual'], 'manual offer slots survive the close');
-  assert.deepStrictEqual(calc.want, ['manual'], 'manual want slots survive the close');
+  assert.strictEqual(calc.offer.length, 2, 'offer slots survive the trade close');
+  assert.strictEqual(calc.want.length, 1, 'want slots survive the trade close');
+  assert.strictEqual(calc.scanMeta.hidden, true, 'scan meta is hidden while waiting');
 
-  // 8. reset() снимает незавершённое окно подтверждения.
-  ac = core.createAutoClear();
-  ac.observe(0, { open: true, state: 'open' });
-  ac.observe(100, { open: false, state: 'closed' });
-  assert.strictEqual(ac.isPending(), true);
-  ac.reset();
-  assert.strictEqual(ac.isPending(), false, 'reset drops the pending window');
-  assert.strictEqual(ac.observe(5000, { open: false, state: 'closed' }).confirmed, false);
+  // Новый трейд (open:true) по-прежнему перезаписывает обе стороны целиком.
+  const fresh = core.normalizeScanResult({
+    ok: true,
+    open: true,
+    offer: [{ itemId: 'new-1', name: 'New', confidence: 0.9, slot: { row: 0, col: 0 } }],
+    want: [],
+    scroll: { left: false, right: false }
+  });
+  assert.strictEqual(fresh.open, true);
+  calc.offer = fresh.offer.slice();
+  calc.want = fresh.want.slice();
+  assert.strictEqual(calc.offer.length, 1, 'a new trade rewrites the offer side');
+  assert.strictEqual(calc.want.length, 0, 'a new trade rewrites the want side');
 
-  console.log('[test-auto-scan] createAutoClear (auto-clear on trade close) OK');
+  console.log('[test-auto-scan] closed trade keeps calculator slots (0.9.23) OK');
 }
 
 (async () => {
@@ -435,7 +379,7 @@ function testAutoClear() {
     testScheduler();
     testShouldPoll();
     testNormalize();
-    testAutoClear();
+    testClosedTradeKeepsSlots();
     await testMonitor();
     console.log('[test-auto-scan] ALL TESTS PASSED');
   } catch (err) {
