@@ -433,15 +433,17 @@ async function refreshPosts(channel) {
     const isBot = m.author && m.author.bot;
     const mentionsOldExe = typeof m.content === 'string' && m.content.includes('Voxly-Portable-x64.exe');
     const card = isBot ? cardFor(m) : null;
-    // Discord не даёт править и удалять системные сообщения (type !== 0):
-    // попытка PATCH по ним даёт HTTP 403 code=50021 и валит весь прогон.
+    // Системные сообщения (type !== 0) править нельзя, но УДАЛЯТЬ можно —
+    // и нужно: прошлая версия публиковала embed и текст отдельными запросами,
+    // и от неудачных прогонов остаются пустые системные «хвосты».
     const systemMessage = m.type !== undefined && m.type !== 0;
+    const isEmptySystemMessage = systemMessage && !m.content && !(m.embeds || []).length;
 
     if (!card) {
-      if ((isBot || mentionsOldExe) && !systemMessage) stale.push(m);
+      if (isEmptySystemMessage || ((isBot || mentionsOldExe) && !systemMessage)) stale.push(m);
       continue;
     }
-    if (systemMessage) continue; // нельзя ни обновить, ни удалить — пропускаем
+    if (systemMessage) continue; // карточку в системном сообщении не обновить — оставляем как есть
     const prev = kept.get(card.key);
     if (prev && isNewer(prev.id, m.id)) {
       duplicates.push(m);
