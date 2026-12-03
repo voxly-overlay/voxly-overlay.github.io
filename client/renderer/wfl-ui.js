@@ -48,8 +48,67 @@
     lastSignature: '',
     lowConfidence: new Set(),
     lastResult: null,
-    scroll: { left: false, right: false }
+    scroll: { left: false, right: false },
+    // 0.9.22: автомат авто-очистки после закрытия окна трейда.
+    autoClear: null
   };
+
+  // 0.9.22: слоты заполнил авто-сканер (true) или игрок собрал/поправил вручную
+  // (false). Сброс по закрытию окна трейда трогает только авто-слоты, чтобы не
+  // уничтожить ручную сборку игрока.
+  let scanFilled = false;
+
+  // Авто-очистка: 1.5 с или 3 подряд пустых проверки после закрытия трейда.
+  // Логика в VoxlyAutoScanCore.createAutoClear (без DOM и таймеров), здесь —
+  // только применение решения к состоянию калькулятора.
+  function autoClear() {
+    if (!scan.autoClear && window.VoxlyAutoScanCore && typeof window.VoxlyAutoScanCore.createAutoClear === 'function') {
+      scan.autoClear = window.VoxlyAutoScanCore.createAutoClear();
+    }
+    return scan.autoClear;
+  }
+
+  // Любое ручное добавление/удаление предмета: сборку при закрытии окна в игре
+  // больше не трогаем.
+  function markManualEdit() {
+    scanFilled = false;
+  }
+
+  // Полный сброс калькулятора: обе стороны, плашка WFL, мета-строка сканера.
+  function clearCalculator(reason) {
+    state.offer = [];
+    state.want = [];
+    scanFilled = false;
+    scan.lastSignature = '';
+    scan.lastResult = null;
+    scan.scroll = { left: false, right: false };
+    scan.lowConfidence.clear();
+    if (els.scanMeta) els.scanMeta.hidden = true;
+    if (els.toWfl) els.toWfl.hidden = true;
+    if (els.scrollNote) els.scrollNote.hidden = true;
+    if (els.scanAccuracy) els.scanAccuracy.textContent = '';
+    if (state.search.open) renderSearchResults();
+    renderAll();
+    setScanStatus(reason === 'auto-clear' ? 'Авто: трейд закрыт — калькулятор очищен' : '');
+  }
+
+  // Единая точка наблюдения за состоянием трейда (события цикла и результаты
+  // скана). Возвращает true, если калькулятор был очищен.
+  function observeTradeState(observation) {
+    const state2 = autoClear();
+    if (!state2) return false;
+    const decision = state2.observe(Date.now(), observation);
+    if (decision.cancelled) {
+      // Confirm/анимация вернули трейд — сброс отменяем, слоты остаются.
+      setAutoStatus('Авто: трейд распознан');
+      return false;
+    }
+    if (decision.confirmed && scanFilled) {
+      clearCalculator('auto-clear');
+      return true;
+    }
+    return false;
+  }
 
   const els = {};
 
@@ -284,6 +343,7 @@
 
   // 0.9.0: удалить ровно одну единицу из группы (последний добавленный uid).
   function removeOneFromGroup(side, group) {
+    markManualEdit();
     const uid = group.uids[group.uids.length - 1];
     setSideEntries(side, sideEntries(side).filter((entry) => entry.uid !== uid));
     rerender();
@@ -291,6 +351,7 @@
 
   // 0.9.0: удалить всю группу (все uid сразу).
   function removeGroup(side, group) {
+    markManualEdit();
     const dead = new Set(group.uids);
     setSideEntries(side, sideEntries(side).filter((entry) => !dead.has(entry.uid)));
     rerender();
@@ -298,6 +359,7 @@
 
   // 0.9.0: +1 к группе, пока в стороне меньше 18 слотов.
   function addOneToGroup(side, group) {
+    markManualEdit();
     const list = sideEntries(side);
     if (!window.WFL.canAddSlot(list, window.WFL.MAX_SLOTS)) {
       if (state.notify) state.notify('warn', `Лимит ${window.WFL.MAX_SLOTS} слотов на сторону сделки.`);
@@ -541,8 +603,11 @@
     want = want.slice(0, max);
     const missing = offerSort.length + wantSort.length - offer.length - want.length;
 
+    // 0.9.22: результат скана всегда перезаписывает обе стороны начисто и
+    // помечает сборку как «заполнено сканером» — её можно авто-очистить.
     state.offer = offer;
     state.want = want;
+    scanFilled = true;
     renderAll();
     if (state.search.open) renderSearchResults();
 
@@ -572,6 +637,11 @@
     if (!window.chatAPI || typeof window.chatAPI.onAutoScanState !== 'function') return;
     window.chatAPI.onAutoScanState((data) => {
       if (!data) return;
+      // 0.9.22: цикл сообщает переход open → закрыто/waiting/closed. Если слоты
+      // заполнил сканер, после ~1.5 с подтверждения калькулятор очищается.
+      if (data.state !== 'scan' && data.state !== 'off') {
+        observeTradeState({ open: data.state === 'open' || data.open === true, state: data.state });
+      }
       if (data.state === 'open') setAutoStatus('Авто: трейд распознан');
       else if (data.state === 'scan') setAutoStatus('Авто: снимок...');
       else if (data.state === 'waiting') setAutoStatus('Авто: жду окно Roblox');
@@ -582,6 +652,9 @@
     window.chatAPI.onAutoScanResult((normalized) => {
       if (!normalized) return;
       if (!normalized.open) {
+        // 0.9.22: подтверждение закрытия (1.5 с / 3 пустых проверки). Если
+        // сработало — калькулятор уже очищен, статус перезаписывать не нужно.
+        if (observeTradeState({ open: false, state: normalized.state })) return;
         // Тихое ожидание следующего трейда: без ошибок PANEL_NOT_GRAY в ленту.
         if (normalized.state === 'wrong-theme') {
           setAutoStatus('Авто: выберите Favorite Color: Black', true);
@@ -784,6 +857,7 @@
       variant: isPet ? state.search.variant : 'regular',
       potion: isPet ? state.search.potion : 'fr'
     };
+    markManualEdit();
     list.push(entry);
     renderAll();
     renderSearchResults();

@@ -349,16 +349,101 @@
     };
   }
 
+  // -------------------------------------------------------------------------
+  // Авто-очистка калькулятора после закрытия трейда (0.9.22)
+  // -------------------------------------------------------------------------
+  //
+  // Проблема 0.9.21: после закрытия окна трейда распознанные предметы остаются
+  // в оверлее и путают следующую сделку. Но резкий сброс по одному кадру тоже
+  // вреден: окно мигает на экран подтверждения (Confirm) и во время анимаций.
+  //
+  // Решение: отдельный чистый автомат (без DOM и таймеров). Он получает время
+  // и состояние трейда, а решение «сбросить» возвращает флагом confirmed.
+  //   - переход open:true → закрыто (open:false / waiting / closed) запускает
+  //     окно подтверждения: 1.5 с ИЛИ 3 подряд пустых проверки;
+  //   - любой open:true отменяет окно (Confirm/анимация вернули трейд);
+  //   - сработает только если слоты заполнил авто-сканер (scanFilled=true) —
+  //     ручную сборку игрока закрытие окна в игре не трогает.
+  const CLEAR_CONFIRM = {
+    confirmMs: 1500,
+    confirmEmptyChecks: 3
+  };
+
+  const CLOSED_STATES = { closed: true, waiting: true, idle: true };
+
+  function createAutoClear(options) {
+    const cfg = Object.assign({}, CLEAR_CONFIRM, options || {});
+    let pending = null; // { since, emptyChecks }
+    let clears = 0;
+    let lastState = '';
+
+    function reset() {
+      pending = null;
+      lastState = '';
+    }
+
+    // observation: { open: boolean, state?: string } — результат нормализации
+    // скана или состояние цикла ('open' | 'closed' | 'waiting' | 'idle').
+    function observe(now, observation) {
+      const o = observation || {};
+      const t = typeof now === 'number' ? now : 0;
+      const open = o.open === true;
+      const rawState = String(o.state || (open ? 'open' : 'closed'));
+      const state = open ? 'open' : rawState;
+      const was = lastState;
+      lastState = state;
+
+      if (open) {
+        const wasPending = pending !== null;
+        pending = null;
+        return { open: true, wasOpen: was === 'open', cancelled: wasPending, confirmed: false, state };
+      }
+
+      if (!CLOSED_STATES[state]) {
+        // Ошибка скана/нет данных — это не «тред закрыт», окно не запускаем.
+        return { open: false, wasOpen: was === 'open', cancelled: false, confirmed: false, state };
+      }
+
+      if (was !== 'open' && pending === null) {
+        // Мы вошли в закрытое состояние не из трейда — держать нечего.
+        return { open: false, wasOpen: false, cancelled: false, confirmed: false, state };
+      }
+
+      if (pending === null) pending = { since: t, emptyChecks: 0 };
+      pending.emptyChecks += 1;
+      const byTime = t - pending.since >= cfg.confirmMs;
+      const byChecks = pending.emptyChecks >= cfg.confirmEmptyChecks;
+      if (!byTime && !byChecks) {
+        return { open: false, wasOpen: was === 'open', cancelled: false, confirmed: false, state };
+      }
+      pending = null;
+      clears += 1;
+      return { open: false, wasOpen: true, cancelled: false, confirmed: true, state };
+    }
+
+    return {
+      config: cfg,
+      observe,
+      reset,
+      isPending: () => pending !== null,
+      pendingSince: () => (pending ? pending.since : null),
+      emptyChecks: () => (pending ? pending.emptyChecks : 0),
+      clears: () => clears
+    };
+  }
+
   const api = {
     CELLS,
     CHANGE_RATIO,
     DELTA_LEVEL,
     DEFAULTS,
+    CLEAR_CONFIRM,
     gridHash,
     changeRatio,
     frameChanged,
     hamming,
     createScheduler,
+    createAutoClear,
     shouldPoll,
     normalizeScanResult,
     sortBySlot,

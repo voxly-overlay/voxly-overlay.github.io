@@ -135,4 +135,33 @@ const pinkUsers = css.split('\n').filter((line) => /\.msg\.frame-(?!rose)[a-z_]+
 assert.deepStrictEqual(pinkUsers, [], 'pink nick colour is exclusive to the rose style');
 console.log('[test] 0.8.4 default nick is neutral #f1f5f9, pink only for rose OK');
 
+// 0.9.22: авто-очистка калькулятора при закрытии окна трейда.
+assertMatch(
+  wflUiJs,
+  /function clearCalculator\(reason\) \{/,
+  '0.9.22: wfl-ui must expose clearCalculator(reason)'
+);
+assertMatch(
+  wflUiJs,
+  /function observeTradeState\(observation\) \{/,
+  '0.9.22: wfl-ui must route trade state into the auto-clear machine'
+);
+assertMatch(
+  wflUiJs,
+  /scanFilled = true;/,
+  '0.9.22: a scan result marks the calculator as auto-filled'
+);
+const manualMarks = (wflUiJs.match(/markManualEdit\(\);/g) || []).length;
+assert.ok(manualMarks >= 4, `0.9.22: manual edits reset scanFilled (${manualMarks} call sites)`);
+assertMatch(
+  wflUiJs,
+  /decision\.confirmed && scanFilled/,
+  '0.9.22: the clear applies only to auto-filled slots'
+);
+assertMatch(
+  wflUiJs,
+  /els\.scanMeta\.hidden = true;/,
+  '0.9.22: the clear hides #wflScanMeta'
+);
+console.log('[test] 0.9.22 auto-clear on trade close is wired into wfl-ui OK');
 console.log('[test] overlay offsets, dynamic WFL height and M/N/F/R badges OK');
