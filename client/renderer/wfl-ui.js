@@ -385,9 +385,9 @@
     }
 
     // 0.9.0: одинаковые предметы (id + вариант + поция) — одна строка ×N.
-    // 0.9.23: компактная сетка — до 9 предметов одной стороны в строку.
-    // Карточка: иконка, счётчик ×N, бейджи M/N/F/R и цена; полное название —
-    // в title при наведении, а крестик удаления — в углу карточки.
+    // 0.9.24: крупная сетка 3×3 — 9 слотов стороны, как в окне трейда.
+    // Карточка: сверху иконка + бейджи M/N/F/R и ×N, снизу цена; полное
+    // название — в title при наведении, крестик — в правом верхнем углу.
     for (const group of window.WFL.groupEntries(list)) {
       const item = state.byId.get(group.itemId);
       if (!item) continue;
@@ -404,21 +404,24 @@
         chip.title = `${fullName} — распознано неуверенно, проверьте предмет`;
       }
 
-      appendChipIcon(chip, item);
+      // Верхняя строка карточки: иконка 22×22, затем множитель ×N и бейджи.
+      const head = make('div', 'wfl-chip-head');
+      appendChipIcon(head, item);
 
       if (grouped) {
-        chip.appendChild(make('span', 'wfl-chip-count', window.WFL.quantityLabel(group.count)));
+        head.appendChild(make('span', 'wfl-chip-count', window.WFL.quantityLabel(group.count)));
       }
 
-      // 0.9.9: бейджи [M][N][F][R] как в чате, но в компактной строке под иконкой.
-      appendTags(chip, item, group.variant, group.potion);
+      // 0.9.9: бейджи [M][N][F][R] как в чате — рядом с иконкой.
+      appendTags(head, item, group.variant, group.potion);
+      chip.appendChild(head);
 
       const price = grouped
         ? window.WFL.groupValue(group, state.byId)
         : valueForEntry(list.find((entry) => entry.uid === group.uid) || group);
       chip.appendChild(make('span', 'wfl-chip-price', displayValue(price)));
 
-      // 0.9.23: ±1 для группы — крошечные кнопки в нижней строке карточки.
+      // ±1 для группы — компактные кнопки под ценой.
       if (grouped) {
         const minus = make('button', 'wfl-chip-dec', '−');
         minus.type = 'button';

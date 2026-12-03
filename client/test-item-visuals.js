@@ -550,30 +550,30 @@ check('0.9.5: app.js перерисовывает чат, когда база п
 
 check('0.9.5: строка сделки имеет иконку, бейджи и короткое имя', () => {
   const wflUiJs = read('renderer/wfl-ui.js');
-  assert.ok(/appendChipIcon\(chip, item\)/.test(wflUiJs), 'иконка в строке стороны');
+  assert.ok(/appendChipIcon\(head, item\)/.test(wflUiJs), 'иконка в строке стороны');
   assert.ok(/wfl-chip-icon/.test(wflUiJs), 'класс .wfl-chip-icon');
-  assert.ok(/appendChipIcon\(chip, item\)[\s\S]{0,1200}appendTags\(chip, item/.test(wflUiJs), 'иконка перед бейджами');
+  assert.ok(/appendChipIcon\(head, item\)[\s\S]{0,1200}appendTags\(head, item/.test(wflUiJs), 'иконка перед бейджами');
   // 0.9.23: чип стал компактной карточкой — название вынесено в title, в самой
   // карточке идут иконка, счётчик ×N, бейджи M/N/F/R и цена.
   assert.ok(
     /chip\.title = fullName;/.test(wflUiJs),
-    'порядок 0.9.23: полное название в title карточки'
+    'порядок 0.9.24: полное название в title карточки'
   );
   assert.ok(
-    /appendChipIcon\(chip, item\)[\s\S]{0,1200}appendTags\(chip, item/.test(wflUiJs),
-    'порядок 0.9.23: иконка перед бейджами'
+    /appendChipIcon\(head, item\)[\s\S]{0,1200}appendTags\(head, item/.test(wflUiJs),
+    'порядок 0.9.24: иконка перед бейджами'
   );
   assert.ok(
-    !/appendChipIcon\(chip, item\)\s*\r?\n\s*appendTags\(chip, item/.test(wflUiJs),
+    !/appendChipIcon\(head, item\)\s*\r?\n\s*appendTags\(head, item/.test(wflUiJs),
     'бейджи больше не стоят перед названием'
   );
-  const chipIcon = css.match(/\.wfl-chip-icon\s*\{([^}]*)\}/);
+  const chipIcon = css.match(/(?:^|\n)\.wfl-chip-icon\s*\{([^}]*)\}/);
   assert.ok(chipIcon, '.wfl-chip-icon стилизован');
   assert.ok(/width:\s*18px/.test(chipIcon[1]) && /height:\s*18px/.test(chipIcon[1]), 'иконка 18×18 по умолчанию');
-  // 0.9.23: в компактной карточке сетки иконка уменьшена до 15×15.
-  const cardIcon = css.match(/\.wfl-chip \.wfl-chip-icon\s*\{([^}]*)\}/);
+  // 0.9.24: в сетке 3×3 иконка карточки — 22×22.
+  const cardIcon = css.match(/(?:^|\n)\.wfl-chip \.wfl-chip-icon\s*\{([^}]*)\}/);
   assert.ok(cardIcon, '.wfl-chip .wfl-chip-icon стилизован для карточки');
-  assert.ok(/width:\s*15px/.test(cardIcon[1]) && /height:\s*15px/.test(cardIcon[1]), 'иконка карточки 15×15');
+  assert.ok(/width:\s*22px/.test(cardIcon[1]) && /height:\s*22px/.test(cardIcon[1]), 'иконка карточки 22×22');
   assert.ok(/object-fit:\s*contain/.test(chipIcon[1]), 'не искажается');
   assert.ok(/flex-shrink:\s*0/.test(chipIcon[1]), 'не сжимается при длинном имени');
   assert.ok(/text-overflow:\s*ellipsis/.test(css.match(/\.wfl-chip-name\s*\{([^}]*)\}/)[1]), 'имя обрезается ellipsis');

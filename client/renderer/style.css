@@ -1464,18 +1464,22 @@ body {
   cursor: not-allowed;
 }
 
-/* 0.9.23: компактная сетка — до 9 предметов одной стороны в одну линию.
-   Ширина колонки ≈175 px, поэтому карточка ≈18 px: иконка сверху, цена снизу.
-   Вторая строка (10–18 слотов) идёт ниже и прокручивается внутри колонки. */
+/* 0.9.24: крупная сетка 3×3 — 3 карточки в ряд × 3 ряда = 9 слотов стороны,
+   как в окне трейда Adopt Me!. Ширина колонки ~175 px даёт карточку ~55 px,
+   а высота блока WFL — ~175 px под сетку: 3 ряда по ~53 px влезают без скролла. */
 .wfl-chips {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  grid-auto-rows: min-content;
-  align-content: start;
-  gap: 2px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  align-content: stretch;
+  gap: 3px;
+}
+
+.wfl-chips {
+  overflow-x: hidden;
 }
 
 .wfl-chips::-webkit-scrollbar {
@@ -1494,62 +1498,92 @@ body {
   font-style: italic;
 }
 
-/* 0.9.23: карточка предмета в компактной сетке. Названия в карточке нет —
-   оно в title; в шапке карточки иконка + счётчик, под ними бейджи и цена.
-   min-width: 0 обязателен, иначе grid-элемент не сжимается и раскладка едет. */
+/* 0.9.24: карточка предмета в сетке 3×3. Верхняя строка — иконка 22×22 и
+   бейджи M/N/F/R (с множителем ×N), нижняя — цена 11 px во всю ширину.
+   Название в карточке не выводится: полное имя в title при наведении.
+   min-width/min-height 0 обязательны, иначе grid-элемент не сжимается. */
 .wfl-chip {
   position: relative;
   min-width: 0;
-  min-height: 34px;
+  min-height: 0;
   display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  justify-content: center;
+  flex-direction: column;
   align-items: center;
-  gap: 1px 2px;
-  padding: 1px 2px 2px;
+  justify-content: center;
+  gap: 2px;
+  padding: 3px 3px 4px;
   border: 1px solid transparent;
-  border-radius: 5px;
-  background: rgba(0, 0, 0, 0.32);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.34);
   font-size: 10px;
   overflow: hidden;
 }
 
 .wfl-chip:hover {
-  border-color: rgba(56, 189, 248, 0.4);
-  background: rgba(0, 0, 0, 0.48);
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(0, 0, 0, 0.5);
 }
 
-.wfl-chip .wfl-tag,
-.wfl-chip .wfl-chip-count {
-  height: 9px;
-  min-width: 9px;
-  padding: 0 1px;
-  font-size: 6px;
-  border-radius: 2px;
-}
-
-.wfl-chip .wfl-chip-price {
-  flex-basis: 100%;
-  text-align: center;
-  font-size: 7px;
-  line-height: 1;
-  letter-spacing: -0.1px;
-}
-
-/* Крестик — в правом верхнем углу карточки, всегда кликабельный (14×14). */
-.wfl-chip .wfl-chip-del {
-  position: absolute;
-  top: -1px;
-  right: -1px;
-  width: 14px;
-  height: 14px;
+/* Верхняя строка карточки: иконка + бейджи/множитель. */
+.wfl-chip-head {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 0 5px 0 5px;
-  background: rgba(15, 23, 42, 0.75);
+  flex-wrap: wrap;
+  gap: 1px 2px;
+  min-width: 0;
+}
+
+.wfl-chip .wfl-chip-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+}
+
+.wfl-chip .wfl-tag {
+  height: 11px;
+  min-width: 11px;
+  padding: 0 2px;
+  font-size: 7px;
+  border-radius: 3px;
+}
+
+.wfl-chip .wfl-chip-count {
+  height: 11px;
+  font-size: 8px;
+  line-height: 11px;
+}
+
+/* Цена — чёткая, контрастная, во всю ширину карточки, без обрезки. */
+.wfl-chip .wfl-chip-price {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #bef264;
   font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.1px;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+/* Крестик удаления — в правом верхнем углу, всегда кликабельный. */
+.wfl-chip .wfl-chip-del {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 15px;
+  height: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 6px 0 5px;
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 11px;
+  line-height: 1;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
@@ -1561,9 +1595,9 @@ body {
 
 .wfl-chip .wfl-chip-dec,
 .wfl-chip .wfl-chip-inc {
-  width: 11px;
-  height: 11px;
-  font-size: 9px;
+  width: 13px;
+  height: 13px;
+  font-size: 10px;
 }
 
 /* Adopt Me! modifier badges: bright square glyphs with a bold white letter. */
