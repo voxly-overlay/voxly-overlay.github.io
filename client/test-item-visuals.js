@@ -570,10 +570,10 @@ check('0.9.5: строка сделки имеет иконку, бейджи и
   const chipIcon = css.match(/(?:^|\n)\.wfl-chip-icon\s*\{([^}]*)\}/);
   assert.ok(chipIcon, '.wfl-chip-icon стилизован');
   assert.ok(/width:\s*18px/.test(chipIcon[1]) && /height:\s*18px/.test(chipIcon[1]), 'иконка 18×18 по умолчанию');
-  // 0.9.25: вертикальный список на 22 px строки — иконка 14×14.
+  // 0.9.26: вертикальный список на 26 px строки — иконка 16×16.
   const cardIcon = css.match(/(?:^|\n)\.wfl-chip \.wfl-chip-icon\s*\{([^}]*)\}/);
   assert.ok(cardIcon, '.wfl-chip .wfl-chip-icon стилизован для строки списка');
-  assert.ok(/width:\s*14px/.test(cardIcon[1]) && /height:\s*14px/.test(cardIcon[1]), 'иконка строки 14×14');
+  assert.ok(/width:\s*16px/.test(cardIcon[1]) && /height:\s*16px/.test(cardIcon[1]), 'иконка строки 16×16');
   assert.ok(/object-fit:\s*contain/.test(chipIcon[1]), 'не искажается');
   assert.ok(/flex-shrink:\s*0/.test(chipIcon[1]), 'не сжимается при длинном имени');
   assert.ok(/text-overflow:\s*ellipsis/.test(css.match(/\.wfl-chip-name\s*\{([^}]*)\}/)[1]), 'имя обрезается ellipsis');

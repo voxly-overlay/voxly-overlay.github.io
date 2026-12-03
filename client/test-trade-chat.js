@@ -4,7 +4,7 @@
 // 0.9.19 — «Общий Трейд-чат» в реальном Electron (staging-копия renderer/'):
 //
 //   1. динамическая высота окна: 510 px только на вкладке trade, компактные
-//      350/447 на «Текущем сервере» и WFL (значения — из main.js);
+//      350/512 на «Текущем сервере» и WFL (значения — из main.js);
 //   2. панель фильтра и чипы AMVGG видны только в trade;
 //   3. фильтрация ленты по пету (RU-синонимы из ruNames) и по направлению
 //      «Все | Ищут | Предлагают»;
@@ -57,11 +57,11 @@ check('main.js: TRADE_OVERLAY_HEIGHT = 510 и границы 400..850', () => {
   assert.match(mainJs, /const MIN_OVERLAY_WIDTH = 360;/, 'нет minWidth 360');
 });
 
-check('main.js: 510 только при tradeExpanded, server=350, wfl=447', () => {
+check('main.js: 510 только при tradeExpanded, server=350, wfl=512', () => {
   const fn = /function autoOverlayHeight\(\) \{([\s\S]*?)\n\}/.exec(mainJs);
   assert.ok(fn, 'autoOverlayHeight() не найдена');
   const body = fn[1];
-  assert.match(body, /wflExpanded[\s\S]*WFL_OVERLAY_HEIGHT/, 'WFL не отдаёт 447');
+  assert.match(body, /wflExpanded[\s\S]*WFL_OVERLAY_HEIGHT/, 'WFL не отдаёт высоту WFL_OVERLAY_HEIGHT');
   assert.match(body, /tradeExpanded[\s\S]*TRADE_OVERLAY_HEIGHT/, 'tradeExpanded не отдаёт 510');
   assert.match(body, /return OVERLAY_HEIGHT;/, 'нет компактной высоты по умолчанию');
   // Порядок: WFL проверяется раньше trade.

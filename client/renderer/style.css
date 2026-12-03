@@ -1465,13 +1465,13 @@ body {
 }
 
 /* 0.9.25: классический вертикальный список — одна колонка строк.
-   9 слотов стороны идут друг под другом и влезают без скролла:
-   9 × 22 px (строка) + 8 × 1 px (зазор) = 206 px, контейнер фиксируем на
-   206 px (жёстко, не через flex:1 — иначе при малой высоте окна появляется
-   внутренний скролл). */
+   0.9.26: строка 26 px (иконка 16 px + бейджи не давят друг на друга).
+   9 × 26 px + 8 × 1 px (зазор) = 242 px — контейнер фиксируем ровно на эту
+   величину (жёстко, не через flex:1 — иначе при малой высоте окна появляется
+   внутренний скролл). Окно WFL поднято до 512 px в main.js. */
 .wfl-chips {
   flex: 0 0 auto;
-  height: 206px;
+  height: 242px;
   min-height: 0;
   overflow-y: auto;
   display: flex;
@@ -1507,7 +1507,7 @@ body {
   position: relative;
   flex: 0 0 auto;
   min-width: 0;
-  height: 22px;
+  height: 26px;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -1547,8 +1547,8 @@ body {
 }
 
 .wfl-chip .wfl-chip-icon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 3px;
 }
 

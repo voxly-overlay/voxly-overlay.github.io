@@ -919,9 +919,9 @@ function switchTab(tab, element) {
   if (newPill && tab !== 'trade') newPill.hidden = true;
   updateInputPlaceholder();
 
-  // The WFL tab needs 425 px so both 9-slot columns fit without scrolling;
-  // chat tabs return the overlay to its 350 px height. The update banner is
-  // part of the payload: main grows the WFL window while it is visible.
+  // 0.9.26: WFL просит 512 px — обе колонки по 9 строк влезают целиком
+  // вместе с «+ Добавить» и нижней панелью; чат-вкладки по-прежнему отдают
+  // компактные 350 px. Баннер — часть payload: main добавляет его высоту.
   syncWindowHeight();
 
   if (isWfl) {

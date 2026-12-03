@@ -40,7 +40,11 @@ const OVERLAY_WIDTH = 380;
 const OVERLAY_HEIGHT = 350;
 // WFL needs the full 9-slot columns without scrolling: 350 -> 425 (0.7.4).
 // 0.8.6: +22 px for the Value Mode row (Frost | Ride Pot | Baseless) -> 447.
-const WFL_OVERLAY_HEIGHT = 447;
+// 0.9.26: 447 -> 512. Строки стали выше 22 px (иконка 14 px + бейджи), и при
+// 447 px 7-я строка налезала на «Спросить в трейд-чате», а 8–9-я уходили за
+// край. 512 px = шапка 38 + вкладки 32 + тулбар/hint/toolbar-mode/verdict +
+// 9 × 26 px списка в обеих колонках + «+ Добавить» + нижняя панель.
+const WFL_OVERLAY_HEIGHT = 512;
 // 0.9.19: «Общий Трейд-чат» просит 510 px — панель фильтра, «Охота за петом»
 // и строка чипов AMVGG. Только эта вкладка; server/wfl остаются компактными.
 const TRADE_OVERLAY_HEIGHT = 510;
@@ -565,7 +569,10 @@ function updateOverlayVisibility() {
   const e = isAdoptMeActive(),
     t = isRobloxReady(),
     o = mainWindow.isFocused(),
-    s = t && !!(IGNORE_FOCUS_FOR_TESTS || robloxState.focused || o || robloxState.helperForeground);
+    // 0.9.26: свёрнутое окно Roblox (IsIconic) убирает оверлей с экрана, даже
+    // если он сам в фокусе — иначе висящая панель над рабочим столом.
+    s = t && !robloxState.minimized &&
+      !!(IGNORE_FOCUS_FOR_TESTS || robloxState.focused || o || robloxState.helperForeground);
   if (((overlayAllowed = e && t), overlayAllowed && s)) {
     const i = computeOverlayPosition();
     (i && setOverlayPosition(i.x, i.y),

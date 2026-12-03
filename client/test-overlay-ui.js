@@ -24,7 +24,7 @@ function assertMatch(source, pattern, message, options) {
 
 assertMatch(mainJs, /const OFFSET_X = 14;/, 'overlay must sit at offsetX = 14');
 assertMatch(mainJs, /const OFFSET_Y = 62;/, 'overlay must sit at offsetY = 62');
-assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 447;/, 'WFL height must be 447 px (425 + 22 for the Value Mode row)');
+assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 512;/, '0.9.26: WFL height must be 512 px so nine 26 px rows fit with the ask bar');
 assertMatch(mainJs, /function setOverlayExpanded\(expanded\)/, 'main must resize on WFL toggle');
 assertMatch(mainJs, /ipcMain\.on\('set-window-height'/, 'main must handle set-window-height');
 assertMatch(mainJs, /if \(collapsed\) return COLLAPSED_HEIGHT;/, 'collapsed height stays 38 px');
@@ -40,7 +40,7 @@ assertMatch(css, /\.wfl-tag-n \{\s*background: #65a30d;/, 'N badge must be lime'
 assertMatch(css, /\.wfl-tag-f \{\s*background: #0284c7;/, 'F badge must be blue');
 assertMatch(css, /\.wfl-tag-r \{\s*background: #db2777;/, 'R badge must be pink');
 assertMatch(css, /\.wfl-seg button\[data-potion="fr"\]\.active/, 'FR selector must combine F and R colours');
-assertMatch(css, /\.wfl-chip \{[\s\S]{0,260}height: 22px;/, 'WFL rows are 22 px tall, nine per side without scrolling');
+assertMatch(css, /\.wfl-chip \{[\s\S]{0,260}height: 26px;/, '0.9.26: WFL rows are 26 px tall, nine per side without scrolling');
 
 assertMatch(wflUiJs, /'wfl-tag wfl-tag-f', 'F'/, 'F must be its own badge');
 assertMatch(wflUiJs, /'wfl-tag wfl-tag-r', 'R'/, 'R must be its own badge');
@@ -186,12 +186,12 @@ assertMatch(
 );
 assertMatch(
   css,
-  /\.wfl-chips \{[\s\S]{0,300}height: 206px;/,
-  '0.9.25: the list is tall enough for nine rows without scrolling'
+  /\.wfl-chips \{[\s\S]{0,300}height: 242px;/,
+  '0.9.26: the list is tall enough for nine 26 px rows without scrolling'
 );
 assert.ok(
-  /\.wfl-chip \{[\s\S]{0,260}height: 22px;/.test(css),
-  '0.9.25: list rows are 22 px tall'
+  /\.wfl-chip \{[\s\S]{0,260}height: 26px;/.test(css),
+  '0.9.26: list rows are 26 px tall'
 );
 assertMatch(
   css,
@@ -200,8 +200,8 @@ assertMatch(
 );
 assertMatch(
   css,
-  /\.wfl-chip \.wfl-chip-icon \{\s*width: 14px;\s*height: 14px;/,
-  '0.9.25: row icon is 14×14'
+  /\.wfl-chip \.wfl-chip-icon \{\s*width: 16px;\s*height: 16px;/,
+  '0.9.26: row icon is 16×16'
 );
 assertMatch(
   css,
@@ -214,5 +214,17 @@ assertMatch(css, /\.wfl-chip \.wfl-chip-name \{[\s\S]{0,260}text-overflow: ellip
 assertMatch(css, /\.wfl-chip\.low-confidence \{/, '0.9.20: low-confidence rows keep the yellow dashed outline');
 assertMatch(wflUiJs, /chip\.title = fullName;/, '0.9.25: the row tooltip carries the full name');
 assertMatch(wflUiJs, /'wfl-chip-name', shownName\)/, '0.9.25: rows render the item name');
+// 0.9.26: свёрнутое окно Roblox (IsIconic) прячет оверлей, потеря фокуса —
+// только если Roblox не свёрнут. Клик по самому оверлею панель не убирает.
+assertMatch(
+  mainJs,
+  /function updateOverlayVisibility\(\) \{[\s\S]{0,420}robloxState\.minimized/,
+  '0.9.26: a minimized Roblox window must gate overlay visibility'
+);
+assertMatch(
+  mainJs,
+  /s = t && !robloxState\.minimized &&[\s\S]{0,120}robloxState\.focused \|\| o \|\| robloxState\.helperForeground/,
+  '0.9.26: unfocused-but-not-minimized Roblox keeps the overlay (clicks on the overlay itself)'
+);
 console.log('[test] manual clear button + compact vertical list (nine rows per side) OK');
 console.log('[test] overlay offsets, dynamic WFL height and M/N/F/R badges OK');
