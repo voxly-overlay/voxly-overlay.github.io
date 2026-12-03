@@ -33,6 +33,10 @@ const collapsedListeners = new Set();
 // 0.8.8: main.js re-broadcasts `overlay:visible` after it force-restores the
 // window following «Reconnect» in Roblox (same PID, Disconnected — Error 278).
 const overlayListeners = new Set();
+// 0.9.20 — Авто-сканер 2.0: монитор в главном процессе присылает состояние
+// цикла и нормализованный результат скана.
+const autoScanStateListeners = new Set();
+const autoScanResultListeners = new Set();
 const updateListeners = {
   available: new Set(),
   progress: new Set(),
@@ -153,6 +157,13 @@ contextBridge.exposeInMainWorld('chatAPI', {
   toggleCollapse: () => ipcRenderer.send('overlay:toggle-collapse'),
     setWindowHeight: (wfl, banner, trade) => ipcRenderer.send('set-window-height', { wfl: Boolean(wfl), banner: Boolean(banner), trade: Boolean(trade) }),
     scanTrade: () => ipcRenderer.invoke('scan:trade'),
+    // 0.9.20 — Авто-сканер 2.0: фоновый цикл живёт в главном процессе.
+    autoScanStart: () => ipcRenderer.invoke('auto-scan:start'),
+    autoScanStop: () => ipcRenderer.invoke('auto-scan:stop'),
+    autoScanStatus: () => ipcRenderer.invoke('auto-scan:status'),
+    autoScanNow: () => ipcRenderer.invoke('auto-scan:scan-now'),
+    onAutoScanState: (callback) => subscribe(autoScanStateListeners, callback),
+    onAutoScanResult: (callback) => subscribe(autoScanResultListeners, callback),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   getUpdateState: () => ipcRenderer.invoke('update:get-state'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
@@ -208,6 +219,8 @@ ipcRenderer.on('overlay:visible', (_event, data) => {
   }
 });
 
+ipcRenderer.on('auto-scan:state', (_event, data) => dispatchAll(autoScanStateListeners, data));
+ipcRenderer.on('auto-scan:result', (_event, data) => dispatchAll(autoScanResultListeners, data));
 ipcRenderer.on('update_available', (_event, data) => dispatchAll(updateListeners.available, data));
 ipcRenderer.on('update_progress', (_event, data) => dispatchAll(updateListeners.progress, data));
 ipcRenderer.on('update_error', (_event, data) => dispatchAll(updateListeners.error, data));

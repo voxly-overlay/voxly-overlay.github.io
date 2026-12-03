@@ -62,14 +62,24 @@
 
     <div class="wfl-panel" id="wflPanel">
       <div class="wfl-toolbar">
-        <button type="button" class="wfl-scan" id="btnScanTrade" title="Распознать предметы в открытом окне трейда (VIP)">⚡ Скан трейда</button>
-        <span class="wfl-beta" id="wflBetaBadge" title="Функция в разработке (Beta): возможны неточности при распознавании похожих петов">BETA</span>
-        <label class="wfl-auto" title="Автоматический скан каждые 1.5 с (VIP)">
+        <button type="button" class="wfl-scan" id="btnScanTrade" title="Распознать предметы в открытом окне трейда (VIP, F8)">⚡ Скан трейда</button>
+        <span class="wfl-beta" id="wflBetaBadge" title="Авто-сканер 2.0: распознавание запускается само, когда кадр трейда меняется">BETA</span>
+        <label class="wfl-auto" title="Фоновый авто-скан: трейд распознаётся сам при изменении кадра (VIP)">
           <input type="checkbox" id="wflAutoScan">
           <span>Авто</span>
         </label>
         <span class="wfl-scan-status" id="wflScanStatus"></span>
       </div>
+      <div class="wfl-scanhint" id="wflScanHint">
+        <span class="wfl-scanhint-dot" aria-hidden="true"></span>
+        <span class="wfl-scanhint-text">Чёрная тема: Adopt Me! → Settings → <b>Favorite Color: Black</b> — только с ней рамка трейда серая и авто-сканер её видит.</span>
+      </div>
+      <div class="wfl-scanmeta" id="wflScanMeta" hidden>
+        <span class="wfl-accuracy" id="wflScanAccuracy" title="Средняя уверенность распознавания слотов">Точность: —</span>
+        <span class="wfl-scrollnote" id="wflScrollNote" hidden>Обнаружен скролл: учтены первые 9 слотов стороны</span>
+        <button type="button" class="wfl-to-wfl" id="btnScanToWfl" hidden>Перенести в WFL-калькулятор</button>
+      </div>
+
       <div class="wfl-mode-bar">
         <span class="wfl-mode-label">Value Mode</span>
         <div class="wfl-mode-seg" id="wflValueModeSeg" role="group" aria-label="Единицы ценности">
@@ -274,6 +284,7 @@
   </div>
 
   <script src="wfl-core.js"></script>
+  <script src="auto-scan-core.js"></script>
   <script src="item-visuals.js"></script>
   <script src="wfl-ui.js"></script>
   <script src="pet-hunt-core.js"></script>

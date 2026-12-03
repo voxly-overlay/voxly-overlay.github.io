@@ -1,6 +1,6 @@
 {
   "name": "roblox-chat-overlay-client",
-  "version": "0.9.19",
+  "version": "0.9.20",
   "private": true,
   "description": "Electron click-through overlay chat for Roblox (RU)",
   "main": "main.js",
@@ -10,7 +10,7 @@
     "test:config": "node test-config.js",
     "build": "node build-staging.js && electron-builder --win nsis portable",
     "test:scanner": "node test-trade-scanner.js",
-    "test": "node test-security.js && node test-trade-scanner.js && node test-trade-fixtures.js && node test-config.js && node test-overlay-ui.js && node test-report-warning.js && node test-autostart.js && node test-window-reconnect.js && node test-pet-hunt.js && node test-join-link.js && node test-trading-hub-route.js && node test-value-mode.js && node test-wfl-grouping.js && node test-item-visuals.js && node test-chat-render.js && node test-chat-render-live.js && node test-icon-live.js && node test-staging-boot.js && node test-chat-ui.js && node test-site-demo.js && node test-trade-chat.js",
+    "test": "node test-security.js && node test-trade-scanner.js && node test-auto-scan.js && node test-trade-fixtures.js && node test-config.js && node test-overlay-ui.js && node test-report-warning.js && node test-autostart.js && node test-window-reconnect.js && node test-pet-hunt.js && node test-join-link.js && node test-trading-hub-route.js && node test-value-mode.js && node test-wfl-grouping.js && node test-item-visuals.js && node test-chat-render.js && node test-chat-render-live.js && node test-icon-live.js && node test-staging-boot.js && node test-chat-ui.js && node test-site-demo.js && node test-trade-chat.js",
     "test:autostart": "node test-autostart.js",
     "build:staging": "node build-staging.js"
   },

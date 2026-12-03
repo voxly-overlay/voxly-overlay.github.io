@@ -292,7 +292,8 @@
           variant: entry.variant,
           potion: entry.potion,
           count: 0,
-          uids: []
+          uids: [],
+          entry
         };
         byKey.set(key, group);
         groups.push(group);

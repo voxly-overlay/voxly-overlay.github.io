@@ -551,6 +551,15 @@ function isCellPixel(r, g, b) {
   return r > 225 && g > 225 && b > 225;
 }
 
+// Cell mask for the grid band search on dark-tile panels: every isCellPixel hit
+// PLUS the dark slate tile. Used only inside an already accepted panel box, so
+// the world can never contribute. The extended dataset's fully occupied panels
+// are dark tile + pet art and scored below the 0.45 floor with the light-only
+// mask (Screenshot_33/47/49 → GRID_GEOMETRY).
+function isCellPixelOrSlate(r, g, b) {
+  return isCellPixel(r, g, b) || isTradeCellSlate(r, g, b);
+}
+
 function detectGridVertical(bitmap, frame, headerBottom, buttonTop) {
   const x0 = frame.x + Math.round(frame.width * 0.03);
   const x1 = frame.x + frame.width - Math.round(frame.width * 0.03);
@@ -573,6 +582,963 @@ function detectGridVertical(bitmap, frame, headerBottom, buttonTop) {
   }
   if (first < 0 || last - first < frame.height * 0.3) return null;
   return { top: headerBottom + first, bottom: headerBottom + last + 1 };
+}
+// ---------------------------------------------------------------------------
+// Panel anchors (0.9.20, calibrated on the fixtures dataset).
+//
+// The 2026 Adopt Me! trade window has no yellow bead frame: a light-grey
+// rounded panel (#B3B3B3±), a dark header strip with both nick names, two 3×3
+// grids of medium-grey cells separated by a dark "TRADE" band, and a bottom
+// row [bell] [Decline] [Accept] [eyes]. Detection therefore anchors on the
+// panel itself:
+//   1. the widest vertical run of rows that contain a lot of light grey
+//      (projection profile, borders bridged) — the panel band;
+//   2. inside it, the widest run of columns with the same property;
+//   3. the dark header strip right below the panel top;
+//   4. a pink-red Decline pill plus a dark/neutral Accept pill in the bottom
+//      quarter, in that left-to-right order.
+// Green "+" add-buttons inside empty slots never disqualify the window: cell
+// rows are counted with a classifier that accepts both empty grey cells and
+// green plus tiles. A Voxly overlay never passes as a panel because every
+// stage requires the grey statistics measured above.
+// ---------------------------------------------------------------------------
+
+const PANEL_MIN_WIDTH_RATIO = 0.18;
+const PANEL_MAX_WIDTH_RATIO = 0.92;
+const PANEL_MIN_HEIGHT = 80;
+const PANEL_MIN_WIDTH = 120;
+
+// Light-grey panel with a looser tolerance than isPanelGray: empty trade cells
+// are #8f…#98 with a slight green tint ((152,154,149) on the fixture), still
+// "panel grey" for bounding-box purposes but outside the strict ≤15 spread.
+function isTradePanelGray(r, g, b) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  return r >= 100 && r <= 225 && g >= 100 && g <= 225 && b >= 100 && b <= 225 && max - min < 20;
+}
+
+// One row/column sample of "panel grey or trade cell" for the projection
+// profiles. Empty grey cells, occupied tiles, plus-buttons and the panel
+// background all count; the darker cell borders do not, but the band bridge
+// absorbs them.
+function isTradePanelSample(r, g, b) {
+  if (isTradePanelGray(r, g, b)) return true;
+  if (isAddGreen(r, g, b)) return true;
+  // medium cell grey with a green tint: (146…162, 148…164, 140…158)
+  if (r >= 140 && r <= 168 && g >= 142 && g <= 168 && b >= 132 && b <= 162 && g >= r - 2 && r - b <= 26) return true;
+  return false;
+}
+
+// Row sample for dark-tile panels. Same as isTradePanelSample plus the slate
+// empty-cell tile (~51,51,51). Only the ROI pass uses it: on the extended
+// dataset a fully occupied row is mostly slate (light-only rows scored
+// 0.16–0.33), while the legacy yellow-frame path and the column pass must keep
+// the strict light-only palette they were calibrated on.
+function isTradePanelSampleDark(r, g, b) {
+  return isTradePanelSample(r, g, b) || isTradeCellSlate(r, g, b);
+}
+
+// Number of mask hits per row (axis="row") or per column (axis="col").
+// Columns can be restricted to [y0, y1) so chrome outside the panel band does
+// not dilute the counts.
+function projectionProfile(bitmap, axis, from, to, mask, y0, y1) {
+  const startY = y0 === undefined ? 0 : y0;
+  const endY = y1 === undefined ? bitmap.height : y1;
+  const profile = new Array(to - from).fill(0);
+  if (axis === 'row') {
+    for (let i = from; i < to; i += 1) {
+      let count = 0;
+      for (let x = 0; x < bitmap.width; x += 1) {
+        const p = (i * bitmap.width + x) * 3;
+        if (mask(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) count += 1;
+      }
+      profile[i - from] = count;
+    }
+  } else {
+    for (let i = from; i < to; i += 1) {
+      let count = 0;
+      for (let y = startY; y < endY; y += 1) {
+        const p = (y * bitmap.width + i) * 3;
+        if (mask(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) count += 1;
+      }
+      profile[i - from] = count;
+    }
+  }
+  return profile;
+}
+
+// Longest run of profile entries >= threshold. bridgeGap lets a run survive
+// short dropouts: rows of empty trade cells dip for 2–3 px on their near-black
+// borders and columns dip for the same reason, and a strict run would cut the
+// panel in half right there.
+function longestBand(profile, threshold, bridgeGap = 0) {
+  let best = null;
+  let start = -1;
+  let lastInside = -1;
+  for (let i = 0; i < profile.length; i += 1) {
+    const inside = profile[i] >= threshold;
+    if (inside) {
+      if (start < 0) start = i;
+      lastInside = i;
+    } else if (start >= 0 && i - lastInside > bridgeGap) {
+      if (!best || lastInside - start + 1 > best.length) {
+        best = { start, length: lastInside - start + 1 };
+      }
+      start = -1;
+      lastInside = -1;
+    }
+  }
+  if (start >= 0 && (!best || lastInside - start + 1 > best.length)) {
+    best = { start, length: lastInside - start + 1 };
+  }
+  return best;
+}
+
+// First-to-last span whose entries reach the threshold. Isolated spikes are
+// ignored: a qualifying entry only counts if another qualifying entry sits
+// within `bridgeGap`, otherwise the long tail of noisy world rows would stretch
+// the panel from the top of the screen to the bottom.
+// The vertical window of `windowLength` rows with the highest total profile
+// mass, restricted to starts where at least `minHits` rows are above the floor.
+// This finds the trade panel even when individual cell rows dip far below the
+// floor (dark pet art) and a second grey block (the chat panel) sits right
+// below: the trade panel simply carries far more grey mass than any other band.
+function densestCluster(profile, threshold, minHits, windowLength) {
+  const n = profile.length;
+  if (!n) return null;
+  const weights = profile.map((v) => (v >= threshold ? v : 0));
+  const prefix = new Array(n + 1).fill(0);
+  for (let i = 0; i < n; i += 1) prefix[i + 1] = prefix[i] + weights[i];
+  const len = Math.min(windowLength, n);
+  let best = null;
+  for (let start = 0; start + len <= n; start += 1) {
+    let hits = 0;
+    for (let i = start; i < start + len; i += 1) {
+      if (profile[i] >= threshold) {
+        hits += 1;
+        if (hits >= minHits) break;
+      }
+    }
+    if (hits < minHits) continue;
+    const mass = prefix[start + len] - prefix[start];
+    if (!best || mass > best.mass) best = { start, length: len, mass };
+  }
+  return best;
+}
+
+function spanAbove(profile, threshold, bridgeGap = 1) {
+  const hits = [];
+  for (let i = 0; i < profile.length; i += 1) {
+    if (profile[i] >= threshold) hits.push(i);
+  }
+  if (!hits.length) return null;
+  // NOTE: the gap is measured to the *previous hit*, not to the previous array
+  // element — a 7-row dropout between two hits is still a bridgeable gap and
+  // must not split the panel band.
+  const groups = [];
+  let start = hits[0];
+  let last = hits[0];
+  for (let i = 1; i < hits.length; i += 1) {
+    if (hits[i] - hits[i - 1] <= bridgeGap) {
+      last = hits[i];
+    } else {
+      groups.push({ start, length: last - start + 1 });
+      start = hits[i];
+      last = hits[i];
+    }
+  }
+  groups.push({ start, length: last - start + 1 });
+  let best = groups[0];
+  for (const group of groups) {
+    if (group.length > best.length) best = group;
+  }
+  return best;
+}
+
+// Panel band search, calibrated on the 20-frame fixtures dataset
+// (1916–1919×1005–1010 Roblox captures plus a 1000×539 window shot):
+//   * A row "belongs" to the panel when its trade-grey pixel count reaches
+//     PANEL_ROW_FLOOR_RATIO of the image width (0.28·W). Measured rows:
+//     panel rows 0.30–0.42·W, world / HUD / dark header rows < 0.20·W, so the
+//     floor sits in a wide empty gap on every frame of the set.
+//   * Consecutive qualifying rows are stitched across gaps of up to
+//     PANEL_BRIDGE_RATIO of the width (~45 px at 1917): dark pet art and a
+//     white chat bubble over the lower panel punch short holes in the band,
+//     and the cell borders drop out for 1–3 rows.
+//   * The panel is the LAST band that also carries column density: the top
+//     nickname strip (METADPS / partner nick) is a separate 40 px band above a
+//     ~90 px world gap, while the panel body runs all the way to the buttons.
+//     A band with no wide grey column run (< PANEL_COL_FILL_RATIO of its own
+//     height) is chrome, not a panel, and is skipped.
+//   * Columns are then searched inside the vertical band with the same
+//     first-to-last rule (threshold PANEL_COL_FLOOR_RATIO of the band height,
+//     same width-scaled bridge), so the box hugs the cells on both axes.
+// Row floor for the panel band: 0.22·W. Measured on the dataset: panel rows
+// score 0.24–0.45·W (occupied rows dip to ~0.24 on dark pet art), while every
+// non-panel row — world, HUD, nickname strip, loader strip — stays under 0.20.
+// At 0.28 the band used to split at dark rows and at the half-window crops;
+// at 0.22 each fixture's panel forms ONE continuous band (h ≈ 0.19·H, 362 px
+// on a 1917 shot, 188 px on the 1000×539 window shot) with no bridging needed
+// beyond the 1–3 px cell borders, so the box no longer depends on luck.
+const PANEL_ROW_FLOOR_RATIO = 0.22;
+const PANEL_BRIDGE_RATIO = 0.0235;
+// 0.9.21: the band bridge is now a share of the FRAME HEIGHT, not of the width.
+// On the extended 52-frame dataset a fully occupied cell row (dark pet art on a
+// slate tile) scores 0.30–0.37 of the frame width, so with the old 45 px bridge
+// the panel split into a header strip and the body and `findPanelBox` returned
+// null (19 frames fell through to the legacy yellow-frame path and reported
+// PANEL_NOT_GRAY on a screen-sized box). 0.10·H stitches the header to the body
+// on every frame while staying far below the ~0.28·H between window and HUD.
+const PANEL_BAND_BRIDGE_RATIO = 0.10;
+// Central ROI used to score rows: x 0.33–0.67 of the width. The trade window is
+// always centred there, so the world (grass, waterfalls, rainbows) and the
+// expanded Voxly overlay on the left never enter the row counts.
+const PANEL_ROI_X0_RATIO = 0.33;
+const PANEL_ROI_X1_RATIO = 0.67;
+// A filled row covers 0.92–0.99 of that ROI (measured on 52 frames); an empty
+// header row ~0.98; world rows under 0.20. 0.62 sits in the wide gap.
+const PANEL_ROI_FILL_RATIO = 0.62;
+// No trade window starts above a quarter of the frame height; the floor keeps a
+// filled HUD/world strip there from being stitched onto the panel.
+const PANEL_ROI_Y0_RATIO = 0.25;
+const PANEL_COL_FLOOR_RATIO = 0.6;
+// Columns are scanned from 0.30·W: the trade window's own left edge sits at
+// 0.332·W on every fixture, while an expanded Voxly overlay starts left of 0.24·W.
+const PANEL_COL_X0_RATIO = 0.30;
+
+// Cell-row floor for the grid band search. 0.45 was tuned on light-tile panels;
+// on dark-tile panels a row crossing dark pet art dips to 0.35–0.46 and broke
+// the contiguous run (Screenshot_47 → GRID_GEOMETRY). The search is confined to
+// an accepted panel box, so 0.35 cannot pick up world rows.
+const GRID_ROW_FLOOR = 0.35;
+
+const PANEL_MIN_ASPECT = 1.3;
+const PANEL_MAX_ASPECT = 3.5;
+// 0.25: a real trade window is 0.19–0.36·H tall on every fixture; a partial
+// band above the window's own body (Screenshot_40/41 → 375×146, aspect 2.56)
+// used to pass at 0.12 and blocked the slate fallback pass.
+const PANEL_MIN_BAND_HEIGHT_RATIO = 0.25;
+
+function countRowSamples(bitmap, y, x0, x1, dark) {
+  const base = y * bitmap.width * 3;
+  const from = x0 === undefined ? 0 : x0;
+  const to = x1 === undefined ? bitmap.width : x1;
+  const mask = dark ? isTradePanelSampleDark : isTradePanelSample;
+  let count = 0;
+  for (let x = from; x < to; x += 1) {
+    const p = base + x * 3;
+    if (mask(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) count += 1;
+  }
+  return count;
+}
+
+function countColSamples(bitmap, x, y0, y1) {
+  let count = 0;
+  for (let y = y0; y < y1; y += 1) {
+    const p = (y * bitmap.width + x) * 3;
+    if (isTradePanelSample(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) count += 1;
+  }
+  return count;
+}
+
+// Column counter. isTradePanelSample now already accepts the slate cell tile, so
+// the column pass uses the same mask as the row pass; the function is kept as a
+// named seam because columns and rows are restricted by different guards
+// (columns: x ≥ 0.30·W to dodge the Voxly overlay; rows: central ROI + y ≥ 0.25·H).
+function countColSamplesDark(bitmap, x, y0, y1, dark) {
+  let count = 0;
+  const useDark = dark === true;
+  for (let y = y0; y < y1; y += 1) {
+    const p = (y * bitmap.width + x) * 3;
+    const r = bitmap.data[p];
+    const g = bitmap.data[p + 1];
+    const b = bitmap.data[p + 2];
+    if (isTradePanelSample(r, g, b) || (useDark && isDarkPixelAny(r, g, b))) count += 1;
+  }
+  return count;
+}
+
+// Any dark pixel, colour included. The dark panel pass needs it: a fully occupied
+// panel's right half is dark pet art on a blue/violet tile (measured 49,63,90 /
+// 44,46,43), so neither the panel-grey nor the neutral-slate test fires and the
+// column band stopped at the panel seam (x 1011 of 1284 → w 375, aspect 1.05).
+// Columns are scanned only from 0.30·W and only inside a band that already
+// passed the row stage, so the world contributes very little.
+function isDarkPixelAny(r, g, b) {
+  return Math.max(r, g, b) < 110;
+}
+
+function isTradeCellSlate(r, g, b) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  return r >= 38 && r < 100 && max - min < 16;
+}
+
+// Row bands whose grey count reaches the floor, stitched across bridgeable gaps.
+// The sample counter can be restricted to [x0, x1) so rows are scored over the
+// trade window only, never over the whole frame. [y0, y1) narrows the vertical
+// search: the trade window never starts above 0.25·H, and without that floor a
+// filled HUD/world strip above it could be stitched onto the panel (measured:
+// Screenshot_33/50 came out 446/480 px tall instead of ~356).
+function rowBands(bitmap, floor, bridge, x0, x1, y0, y1, dark) {
+  const bands = [];
+  const fromY = y0 === undefined ? 0 : y0;
+  const toY = y1 === undefined ? bitmap.height : y1;
+  let start = -1;
+  let lastHit = -1;
+  for (let y = fromY; y < toY; y += 1) {
+    if (countRowSamples(bitmap, y, x0, x1, dark) >= floor) {
+      if (start < 0) start = y;
+      lastHit = y;
+    } else if (start >= 0 && y - lastHit > bridge) {
+      bands.push({ top: start, bottom: lastHit + 1 });
+      start = -1;
+      lastHit = -1;
+    }
+  }
+  if (start >= 0) bands.push({ top: start, bottom: lastHit + 1 });
+  return bands;
+}
+
+// Widest column band inside [top, bottom) with the same stitch rule. Runs are
+// closed with the loop index (not the last hit) so the returned end is
+// exclusive — the caller uses end - start as the width.
+function colBand(bitmap, top, bottom, floor, bridge, from, to, dark) {
+  let best = null;
+  let start = -1;
+  let lastHit = -1;
+  const xStart = from === undefined ? 0 : from;
+  const xEnd = to === undefined ? bitmap.width : to;
+  // Close on lastHit + 1, not on the current x: the loop only breaks after the
+  // gap exceeded the bridge, so endExclusive would glue up to `bridge` trailing
+  // non-panel columns onto the right edge. On the fixtures that inflated the
+  // panel 616 → 642 px (and a live frame 693) and shifted every slot.
+  const close = () => {
+    if (start >= 0 && (!best || lastHit + 1 - start > best.end - best.start)) {
+      best = { start, end: lastHit + 1 };
+    }
+    start = -1;
+    lastHit = -1;
+  };
+  for (let x = xStart; x < xEnd; x += 1) {
+    if (countColSamplesDark(bitmap, x, top, bottom, dark) >= floor) {
+      if (start < 0) start = x;
+      lastHit = x;
+    } else if (start >= 0 && x - lastHit > bridge) {
+      close();
+    }
+  }
+  close();
+  return best;
+}
+
+function findPanelBox(bitmap) {
+  const w = bitmap.width;
+  const h = bitmap.height;
+  const minPanelWidth = Math.max(PANEL_MIN_WIDTH, Math.round(w * PANEL_MIN_WIDTH_RATIO));
+  const bridge = Math.max(6, Math.round(h * PANEL_BAND_BRIDGE_RATIO));
+  const roiX0 = Math.round(w * PANEL_ROI_X0_RATIO);
+  const roiX1 = Math.round(w * PANEL_ROI_X1_RATIO);
+  const roiY0 = Math.round(h * PANEL_ROI_Y0_RATIO);
+  const roiFloor = Math.max(1, Math.round((roiX1 - roiX0) * PANEL_ROI_FILL_RATIO));
+  const opts = { w, h, bridge, roiX0, roiX1, roiY0, roiFloor, minPanelWidth };
+
+  // Two passes over the same ROI. `dark` adds the slate empty-cell tile to the
+  // row mask, which the extended dataset needs (fully occupied panels are slate
+  // + pet art and light-only rows scored 0.16–0.33). The strict pass runs first
+  // so the original light-tile frames keep exactly the geometry they were
+  // calibrated on; the slate pass only decides frames the strict pass rejects
+  // as a WHOLE PANEL — the test is on the final box, not on raw row bands,
+  // because a rejected frame can still produce short junk bands.
+  const strict = findPanelBoxWith(bitmap, opts, false);
+  if (strict) return strict;
+  return findPanelBoxWith(bitmap, opts, true);
+}
+
+// One pass of the panel search: rows (over the ROI) → columns → geometry filters.
+// Returns the largest accepted box or null.
+function findPanelBoxWith(bitmap, opts, dark) {
+  const { w, h, bridge, roiX0, roiX1, roiY0, roiFloor, minPanelWidth } = opts;
+  const bands = rowBands(bitmap, roiFloor, bridge, roiX0, roiX1, roiY0, h, dark);
+  const minBandHeight = Math.max(PANEL_MIN_HEIGHT, Math.round(h * PANEL_MIN_BAND_HEIGHT_RATIO));
+  let best = null;
+  for (let i = bands.length - 1; i >= 0; i -= 1) {
+    const band = bands[i];
+    const bandHeight = band.bottom - band.top;
+    if (bandHeight < minBandHeight) continue;
+    const colFloor = Math.round(bandHeight * PANEL_COL_FLOOR_RATIO);
+    // Columns: same stitch rule, and the scan starts at 0.30·W so the expanded
+    // Voxly panel (Screenshot_10: glued the window to w 829 at x 453) is out of
+    // reach while the window's own left edge (0.332·W on every fixture) is not.
+    const cols = colBand(bitmap, band.top, band.bottom, colFloor, bridge, Math.round(w * PANEL_COL_X0_RATIO), w - 1, dark);
+    if (!cols) continue;
+    const width = cols.end - cols.start;
+    if (width < minPanelWidth || width > w * PANEL_MAX_WIDTH_RATIO) continue;
+    const aspect = width / bandHeight;
+    if (aspect < PANEL_MIN_ASPECT || aspect > PANEL_MAX_ASPECT) continue;
+    if (width * bandHeight > (best ? best.area : 0)) best = { area: width * bandHeight, x: cols.start, y: band.top, width, height: bandHeight };
+  }
+  return best ? { x: best.x, y: best.y, width: best.width, height: best.height } : null;
+}
+
+// The nick-name strip: first run of rows below the panel top whose dark-header
+// ratio is significant.
+function detectPanelHeaderBottom(bitmap, panel) {
+  // The nickname strip is the solid dark band below the panel top. The main
+  // signal is the measured dark-header ratio: ≥0.5 of the width means the
+  // strip spans the panel, and the strip ends where the ratio drops under 0.3.
+  // A single row may dip inside the strip (a nickname glyph, an avatar border),
+  // so the END is taken from the first row of a 3-row calm window, not from the
+  // last isolated hit.
+  const limit = Math.min(Math.round(panel.height * 0.35), 140);
+  const ratios = [];
+  for (let i = 0; i < limit; i += 1) {
+    const y = panel.y + i;
+    let count = 0;
+    for (let x = panel.x; x < panel.x + panel.width; x += 1) {
+      const p = (y * bitmap.width + x) * 3;
+      if (isDarkHeader(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) count += 1;
+    }
+    ratios.push(count / panel.width);
+  }
+  const calm = (i) => {
+    for (let k = 0; k < 3; k += 1) {
+      if (i + k >= ratios.length || ratios[i + k] >= 0.3) return false;
+    }
+    return true;
+  };
+  let start = -1;
+  for (let i = 0; i < ratios.length; i += 1) {
+    if (ratios[i] >= 0.5) {
+      start = i;
+      break;
+    }
+  }
+  if (start >= 0) {
+    for (let i = start; i < ratios.length; i += 1) {
+      if (calm(i)) return panel.y + i;
+    }
+    return panel.y + Math.round(panel.height * 0.05);
+  }
+  // No solid dark strip in the top third: the box may start at the cells
+  // themselves (tight synthetic/short frames) OR carry a plain grey margin
+  // above the header. Walk down past leading non-cell rows and stop at the
+  // first row that looks like a cell, so the grid never starts inside the
+  // header.
+  if (start < 0) {
+    const x0 = panel.x + Math.round(panel.width * 0.02);
+    const x1 = panel.x + panel.width - Math.round(panel.width * 0.02);
+    let run = 0;
+    for (let i = 0; i < limit; i += 1) {
+      const y = panel.y + i;
+      let cells = 0;
+      let total = 0;
+      for (let x = x0; x < x1; x += 2) {
+        const p = (y * bitmap.width + x) * 3;
+        total += 1;
+        if (isCellPixel(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) cells += 1;
+      }
+      // Longest run (>0.3 over ≥4 rows) skips 1–2 row specks in the header.
+      if (total && cells / total >= 0.3) {
+        run += 1;
+        if (run >= 4) return y - run + 1;
+      } else {
+        run = 0;
+      }
+    }
+    return panel.y + Math.round(panel.height * 0.05);
+  }
+  let end = start;
+  while (end + 1 < ratios.length && ratios[end + 1] >= 0.3) end += 1;
+  return panel.y + end + 1;
+}
+
+// Grid rows: share of "cell" pixels (empty grey, occupied tile or green plus)
+// across the panel width. Header rows score low, grid rows high, so the first
+// and last qualifying rows bracket both 3×3 grids.
+function findGridArea(bitmap, panel, headerBottom, buttonTop) {
+  // The grid is bracketed by the two 3×3 cell blocks. Header rows score ~0 on
+  // the cell mask, cell rows 0.45–0.75, the dark "TRADE" band between the grids
+  // ~0.00 (bridged over 3 rows), the button strip's first rows 0.13–0.28.
+  // The search starts at the panel top, NOT at headerBottom (a header estimate
+  // that overshoots by a few rows must not clip the top row of cells), and the
+  // bottom then decides everything: the last contiguous run that is tall
+  // enough is the grid.
+  const x0 = panel.x + Math.round(panel.width * 0.02);
+  const x1 = panel.x + panel.width - Math.round(panel.width * 0.02);
+  const from = Math.min(panel.y, headerBottom);
+  const rows = [];
+  // Light-only profile (no slate). The slate mask is needed to FIND the run on
+  // fully occupied dark-tile panels, but it also counts the dark inter-row
+  // seams (~0.80 slate) as "cells", which bridges the three cell rows into one
+  // band and stops the clamp from cutting the grid (measured on Screenshot_12:
+  // the light-only profile splits it into 367–443 / 449–525 / 531–607, while
+  // the slate profile collapses it into 361–637 → grid ran onto the header and
+  // the status line). So band splitting uses lightRows, and the slate profile
+  // only widens the search extent.
+  const lightRows = [];
+  for (let y = from; y < buttonTop; y += 1) {
+    let hits = 0;
+    let light = 0;
+    let total = 0;
+    for (let x = x0; x < x1; x += 2) {
+      const p = (y * bitmap.width + x) * 3;
+      total += 1;
+      const pr = bitmap.data[p];
+      const pg = bitmap.data[p + 1];
+      const pb = bitmap.data[p + 2];
+      if (isCellPixelOrSlate(pr, pg, pb)) hits += 1;
+      if (isCellPixel(pr, pg, pb)) light += 1;
+    }
+    rows.push(total ? hits / total : 0);
+    lightRows.push(total ? light / total : 0);
+  }
+  // Bridge across inter-cell gutters (5–7 px on the 1920 captures) and the
+  // "TRADE" band between the two grids, otherwise one grid wins the "longest
+  // band" race and the frame collapses to a single row of cells (measured on
+  // Screenshot_12: grid 368–614 split into 368–444 / 452–528 / 531–614, the
+  // last one being picked). 12 rows covers every gutter seen so far while
+  // staying well below the header→grid gap.
+  const bridge = 12;
+  // Opening rule: a row may open the run only if it is part of a 3-row streak
+  // AND (outside the top 12 % of the panel) or clearly solid (≥0.5). A lone
+  // qualifying row inside the nickname strip (Screenshot_31/32: y=331 at 0.35,
+  // empty right after) used to open the run, and the header→grid gap closed it
+  // one row later, so the grid collapsed and the window failed GRID_GEOMETRY.
+  const OPEN_RUN = 3;
+  const headerGuardEdge = panel.y + Math.round(panel.height * 0.12);
+  // A dark header strip surfaces as "cells" on the slate mask (row ratio up to
+  // 1.00) and can therefore open the grid run ON the header itself. That only
+  // ruins the grid top when a real grey GAP separates headerBottom from the
+  // first true cell row (synthetic fixture: header 304-310, gap 311-322, cells
+  // 323+ → the run used to open at 304 and every slot shifted up by the header).
+  // headerBottom is trusted only when a solid cell band sits ABOVE it AND a gap
+  // opens BELOW it. On live frames the cells are flush under the header (no
+  // gap), so headerRunEnd stays -1 and no live grid geometry moves.
+  let headerRunEnd = -1;
+  if (headerBottom > panel.y + 4 && headerBottom <= panel.y + Math.round(panel.height * 0.35)) {
+    const hb = headerBottom - from;
+    let bandAbove = false;
+    for (let j = Math.max(0, hb - 1); j >= 0 && rows[j] >= GRID_ROW_FLOOR; j -= 1) bandAbove = true;
+    let gapBelow = false;
+    for (let j = hb; j < rows.length && rows[j] < GRID_ROW_FLOOR; j += 1) gapBelow = true;
+    if (bandAbove && gapBelow) headerRunEnd = headerBottom;
+  }
+  let first = -1;
+  let lastHit = -1;
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i] >= GRID_ROW_FLOOR) {
+      if (first < 0) {
+        let streak = 0;
+        while (i + streak < rows.length && rows[i + streak] >= GRID_ROW_FLOOR) streak += 1;
+        const y = from + i;
+        const headerRow = headerRunEnd >= 0 && y < headerRunEnd;
+        const inHeader = headerRow || (y < headerGuardEdge && rows[i] < 0.5);
+        if (streak < OPEN_RUN || inHeader) continue;
+        first = i;
+      }
+      lastHit = i;
+    } else if (first >= 0 && i - lastHit > bridge) {
+      break;
+    }
+  }
+  if (first < 0 || lastHit < 0) return null;
+  let top = from + first;
+  let bottom = from + lastHit + 1;
+  if (bottom - top < panel.height * 0.18) return null;
+
+  // Clamp to whole cell rows. Rows are grouped into cell rows: a cell row is a
+  // run of rows >=0.45 separated from the next by a gap of at least 2 rows.
+  // The live panel draws a status line under the grid ("... added Cocoadile.")
+  // whose glyph rows also score 0.37–0.67 with no >bridge gap, so the naive
+  // last-hit rule reported the status text as an extra pet row. Keep only the
+  // first three cell-row bands (3×3 and 4×3 layouts both have 3 rows).
+  const splitBands = (profile) => {
+    const out = [];
+    let sStart = -1;
+    let sLast = -1;
+    let sGap = 0;
+    for (let i = first; i <= lastHit; i += 1) {
+      if (profile[i] >= GRID_ROW_FLOOR) {
+        if (sStart < 0) sStart = i;
+        sLast = i;
+        sGap = 0;
+      } else if (sStart >= 0) {
+        sGap += 1;
+        if (sGap >= 2 && i - sLast >= 2) {
+          let next = i;
+          while (next <= lastHit && profile[next] < GRID_ROW_FLOOR) next += 1;
+          if (next <= lastHit && next - sLast >= 3) {
+            out.push({ start: sStart, end: sLast + 1 });
+            sStart = -1;
+            sLast = -1;
+          }
+        }
+      }
+    }
+    if (sStart >= 0) out.push({ start: sStart, end: sLast + 1 });
+    return out;
+  };
+  // Score a split for the "3 uniform cell rows" layout every Adopt Me panel
+  // uses: exactly three bands whose heights are close wins. The light-only
+  // profile is crisp on mostly-empty panels (Screenshot_12/18: three clean
+  // bands) but fragments on fully-occupied grids (Screenshot_56/59: pet art
+  // chops each row into 7–9 slivers). The slate profile is the opposite: it
+  // splits fully-occupied grids but merges lightly-packed ones (dark seams read
+  // as cells). So compute both and take the better three-row fit.
+  const runSpan = lastHit - first + 1;
+  // A real cell row is a tall band; anything under 10 % of the run is a pet-art
+  // sliver or the status line. Keep only the first three substantial bands — the
+  // layout is always 3 rows, and a 4th band is the "... added X." status line.
+  const substantial = (bs) => bs.filter((b) => (b.end - b.start) >= runSpan * 0.1).slice(0, 3);
+  const uniformity = (bs) => {
+    if (bs.length !== 3) return -1;
+    const hs = bs.map((b) => b.end - b.start);
+    const spread = Math.max(...hs) - Math.min(...hs);
+    return 1 / (1 + spread); // closer heights → higher score
+  };
+  const lightBands = substantial(splitBands(lightRows));
+  const slateBands = substantial(splitBands(rows));
+  const lightScore = uniformity(lightBands);
+  const slateScore = uniformity(slateBands);
+  let bands;
+  let split;
+  if (lightScore >= slateScore && lightScore >= 0) {
+    bands = lightBands;
+    split = lightRows;
+  } else if (slateScore >= 0) {
+    bands = slateBands;
+    split = rows;
+  } else {
+    // Neither profile gave exactly three bands. Prefer the one with more bands
+    // (a merged single band has the least information).
+    bands = slateBands.length > lightBands.length ? slateBands : lightBands;
+    split = bands === slateBands ? rows : lightRows;
+  }
+  const slateDominant = slateBands.reduce(
+    (best, b) => (b.end - b.start > (best ? best.end - best.start : 0) ? b : best),
+    null
+  );
+  const slateCoversRun = slateDominant && runSpan > 0 && (slateDominant.end - slateDominant.start) >= runSpan * 0.6;
+  const lightCoverage = lightBands.reduce((s, b) => s + (b.end - b.start), 0);
+  const lightSpansRun = runSpan > 0 && lightCoverage >= runSpan * 0.6;
+  // Trust the light split only when it is three substantial bands AND at least
+  // the two SMALLEST are real row height. A fragmented light profile emits two
+  // pet-art slivers + one merged row (Screenshot_54: 28/28/159 → min two are
+  // slivers), while a good split has row-sized bands and only the LAST one may
+  // run a little long because the status line bled in (Screenshot_18:
+  // 76/76/106) — the pitch cap trims that last band.
+  const bandHeights = lightBands.map((b) => b.end - b.start);
+  const expectedRow = runSpan / 3;
+  const minTwo = bandHeights.length === 3
+    ? bandHeights.slice().sort((a, b) => a - b).slice(0, 2)
+    : [0, 0];
+  const lightUniform = bandHeights.length === 3 && minTwo[0] >= expectedRow * 0.6;
+  const lightTrusted = lightBands.length === 3 && lightSpansRun && lightUniform;
+  if (slateCoversRun && !lightTrusted) {
+    // Fully-occupied grids: the slate profile sees one (or two) continuous
+    // bands because the dark inter-row seams count as cells, so the light
+    // profile is the only source of row edges. Use the dominant slate band for
+    // the grid extent and trim a flush status line off its tail. Only do this
+    // when the light profile did NOT already yield three uniform rows — a crisp
+    // three-row light split is trustworthy on mostly-empty panels.
+    const band = slateDominant;
+    const span = band.end - band.start;
+    top = from + band.start;
+    bottom = from + band.end;
+    // Trim a flush status line off the tail: walk up from the band end and find
+    // the start of the last SUSTAINED light run (>=12 rows at or above the
+    // floor) — that is the true bottom edge of the last cell row. Pet-art
+    // slivers are short (<12 rows) and the status glyphs thin out, so neither
+    // survives this test.
+    let run = 0;
+    let lastSustainedEnd = band.end;
+    for (let i = band.end - 1; i >= band.start; i -= 1) {
+      if (lightRows[i] >= GRID_ROW_FLOOR) {
+        run += 1;
+        if (run >= 12) { lastSustainedEnd = i + run; break; }
+      } else {
+        run = 0;
+        lastSustainedEnd = i; // lowest point above the next gap
+      }
+    }
+    // Guard against collapsing the grid: never cut more than 15 % off the slate band.
+    if (bottom - (from + lastSustainedEnd) < span * 0.15) bottom = from + lastSustainedEnd;
+  } else if (bands.length >= 3) {
+    // Trim the grid top to the first band's start when the light profile placed
+    // it lower than the slate-derived run (Screenshot_12: run opened on the
+    // header at 361, first light cell row starts at 367).
+    const bandTop = from + bands[0].start;
+    if (split === lightRows && bandTop > top) top = bandTop;
+    bottom = from + bands[2].end;
+    // The status line under the grid ("... added X.") sits flush under the last
+    // cell row with no sub-floor gap, so it merges into the third band and
+    // stretches the grid (Screenshot_18: row pitch ~80 px, band 3 measured
+    // 534–637 → row-3 slots landed on the status glyphs and read phantom pets).
+    // Cell rows are uniform: cap the third band at the pitch of the first two.
+    const heights = bands.map((b) => b.end - b.start).sort((a, b) => a - b).slice(0, 2);
+    const pitch = Math.max(1, Math.round((heights[0] + (heights[1] || heights[0])) / 2));
+    const capBottom = from + bands[2].start + pitch;
+    if (bottom - capBottom > pitch * 0.2) bottom = capBottom;
+  } else if (bands.length >= 1) {
+    const rowH = bands[0].end - bands[0].start;
+    const stacked = top + Math.round(rowH * 3.35);
+    if (stacked < bottom) bottom = stacked;
+  }
+  return { top, bottom };
+}
+
+// Decline in 0.9.x is a pink-red pill (live ≈ 211,43,64), softer than the old
+// pure-red button; the widened gate stays well clear of orange wood and magenta
+// neon because it still requires r−g > 90 and g,b < 110.
+function softRedButton(r, g, b) {
+  return r > 185 && g < 110 && b < 120 && r - g > 90;
+}
+
+// Accept in 0.9.x is a dark neutral pill, not the old green button. Treat a
+// button as Accept when it is either clearly green (older builds) or a dark
+// desaturated pill of the same height class as Decline.
+// Accept in 0.9.x is a neutral pill: dark (the live button reads ~68,69,71) or,
+// in older builds / other skins, a clearly green button. The upper bound is
+// raised to 180 because the pill is drawn on a grey panel and its anti-aliased
+// edges blend towards 179, which made a 150-cut clip it into fragments.
+function isAcceptButton(r, g, b) {
+  if (isGreenButton(r, g, b)) return true;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max < 55 || max > 180 || max - min >= 24) return false;
+  return true;
+}
+
+// The "Reloading!" placeholder: a short, vertically cropped window whose lower
+// part is a dark loader strip instead of the [bell][Decline][Accept][eyes] row.
+// Two signals together — no red pill anywhere in the button band AND a dark
+// desaturated row dominating the band — keep real trades (which always draw the
+// pink Decline pill) and the dark world behind the HUD out of this branch.
+// The "Reloading!" placeholder: a temporary window that shows the trade frame
+// but no button row — the loader strip sits exactly where [bell][Decline]
+// [Accept][eyes] would be. Signature measured on the fixture: the button band
+// is almost empty (red < 0.5 % after averaging the inner 70 % of the width: a
+// live pill pair always covers ≥ 2 %) AND the band has vertical structure that
+// a real button row never has — most rows are near-empty while the whole band
+// stays drawn (non-grey) instead of showing the flat grey margin.
+// Real trades always carry the pink Decline pill, so the red test alone already
+// separates them; the second test keeps an empty-but-loaded trade from being
+// misread as a loader.
+function isReloadingFrame(bitmap, panel) {
+  const bandTop = panel.y + Math.round(panel.height * 0.80);
+  const bandBottom = panel.y + panel.height - Math.max(2, Math.round(panel.height * 0.02));
+  const x0 = panel.x + Math.round(panel.width * 0.15);
+  const x1 = panel.x + panel.width - Math.round(panel.width * 0.15);
+  if (bandBottom - bandTop < 6 || x1 - x0 < 20) return false;
+
+  let red = 0;
+  let total = 0;
+  let busyRows = 0;
+  let rows = 0;
+  for (let y = bandTop; y < bandBottom; y += 1) {
+    let rowRed = 0;
+    for (let x = x0; x < x1; x += 1) {
+      const p = (y * bitmap.width + x) * 3;
+      total += 1;
+      if (softRedButton(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) {
+        red += 1;
+        rowRed += 1;
+      }
+    }
+    rows += 1;
+    if (rowRed > (x1 - x0) * 0.01) busyRows += 1;
+  }
+  if (!total || !rows) return false;
+  // A live Decline pill is ≥ 3 % of the band; the loader strip has ~0.
+  if (red / total >= 0.015) return false;
+  // No pill at all: require the band to be genuinely busy (text / progress
+  // strip), not a flat empty margin of a freshly opened trade.
+  return busyRows / rows >= 0.5;
+}
+
+// Button row search zone: the bottom quarter of the panel, starting at 0.86.
+// Measured across the dataset the Decline pill spans 0.855–0.955 of the panel
+// height, while the row just above it (0.84) still carries the eyes counter and
+// the last cell border, which produced a 137 px "red" run on Screenshot_3 and
+// poisoned the run-based search. 0.86 is below that row on every fixture.
+const BUTTON_ZONE_TOP = 0.86;
+const BUTTON_ZONE_LEFT = 0.02;
+const BUTTON_ZONE_RIGHT = 0.99;
+
+function detectPanelTradeWindow(bitmap) {
+  const panel = findPanelBox(bitmap);
+  if (!panel) return { open: false, reason: 'FRAME_NOT_FOUND' };
+  if (panel.width < PANEL_MIN_WIDTH || panel.height < PANEL_MIN_HEIGHT) {
+    return { open: false, reason: 'PANEL_GEOMETRY' };
+  }
+  // Temporary "Reloading!" window: the trade is not loaded yet, so this frame
+  // must never be treated as an active trade (WFL would offer nothing and the
+  // client would scan the world behind the loader).
+  if (isReloadingFrame(bitmap, panel)) return { open: false, reason: 'RELOADING' };
+
+  const headerBottom = detectPanelHeaderBottom(bitmap, panel);
+
+  // ---- Buttons: row-band + horizontal run, not connected components --------
+  // The Accept pill is the same dark grey as the cell borders, so a flood fill
+  // over the button zone glues it to a neighbouring cell (measured: "Accept"
+  // came back 557 px wide on Screenshot_8). The row profile is unambiguous
+  // instead: on the pill rows the red mask is ~60 px wide, the accept mask is
+  // a dense run. So find the pill rows first, then take the widest horizontal
+  // run inside them, left-to-right.
+  const zoneTop = panel.y + Math.round(panel.height * BUTTON_ZONE_TOP);
+  const zoneBottom = panel.y + panel.height - Math.max(2, Math.round(panel.height * 0.01));
+  const zoneLeft = panel.x + Math.round(panel.width * BUTTON_ZONE_LEFT);
+  const zoneRight = panel.x + Math.round(panel.width * BUTTON_ZONE_RIGHT) - 1;
+  if (zoneBottom - zoneTop < 8) return { open: false, reason: 'BUTTONS_NOT_FOUND' };
+  const zoneWidth = zoneRight - zoneLeft + 1;
+  // A pill row carries ~9 % of the panel width in red; a stray pet petal or a
+  // HUD dot stays under 2 %.
+  const redFloor = Math.max(6, Math.round(zoneWidth * 0.04));
+
+  // Row selection: rows that contain ANY pill pixel (≥1 % of the panel width
+  // in red). The pill pair spans 0.86–0.95 of the panel height on every
+  // fixture; rows below 0.95 are the shadow/anti-aliasing tail. We take a
+  // contiguous run around the densest row instead of a fixed offset, so a
+  // half-size window (h 194) and a full window (h 364) agree.
+  // Decline lives in the LEFT half; the right edge of the panel carries a
+  // reddish trim on several skins (measured: x 0.94–1.0 of the panel), which
+  // pulled the red centroid past the middle and produced BUTTONS_ORDER. The
+  // Decline scan is therefore restricted to the left half, Accept to the right.
+  const declineLeft = panel.x + Math.round(panel.width * BUTTON_ZONE_LEFT);
+  const declineRight = panel.x + Math.round(panel.width * 0.52);
+  let densestY = -1;
+  let densestCount = 0;
+  const rowCounts = [];
+  for (let y = zoneTop; y <= zoneBottom; y += 1) {
+    let count = 0;
+    let sumX = 0;
+    for (let x = declineLeft; x <= declineRight; x += 1) {
+      const p = (y * bitmap.width + x) * 3;
+      if (softRedButton(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) {
+        count += 1;
+        sumX += x;
+      }
+    }
+    rowCounts.push({ y, count, sumX });
+    if (count > densestCount) {
+      densestCount = count;
+      densestY = y;
+    }
+  }
+  const anyRedFloor = Math.max(4, Math.round((declineRight - declineLeft) * 0.02));
+  if (densestY < 0 || densestCount < anyRedFloor) return { open: false, reason: 'BUTTONS_NOT_FOUND' };
+
+  // Pill rows: neighbours of the densest row that still carry red, grown up and
+  // down while the row keeps at least a quarter of the densest count (the pill
+  // edges). This stops at the empty row right below the pills.
+  const growFloor = Math.max(3, Math.round(densestCount * 0.2));
+  let topIdx = rowCounts.findIndex((r) => r.y === densestY);
+  let bottomIdx = topIdx;
+  while (topIdx > 0 && rowCounts[topIdx - 1].count >= growFloor) topIdx -= 1;
+  while (bottomIdx + 1 < rowCounts.length && rowCounts[bottomIdx + 1].count >= growFloor) bottomIdx += 1;
+  const pillRows = rowCounts.slice(topIdx, bottomIdx + 1);
+  const pillTop = pillRows[0].y;
+  const pillBottom = pillRows[pillRows.length - 1].y;
+  if (pillBottom - pillTop < Math.max(6, Math.round(panel.height * 0.02))) {
+    return { open: false, reason: 'BUTTONS_NOT_FOUND' };
+  }
+  // Decline: instead of one "widest run" (which a neighbouring UI element can
+  // stretch), take the MEDIAN red width over the pill rows and require the pill
+  // to sit in the left half of the panel. Night/snow frames squeeze the pill and
+  // the old aspect filter (w/h ≥ 1.2) rejected them; position + density do not
+  // depend on the pill's exact shape.
+  const redRows = pillRows.filter((r) => r.count >= redFloor).map((r) => ({ y: r.y, count: r.count, cx: r.sumX / r.count - panel.x }));
+  const medianOf = (values) => {
+    const sorted = values.slice().sort((a, b) => a - b);
+    return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+  };
+  const declineWidth = medianOf(redRows.map((r) => r.count));
+  const declineCx = medianOf(redRows.map((r) => r.cx));
+  if (!redRows.length) return { open: false, reason: 'BUTTONS_NOT_FOUND' };
+  if (declineWidth < Math.max(10, Math.round(panel.width * 0.05))) {
+    return { open: false, reason: 'BUTTONS_GEOMETRY' };
+  }
+  if (declineCx > panel.width * 0.5) return { open: false, reason: 'BUTTONS_ORDER' };
+  const decline = {
+    x: panel.x + Math.round(declineCx - declineWidth / 2),
+    y: pillTop,
+    width: Math.round(declineWidth),
+    height: pillBottom - pillTop + 1,
+    count: Math.round(declineWidth) * (pillBottom - pillTop + 1),
+    cx: panel.x + declineCx,
+    cy: (pillTop + pillBottom) / 2
+  };
+
+  // Accept must sit in the right half. Its pill is the same dark grey as the
+  // cell borders, so the search uses the widest accept-run per row and the
+  // median across the pill rows, restricted to the right half.
+  const acceptLeft = panel.x + Math.round(panel.width * 0.5);
+  const acceptRight = panel.x + Math.round(panel.width * 0.99) - 1;
+  const acceptWidths = [];
+  let acceptCxSum = 0;
+  let acceptCxCount = 0;
+  let acceptBestRow = null;
+  for (let y = pillTop; y <= pillBottom; y += 1) {
+    let runStart = -1;
+    let bestRun = null;
+    for (let x = acceptLeft; x <= acceptRight + 1; x += 1) {
+      let inside = false;
+      if (x <= acceptRight) {
+        const p = (y * bitmap.width + x) * 3;
+        inside = isAcceptButton(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2]);
+      }
+      if (inside) {
+        if (runStart < 0) runStart = x;
+      } else if (runStart >= 0) {
+        const width = x - runStart;
+        if (!bestRun || width > bestRun.width) bestRun = { x: runStart, width };
+        runStart = -1;
+      }
+    }
+    if (bestRun && bestRun.width >= Math.max(8, Math.round(panel.width * 0.03))) {
+      acceptWidths.push(bestRun.width);
+      acceptCxSum += bestRun.x + bestRun.width / 2;
+      acceptCxCount += 1;
+      if (!acceptBestRow || bestRun.width > acceptBestRow.width) acceptBestRow = { ...bestRun, y };
+    }
+  }
+  if (!acceptWidths.length || !acceptBestRow) return { open: false, reason: 'BUTTONS_NOT_FOUND' };
+  const acceptWidth = medianOf(acceptWidths);
+  const acceptCx = acceptCxSum / acceptCxCount;
+  const accept = {
+    x: Math.round(acceptCx - acceptWidth / 2),
+    y: pillTop,
+    width: Math.round(acceptWidth),
+    height: pillBottom - pillTop + 1,
+    count: Math.round(acceptWidth) * (pillBottom - pillTop + 1),
+    cx: acceptCx,
+    cy: (pillTop + pillBottom) / 2
+  };
+  if (acceptCx <= decline.cx) return { open: false, reason: 'BUTTONS_ORDER' };
+
+  const commonBottom = Math.min(decline.y + decline.height, accept.y + accept.height);
+  const commonTop = Math.max(decline.y, accept.y);
+  if (commonBottom - commonTop < Math.min(decline.height, accept.height) * 0.4) {
+    return { open: false, reason: 'BUTTONS_GEOMETRY' };
+  }
+
+  const grid = findGridArea(bitmap, panel, headerBottom, Math.min(decline.y, accept.y));
+  if (!grid) return { open: false, reason: 'GRID_GEOMETRY' };
+
+  const frame = { x: panel.x, y: panel.y, width: panel.width, height: panel.height };
+  frame.gridTop = grid.top;
+  frame.gridBottom = grid.bottom;
+  frame.headerBottom = headerBottom;
+  frame.outerFrame = null;
+  frame.source = 'panel';
+
+  return {
+    open: true,
+    reason: 'TRADE_OPEN',
+    frame,
+    buttons: { decline, accept }
+  };
 }
 
 function largestComponent(mask, bitmap, rect) {
@@ -650,6 +1616,12 @@ function detectTradeWindow(bitmap) {
   }
   const w = bitmap.width;
   const h = bitmap.height;
+  // 0.9.20: panel anchors first — the current Adopt Me! window has no yellow
+  // bead frame, and a fully empty trade must still be detected. The legacy
+  // yellow-ring path stays as the second attempt because older captures and
+  // skins still draw it.
+  const anchored = detectPanelTradeWindow(bitmap);
+  if (anchored.open) return anchored;
   const roi = {
     x: Math.round(w * PANEL_ROI.x0),
     y: Math.round(h * PANEL_ROI.y0),
@@ -730,7 +1702,57 @@ function detectTradeWindow(bitmap) {
   };
 }
 
-function slotsForWindow(frame) {
+// Vertical light scrollbar at the right edge of a 3×3 grid (>= 9 items). When a
+// side overflows, Adopt Me! draws a near-white track down the right edge of that
+// grid and narrows the columns to make room. Returns the strip width in px (0
+// when absent).
+//
+// A scrollbar must NOT be confused with bright pet art inside an occupied cell,
+// which is the dominant case on a fully-occupied 3×3 grid. Three conditions keep
+// it strict: (1) the strip is narrow (≤ 14 px, well under a ~70–80 px cell);
+// (2) it is BRIGHT (>= 236) for almost the whole grid height; (3) the column
+// immediately to its LEFT is NOT bright (a panel/separator gap), which pet art
+// feeding the edge does not have. Every calibrated fixture returns 0 here.
+function scrollbarWidthFor(bitmap, side, top, bottom, baseCellW) {
+  if (!bitmap || bottom - top <= 0) return 0;
+  const cellW = baseCellW || (side.right - side.left) / 3;
+  // Only the outer ~0.4 cell can hold a scrollbar; scanning further left would
+  // reach the pet art inside the third column.
+  const scanFrom = Math.max(Math.round(side.left), Math.round(side.right - cellW * 0.4));
+  const scanTo = Math.round(side.right);
+  const brightShare = (x) => {
+    let bright = 0;
+    let n = 0;
+    for (let y = top; y < bottom; y += 2) {
+      const p = (y * bitmap.width + x) * 3;
+      const r = bitmap.data[p];
+      const g = bitmap.data[p + 1];
+      const b = bitmap.data[p + 2];
+      n += 1;
+      if (r >= 236 && g >= 236 && b >= 236) bright += 1;
+    }
+    return n ? bright / n : 0;
+  };
+  // Right-most contiguous run of near-white columns.
+  let runEnd = -1;
+  let runStart = -1;
+  for (let x = scanTo - 1; x >= scanFrom; x -= 1) {
+    if (brightShare(x) >= 0.82) {
+      if (runEnd < 0) runEnd = x;
+      runStart = x;
+    } else if (runEnd >= 0) {
+      break;
+    }
+  }
+  if (runEnd < 0) return 0;
+  const width = runEnd - runStart + 1;
+  if (width < 3 || width > 14) return 0;
+  // Require a non-bright separator directly left of the strip.
+  if (runStart - 1 >= Math.round(side.left) && brightShare(runStart - 1) >= 0.5) return 0;
+  return width;
+}
+
+function slotsForWindow(frame, bitmap) {
   const slots = [];
   const top = frame.gridTop !== undefined
     ? frame.gridTop
@@ -749,12 +1771,26 @@ function slotsForWindow(frame) {
     { side: 'want', left: center + gap / 2, right: rightEdge }
   ];
 
-  const cellW = (sides[0].right - sides[0].left) / 3;
+  // Independent per-side scrollbar squeeze. The 3-column span is computed
+  // exactly as before (`leftEdge`, `center ± gap/2`, `rightEdge`), and a side is
+  // narrowed ONLY when a real scrollbar strip is detected inside its outer edge.
+  // With no scrollbar the geometry is byte-identical to the original code, so
+  // every calibrated frame keeps its slot centres.
+  const baseCellW = (sides[0].right - sides[0].left) / 3;
+  for (const side of sides) {
+    const barW = frame.scrollbar === false ? 0 : scrollbarWidthFor(bitmap, side, top, bottom, baseCellW);
+    if (barW > 0) {
+      side.right -= barW;
+      side.scrollbar = barW;
+    }
+  }
+
   const cellH = (bottom - top) / 3;
-  const insetX = cellW * GRID.inset;
-  const insetY = cellH * GRID.inset;
 
   for (const side of sides) {
+    const cellW = (side.right - side.left) / 3;
+    const insetX = cellW * GRID.inset;
+    const insetY = cellH * GRID.inset;
     for (let row = 0; row < 3; row += 1) {
       for (let col = 0; col < 3; col += 1) {
         slots.push({
@@ -844,8 +1880,23 @@ function isPlusGreen(r, g, b) {
 // Whole-cell statistics: mean RGB, spread over all channels and the share of
 // "+" green pixels. A slot has exactly three kinds, and the mean colour tells
 // them apart without depending on how much light tile a large pet leaves over.
-function cellStats(bitmap, rect) {
-  const r = toRect(rect, bitmap);
+//
+// `inset` is the share of the cell trimmed off every edge before the mean/std
+// are taken. The live slot has a 2–3 px dark rim and dark rounded corners: on
+// an otherwise flat 148,153,147 tile those ~8 % of dark pixels pushed the
+// whole-cell std to 27–33 and every empty slot was classified as occupied
+// (the "Gummy Guana on a blank tile" false positive). Measuring the inner
+// core fixes that without weakening the pet test, which reads the artwork
+// pixels that always live inside the core.
+function cellStats(bitmap, rect, inset) {
+  const outer = toRect(rect, bitmap);
+  const pad = inset === undefined ? 0 : Math.round(Math.min(outer.width, outer.height) * inset);
+  const r = {
+    x: outer.x + pad,
+    y: outer.y + pad,
+    width: Math.max(1, outer.width - pad * 2),
+    height: Math.max(1, outer.height - pad * 2)
+  };
   let sumR = 0;
   let sumG = 0;
   let sumB = 0;
@@ -854,6 +1905,10 @@ function cellStats(bitmap, rect) {
   let sumB2 = 0;
   let green = 0;
   let total = 0;
+  // Brightness histogram (16 levels) to find the modal tile colour, then count
+  // pixels that sit far away from it — the outlier share is what separates a
+  // blank tile with its inner shadow from real artwork.
+  const hist = new Uint32Array(16);
   for (let y = r.y; y < r.y + r.height; y += 1) {
     for (let x = r.x; x < r.x + r.width; x += 1) {
       const p = (y * bitmap.width + x) * 3;
@@ -867,7 +1922,19 @@ function cellStats(bitmap, rect) {
       sumG2 += pg * pg;
       sumB2 += pb * pb;
       if (isPlusGreen(pr, pg, pb)) green += 1;
+      hist[Math.min(15, Math.round((pr + pg + pb) / 3 / 16))] += 1;
       total += 1;
+    }
+  }
+  let modeBin = 0;
+  for (let i = 1; i < 16; i += 1) if (hist[i] > hist[modeBin]) modeBin = i;
+  const modeLevel = modeBin * 16 + 8;
+  let outliers = 0;
+  for (let y = r.y; y < r.y + r.height; y += 1) {
+    for (let x = r.x; x < r.x + r.width; x += 1) {
+      const p = (y * bitmap.width + x) * 3;
+      const lum = (bitmap.data[p] + bitmap.data[p + 1] + bitmap.data[p + 2]) / 3;
+      if (Math.abs(lum - modeLevel) > 45) outliers += 1;
     }
   }
   const n = total || 1;
@@ -880,7 +1947,8 @@ function cellStats(bitmap, rect) {
     mean,
     std: Math.sqrt((varR + varG + varB) / 3),
     spread: Math.max(mean.r, mean.g, mean.b) - Math.min(mean.r, mean.g, mean.b),
-    greenRatio: green / n
+    greenRatio: green / n,
+    outlierRatio: outliers / n
   };
 }
 
@@ -898,14 +1966,33 @@ function cellStats(bitmap, rect) {
 //   4. OCCUPIED - everything else. A big dark pet can cover most of the light
 //      tile, so "how much white background is left" is not a usable test; any
 //      tile with artwork on it is occupied.
+const CELL_CORE_INSET = 0.13;
+
 function classifyCell(bitmap, rect) {
+  // Green share is measured over the whole cell (the "+" fills it edge to edge).
+  // Flatness is measured on the inner core, and with an outlier share instead
+  // of std: the empty Adopt Me tile is not flat — it carries a soft inner
+  // shadow and a 1 px highlight ring, so ~8–10 % of the core pixels sit ~100
+  // grey levels away from the tile colour. A std test reads those as artwork.
+  // `outlierRatio` (share of pixels > 45 levels off the modal tile colour)
+  // stays ~0.10 on a blank tile and 0.35+ on any pet silhouette.
   const stats = cellStats(bitmap, rect);
-  if (stats.greenRatio > PLUS_GREEN_RATIO) return { kind: CELL_KIND.PLUS_BUTTON, stats };
+  const core = cellStats(bitmap, rect, CELL_CORE_INSET);
+  const merged = {
+    total: stats.total,
+    mean: stats.mean,
+    std: core.std,
+    spread: core.spread,
+    greenRatio: stats.greenRatio,
+    outlierRatio: core.outlierRatio,
+    core
+  };
+  if (stats.greenRatio > PLUS_GREEN_RATIO) return { kind: CELL_KIND.PLUS_BUTTON, stats: merged };
   const { r, g, b } = stats.mean;
-  const greyish = r >= 108 && r <= 178 && g >= 108 && g <= 178 && b >= 108 && b <= 178;
-  if (greyish && stats.spread <= 22 && stats.std <= 14) return { kind: CELL_KIND.EMPTY, stats };
-  if (g > 155 && r < 95 && b < 95) return { kind: CELL_KIND.PLUS_BUTTON, stats };
-  return { kind: CELL_KIND.OCCUPIED, stats };
+  const greyish = r >= 108 && r <= 195 && g >= 108 && g <= 195 && b >= 108 && b <= 195;
+  if (greyish && core.spread <= 22 && core.outlierRatio <= 0.22) return { kind: CELL_KIND.EMPTY, stats: merged };
+  if (g > 155 && r < 95 && b < 95) return { kind: CELL_KIND.PLUS_BUTTON, stats: merged };
+  return { kind: CELL_KIND.OCCUPIED, stats: merged };
 }
 
 function badgeDistance(type, r, g, b) {
@@ -1328,7 +2415,7 @@ function matchFingerprint(fingerprint, entries, options = {}) {
 function scan(bitmap, entries, options = {}) {
   const detection = detectTradeWindow(bitmap);
   if (!detection.open) {
-    return { open: false, reason: detection.reason, frame: detection.frame || null, offer: [], want: [] };
+    return { open: false, reason: detection.reason, frame: detection.frame || null, offer: [], want: [], scroll: { left: false, right: false } };
   }
 
   const offer = [];
@@ -1336,7 +2423,14 @@ function scan(bitmap, entries, options = {}) {
   let unmatched = 0;
   let emptySlots = 0;
 
-  for (const slot of slotsForWindow(detection.frame)) {
+  // 0.9.20: скроллбар на стороне (>9 предметов) определяется не по «empty»
+  // ячейкам, а по самой полосе: slotsForWindow вырезает её и помечает сторону.
+  const scroll = { left: false, right: false };
+  const slots = slotsForWindow(detection.frame, bitmap);
+  if (slots.some((slot) => slot.side === 'offer' && slot.scrollbar > 0)) scroll.left = true;
+  if (slots.some((slot) => slot.side === 'want' && slot.scrollbar > 0)) scroll.right = true;
+
+  for (const slot of slots) {
     const read = readSlot(bitmap, slot);
     if (read.empty) {
       emptySlots += 1;
@@ -1355,6 +2449,7 @@ function scan(bitmap, entries, options = {}) {
       category: match.entry.category || 'pet',
       variant: variantForMods(read.mods),
       potion: potionForMods(read.mods),
+      side: slot.side,
       mods: read.mods.slice(),
       confidence: Math.round(match.score * 1000) / 1000,
       slot: { row: slot.row, col: slot.col }
@@ -1370,6 +2465,7 @@ function scan(bitmap, entries, options = {}) {
     buttons: detection.buttons,
     offer,
     want,
+    scroll,
     emptySlots,
     unmatched
   };
@@ -1391,8 +2487,11 @@ module.exports = {
   computeFingerprintFromRgb,
   fingerprintRegion,
   estimateBackground,
+  findPanelBox,
+  detectPanelTradeWindow,
   detectTradeWindow,
   slotsForWindow,
+  scrollbarWidthFor,
   readSlot,
   scoreFingerprints,
   compareDecoded,

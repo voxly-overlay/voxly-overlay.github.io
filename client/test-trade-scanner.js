@@ -360,8 +360,9 @@ function testWindowAndSlots() {
   assert.ok(Math.abs(detection.frame.y - panel.y) <= 2, 'panel y');
   assert.ok(Math.abs(detection.frame.width - panel.width) <= 2, 'panel width');
   assert.ok(Math.abs(detection.frame.height - panel.height) <= 2, 'panel height');
-  assert.ok(Math.abs(detection.frame.outerFrame.x - outerFrame.x) <= 2, 'yellow frame x');
-  assert.ok(Math.abs(detection.frame.outerFrame.width - outerFrame.width) <= 2, 'yellow frame width');
+  // The 0.9.20+ panel anchor finds the window by the grey panel + buttons, so
+  // the yellow bead frame is reported as null even when the fixture draws one.
+  assert.strictEqual(detection.frame.outerFrame, null, 'panel anchor reports no yellow frame');
 
   // The 2026 UI has Decline on the left and Accept on the right.
   assert.ok(detection.buttons.decline.cx < detection.buttons.accept.cx, 'Decline is left of Accept');
@@ -514,6 +515,199 @@ async function testIconIndexClientCache() {
   console.log('[test-trade-scanner] icon index client cache fallback OK');
 }
 
+// ---------------------------------------------------------------------------
+// Real dataset fixtures: empty trade, normal pet frames and a closed/negative
+// case. These load the actual probe decoder so the test exercises the same
+// pixels the shipped scanner sees in a live trade.
+// ---------------------------------------------------------------------------
+function testRealFixtures() {
+  const probe = require('./scripts/scan-probe.js');
+  const fixturesDir = path.join(__dirname, 'test', 'fixtures');
+  const indexPath = path.join(__dirname, '..', 'server', 'data', 'icon-hashes.json');
+  assert.ok(fs.existsSync(indexPath), 'icon index must exist for the real-fixture test');
+  const entries = scanner.prepareIndex(JSON.parse(fs.readFileSync(indexPath, 'utf8')).entries);
+  assert.ok(entries.length > 100, `icon index loaded (${entries.length})`);
+
+  // 1. Empty trade: 18 slots, none of them a pet.
+  const empty = probe.loadImage(path.join(fixturesDir, 'empty_trade_live.png'));
+  const emptyResult = scanner.scan(empty, entries);
+  assert.strictEqual(emptyResult.open, true, 'empty trade window is detected');
+  assert.strictEqual(emptyResult.offer.length + emptyResult.want.length, 0, 'empty trade yields no pets');
+  assert.strictEqual(emptyResult.emptySlots, 18, `empty trade has 18 empty slots (${emptyResult.emptySlots})`);
+  assert.strictEqual(emptyResult.unmatched, 0, 'empty trade has no unmatched cells');
+
+  // 2. Day frame with a Ride pet: exactly the known pet + R badge.
+  const day = probe.loadImage(path.join(fixturesDir, 'Screenshot_12.jpg'));
+  const dayResult = scanner.scan(day, entries);
+  assert.strictEqual(dayResult.open, true, 'day trade window is detected');
+  const cow = dayResult.offer.find((item) => item.slot.row === 0 && item.slot.col === 0);
+  assert.ok(cow, 'day frame: pet in the top-left slot');
+  assert.strictEqual(cow.name, 'Cow', `day frame pet is Cow (${cow && cow.name})`);
+  assert.strictEqual(cow.potion, 'r', 'day frame Cow carries the Ride badge');
+  assert.ok(cow.confidence >= scanner.MATCH_THRESHOLD, `Cow confidence ${cow && cow.confidence}`);
+  assert.strictEqual(dayResult.offer.length + dayResult.want.length, 1, 'day frame: one pet overall');
+  assert.strictEqual(dayResult.unmatched, 0, 'day frame: nothing unmatched');
+
+  // 3. Neon frame: Cocoadile with the N badge.
+  const neon = probe.loadImage(path.join(fixturesDir, 'Screenshot_18.jpg'));
+  const neonResult = scanner.scan(neon, entries);
+  const neonPet = neonResult.want.find((item) => item.slot.row === 0 && item.slot.col === 0);
+  assert.ok(neonPet, 'neon frame: partner pet in the top-left slot');
+  assert.strictEqual(neonPet.name, 'Cocoadile', `neon frame pet is Cocoadile (${neonPet && neonPet.name})`);
+  assert.strictEqual(neonPet.mods.join(''), 'N', 'neon frame pet carries N');
+  assert.strictEqual(neonResult.offer.length, 0, 'neon frame: nothing on the offer side');
+
+  // 4. Badge variety across the dataset: M / R / F must all appear.
+  const seenMods = new Set();
+  for (const name of ['Screenshot_2.jpg', 'Screenshot_19.jpg', 'Screenshot_22.jpg', 'Screenshot_11.jpg']) {
+    const bitmap = probe.loadImage(path.join(fixturesDir, name));
+    const result = scanner.scan(bitmap, entries);
+    for (const item of [...result.offer, ...result.want]) item.mods.forEach((m) => seenMods.add(m));
+  }
+  for (const mod of ['M', 'R', 'F']) {
+    assert.ok(seenMods.has(mod), `badge ${mod} detected somewhere in the dataset`);
+  }
+
+  // 4b. Extended dataset (dark-tile panels): fully occupied grids whose cells are
+  // dark slate + pet art. These frames used to fail at the panel-band stage
+  // (PANEL_NOT_GRAY on a screen-sized box) or at the grid stage (GRID_GEOMETRY);
+  // the slate/ROI pass must find them and must not invent items.
+  const darkFrames = [
+    { name: 'Screenshot_33.jpg', minItems: 5 },
+    { name: 'Screenshot_41.jpg', minItems: 5 },
+    { name: 'Screenshot_47.jpg', minItems: 5 },
+    { name: 'Screenshot_49.jpg', minItems: 5 }
+  ];
+  for (const { name, minItems } of darkFrames) {
+    const bitmap = probe.loadImage(path.join(fixturesDir, name));
+    const result = scanner.scan(bitmap, entries);
+    assert.strictEqual(result.open, true, `${name}: dark-tile trade window is detected`);
+    assert.strictEqual(result.unmatched, 0, `${name}: nothing unmatched`);
+    const found = result.offer.length + result.want.length;
+    assert.ok(found >= minItems, `${name}: at least ${minItems} items (${found})`);
+    assert.ok(result.frame, `${name}: frame is reported`);
+    assert.ok(result.frame.width >= bitmap.width * 0.3, `${name}: frame spans the window, not a strip (${result.frame && result.frame.width})`);
+    assert.ok(result.frame.width / result.frame.height > 1.5, `${name}: frame keeps the window aspect`);
+  }
+
+  // 4c. Squeezed windows (~582 px wide by the detector's measure): the panel used
+  // to be clipped at the panel seam, which left a stray unmatched cell.
+  for (const name of ['Screenshot_8.jpg', 'Screenshot_20.jpg']) {
+    const bitmap = probe.loadImage(path.join(fixturesDir, name));
+    const result = scanner.scan(bitmap, entries);
+    assert.strictEqual(result.open, true, `${name}: squeezed window is detected`);
+    assert.strictEqual(result.unmatched, 0, `${name}: no unmatched cells on a squeezed window`);
+    assert.ok(result.offer.length + result.want.length > 0, `${name}: items are read`);
+  }
+
+  // 4d. Nine-item offer grids (>= 9 slots) — the layouts that draw a scrollbar
+  // down the left grid edge. Every offer cell must resolve and none may fall
+  // unmatched, and the grid must span the real 3 rows (row height 60–95 px, not
+  // a clipped strip). Screenshot_55/56 have 8 items + one genuinely empty cell;
+  // the rest fill all 9.
+  const nineItemFrames = [
+    { name: 'Screenshot_52.jpg', minOffer: 8 },
+    { name: 'Screenshot_53.jpg', minOffer: 8 },
+    { name: 'Screenshot_54.jpg', minOffer: 8 },
+    { name: 'Screenshot_55.jpg', minOffer: 8 },
+    { name: 'Screenshot_56.jpg', minOffer: 8 },
+    { name: 'Screenshot_57.jpg', minOffer: 8 },
+    { name: 'Screenshot_58.jpg', minOffer: 8 },
+    { name: 'Screenshot_59.jpg', minOffer: 8 }
+  ];
+  for (const { name, minOffer } of nineItemFrames) {
+    const bitmap = probe.loadImage(path.join(fixturesDir, name));
+    const result = scanner.scan(bitmap, entries);
+    assert.strictEqual(result.open, true, `${name}: 9-item trade is detected`);
+    assert.strictEqual(result.unmatched, 0, `${name}: nothing unmatched`);
+    assert.ok(result.offer.length >= minOffer, `${name}: at least ${minOffer} offer items (${result.offer.length})`);
+    const rowH = (result.frame.gridBottom - result.frame.gridTop) / 3;
+    assert.ok(rowH >= 60 && rowH <= 95, `${name}: 3 real cell rows, not a clipped strip (rowH ${rowH.toFixed(0)})`);
+  }
+
+  // 4e. Coloured UI themes and the settings overlay must stay closed: only the
+  // neutral-grey (Favorite Color = Black) panel is scannable. Each negative
+  // fixture repaints the panel and its empty cells, so no open trade may pass.
+  const themeNegatives = [
+    'негатив_розовый.jpg',
+    'негатив_зеленый.jpg',
+    'негатив_красный.jpg',
+    'негатив_оранжевый.jpg',
+    'негатив_голубой.jpg',
+    'негатив_фиолетовый.jpg'
+  ];
+  for (const name of themeNegatives) {
+    const bitmap = probe.loadImage(path.join(fixturesDir, name));
+    const result = scanner.scan(bitmap, entries);
+    assert.strictEqual(result.open, false, `${name}: coloured theme must not open a trade`);
+    assert.strictEqual(result.offer.length + result.want.length, 0, `${name}: no items on an unsupported theme`);
+  }
+
+  // 5. Negative case: a frame with no trade window at all must stay closed.
+  const screen = fixtures.makeBitmap(900, 560);
+  fixtures.fillRect(screen, { x: 0, y: 0, width: 900, height: 560 }, fixtures.COLORS.screen);
+  const closed = scanner.scan(screen, entries);
+  assert.strictEqual(closed.open, false, 'a plain game frame is not an open trade');
+  assert.strictEqual(closed.offer.length + closed.want.length, 0);
+
+  console.log('[test-trade-scanner] real fixtures: empty/day/neon frames + badge variety + closed case OK');
+}
+
+function testScrollbarSqueeze() {
+  // A 9-item offer grid with a near-white scrollbar strip drawn just inside the
+  // left grid's outer edge (and a dark separator to its left, as Adopt Me! draws
+  // it). The 3 columns must compress so the last one stops before the scrollbar,
+  // and the feature must be a true no-op when no strip is present.
+  const seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  const occupied = seeds.map((seed, index) => ({
+    side: 'offer',
+    row: Math.floor(index / 3),
+    col: index % 3,
+    seed,
+    mods: [],
+    align: 'right'
+  }));
+  const shot = fixtures.buildTradeScreenshot({ occupied });
+  const frame = scanner.detectTradeWindow(shot.bitmap).frame;
+  const w = frame.width;
+  const center = frame.x + w / 2;
+  const offerRight = center - w * scanner.GRID.centerGap / 2;
+  const gridH = frame.gridBottom - frame.gridTop;
+
+  // No scrollbar yet → geometry must equal the reference (scrollbar disabled).
+  const plain = scanner.slotsForWindow(frame, shot.bitmap).filter((s) => s.side === 'offer');
+  const ref = scanner.slotsForWindow(Object.assign({}, frame, { scrollbar: false }), shot.bitmap)
+    .filter((s) => s.side === 'offer');
+  for (let i = 0; i < plain.length; i += 1) {
+    assert.strictEqual(plain[i].rect.x, ref[i].rect.x, `no-scrollbar path must not move slot ${i}`);
+  }
+
+  // Draw separator + white scrollbar at the outer edge of the left grid.
+  const barW = 10;
+  fixtures.fillRect(shot.bitmap, { x: Math.round(offerRight) - barW - 2, y: frame.gridTop, width: 2, height: gridH }, { r: 60, g: 60, b: 60 });
+  fixtures.fillRect(shot.bitmap, { x: Math.round(offerRight) - barW, y: frame.gridTop, width: barW, height: gridH }, { r: 250, g: 250, b: 250 });
+
+  const detected = scanner.scrollbarWidthFor(shot.bitmap,
+    { left: frame.x + w * scanner.GRID.padX, right: offerRight }, frame.gridTop, frame.gridBottom,
+    (offerRight - (frame.x + w * scanner.GRID.padX)) / 3);
+  assert.strictEqual(detected, barW, `scrollbar width detected (${detected})`);
+
+  const squeezed = scanner.slotsForWindow(frame, shot.bitmap).filter((s) => s.side === 'offer');
+  const lastColRef = ref.find((s) => s.row === 0 && s.col === 2);
+  const lastColSq = squeezed.find((s) => s.row === 0 && s.col === 2);
+  const refRight = lastColRef.rect.x + lastColRef.rect.width;
+  const sqRight = lastColSq.rect.x + lastColSq.rect.width;
+  // The squeezed third column must stop before the scrollbar strip.
+  assert.ok(sqRight < refRight, 'squeezed last column pulls in from its right edge');
+  assert.ok(sqRight < offerRight - barW + 4, `squeezed column ends before the scrollbar (${Math.round(sqRight)} vs ${Math.round(offerRight - barW)})`);
+  // Only the offer side is affected; the want side keeps its reference geometry.
+  const wantSq = scanner.slotsForWindow(frame, shot.bitmap).find((s) => s.side === 'want' && s.row === 0 && s.col === 0);
+  const wantNoBar = scanner.slotsForWindow(Object.assign({}, frame, { scrollbar: false }), shot.bitmap)
+    .find((s) => s.side === 'want' && s.row === 0 && s.col === 0);
+  assert.strictEqual(wantSq.rect.x, wantNoBar.rect.x, 'want side is untouched by the offer scrollbar');
+  console.log('[test-trade-scanner] scrollbar squeeze: left grid narrows, right side untouched OK');
+}
+
 (async () => {
   try {
     testBadges();
@@ -524,9 +718,11 @@ async function testIconIndexClientCache() {
     testDilutedPlusButton();
     testNinePetStress();
     testWindowAndSlots();
+    testScrollbarSqueeze();
     testCellKinds();
     testMatching();
     testNoMarginDrop();
+    testRealFixtures();
     await testIconIndexClientCache();
     console.log('[test-trade-scanner] ALL TESTS PASSED');
   } catch (err) {

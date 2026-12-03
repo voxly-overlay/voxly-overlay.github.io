@@ -31,7 +31,14 @@ const SECRET_PATH = path.join(ROOT, 'server', 'github.secret.json');
 const CLIENT_PACKAGE = path.join(ROOT, 'client', 'package.json');
 const SITE_DIR = path.join(ROOT, 'site');
 const EXE_NAME = 'Voxly-Overlay.exe';
-const EXE_PATH = path.join(ROOT, 'client', 'dist', EXE_NAME);
+// 0.9.20: dist/Voxly-Overlay.exe бывает залочен запущенным оверлеем, поэтому
+// свежая сборка лежит в собственной папке вывода (--win portable
+// -c.directories.output=dist/rel920). Если она есть — публикуем её.
+const EXE_CANDIDATES = [
+  path.join(ROOT, 'client', 'dist', 'rel920', EXE_NAME),
+  path.join(ROOT, 'client', 'dist', EXE_NAME)
+];
+const EXE_PATH = EXE_CANDIDATES.find((p) => fs.existsSync(p)) || EXE_CANDIDATES[1];
 const RELEASE_NAME_PREFIX = 'Voxly Overlay';
 const PAGES_HOST = 'voxly-overlay.github.io';
 const API = 'api.github.com';

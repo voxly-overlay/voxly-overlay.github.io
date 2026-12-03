@@ -133,11 +133,18 @@ function buildTradeScreenshot(options = {}) {
   fillRect(bitmap, outerFrame, COLORS.yellow);
   fillRect(bitmap, panel, COLORS.panel);
 
-  // Dark header with nicknames.
-  const headerHeight = Math.round(panel.height * 0.12);
-  fillRect(bitmap, { x: panel.x, y: panel.y, width: panel.width, height: headerHeight }, COLORS.header);
-  fillRect(bitmap, { x: panel.x + panel.width * 0.08, y: panel.y + headerHeight * 0.35, width: panel.width * 0.18, height: headerHeight * 0.25 }, { r: 240, g: 240, b: 240 });
-  fillRect(bitmap, { x: panel.x + panel.width * 0.74, y: panel.y + headerHeight * 0.35, width: panel.width * 0.18, height: headerHeight * 0.25 }, { r: 240, g: 240, b: 240 });
+  // The live 2026 window carries a light-grey margin above the dark nickname
+  // strip. The panel-box detector stitches qualifying grey rows across gaps no
+  // wider than PANEL_BRIDGE_RATIO·imageWidth (0.0235 → 26 px at 1100). The dark
+  // strip does not qualify, so it must be SHORTER than that bridge: at 0.075 it
+  // split the panel into a 18 px lip and the grid. 0.02 (7 px) keeps lip + strip
+  // + grid in one band, so the frame starts at the true panel top.
+  const lipHeight = Math.max(4, Math.round(panel.height * 0.05));
+  const headerHeight = Math.max(4, Math.round(panel.height * 0.02));
+  const headerY = panel.y + lipHeight;
+  fillRect(bitmap, { x: panel.x, y: headerY, width: panel.width, height: headerHeight }, COLORS.header);
+  fillRect(bitmap, { x: panel.x + panel.width * 0.08, y: headerY + headerHeight * 0.30, width: panel.width * 0.18, height: headerHeight * 0.35 }, { r: 240, g: 240, b: 240 });
+  fillRect(bitmap, { x: panel.x + panel.width * 0.74, y: headerY + headerHeight * 0.30, width: panel.width * 0.18, height: headerHeight * 0.35 }, { r: 240, g: 240, b: 240 });
 
   // Buttons: red Decline on the left, green Accept on the right.
   const buttonH = Math.round(panel.height * 0.07);
@@ -149,7 +156,7 @@ function buildTradeScreenshot(options = {}) {
   fillRect(bitmap, { x: buttonX, y: buttonY, width: buttonW, height: buttonH }, COLORS.decline);
   fillRect(bitmap, { x: buttonX + buttonW + gap, y: buttonY, width: buttonW, height: buttonH }, COLORS.accept);
 
-  const gridTop = panel.y + headerHeight + Math.round(panel.height * scanner.GRID.topGap);
+  const gridTop = panel.y + lipHeight + headerHeight + Math.round(panel.height * scanner.GRID.topGap);
   const gridBottom = buttonY - Math.round(panel.height * scanner.GRID.bottomGap);
   const slots = scanner.slotsForWindow(Object.assign({}, panel, { gridTop, gridBottom }));
 

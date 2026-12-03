@@ -1173,6 +1173,98 @@ body {
   color: #fbbf24;
 }
 
+/* 0.9.20 — Авто-сканер 2.0: памятка о чёрной теме, точность, скролл. */
+.wfl-scanhint {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0 0 4px;
+  padding: 4px 6px;
+  font-size: 9px;
+  line-height: 1.35;
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.wfl-scanhint-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: #111827;
+  box-shadow: 0 0 0 1px rgba(203, 213, 225, 0.55);
+}
+
+.wfl-scanhint-text b {
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+.wfl-scanhint.warn {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(120, 53, 15, 0.25);
+}
+
+.wfl-scanmeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 9px;
+  color: #94a3b8;
+}
+
+.wfl-accuracy {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 4px;
+  background: rgba(30, 41, 59, 0.6);
+}
+
+.wfl-accuracy.low {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.wfl-scrollnote {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fbbf24;
+}
+
+.wfl-to-wfl {
+  flex-shrink: 0;
+  margin-left: auto;
+  height: 18px;
+  padding: 0 7px;
+  font-size: 9px;
+  font-weight: 700;
+  color: #dbeafe;
+  border: 1px solid rgba(96, 165, 250, 0.5);
+  border-radius: 4px;
+  background: rgba(37, 99, 235, 0.3);
+  cursor: pointer;
+}
+
+.wfl-to-wfl:hover {
+  filter: brightness(1.15);
+}
+
+/* Слот с уверенностью ниже 0.70 — жёлтый пунктир, чтобы игрок перепроверил. */
+.wfl-chip.low-confidence {
+  outline: 1px dashed #fbbf24;
+  outline-offset: -1px;
+}
+
+
 .overlay-window.wfl-mode .wfl-panel {
   display: flex;
 }

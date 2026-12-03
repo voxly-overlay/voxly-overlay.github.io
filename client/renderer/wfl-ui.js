@@ -35,10 +35,14 @@
   };
 
   const scan = {
+    // 0.9.20 — Авто-сканер 2.0: цикл живёт в главном процессе (client/autoScan.js),
+    // рендер только рисует события auto-scan:state / auto-scan:result.
     auto: false,
-    timer: null,
     busy: false,
-    lastSignature: ''
+    lastSignature: '',
+    lowConfidence: new Set(),
+    lastResult: null,
+    scroll: { left: false, right: false }
   };
 
   const els = {};
@@ -322,6 +326,11 @@
       const grouped = group.count > 1;
       const chip = make('div', grouped ? 'wfl-chip wfl-chip-grouped' : 'wfl-chip');
       if (grouped) chip.dataset.count = String(group.count);
+      // 0.9.20: слот распознан неуверенно (< 0.70) — жёлтый пунктир.
+      if (group.entry && group.entry.slot && scan.lowConfidence.has(lowKey(side, group.entry.slot))) {
+        chip.classList.add('low-confidence');
+        chip.title = 'Распознано неуверенно — проверьте предмет';
+      }
 
       appendChipIcon(chip, item);
 
@@ -425,9 +434,12 @@
 
   function stopAutoScan() {
     scan.auto = false;
-    if (scan.timer) clearInterval(scan.timer);
-    scan.timer = null;
     if (els.autoScan) els.autoScan.checked = false;
+    // 0.9.20: цикл живёт в main — глушим его через IPC (без таймеров тут).
+    if (window.chatAPI && typeof window.chatAPI.autoScanStop === 'function') {
+      window.chatAPI.autoScanStop().catch(() => {});
+    }
+    setAutoStatus('Авто-скан выключен');
   }
 
   function mapScannedItem(scanned) {
@@ -447,27 +459,109 @@
     };
   }
 
+  // Ключ строки «сторона + слот» — чтобы подсветить жёлтым пунктиром слоты,
+  // распознанные с уверенностью ниже 0.70.
+  function lowKey(side, slot) {
+    const row = slot && typeof slot.row === 'number' ? slot.row : 0;
+    const col = slot && typeof slot.col === 'number' ? slot.col : 0;
+    return `${side}:${row}:${col}`;
+  }
+
   function applyScanResult(result) {
-    let offer = (result.offer || []).map(mapScannedItem).filter(Boolean);
-    let want = (result.want || []).map(mapScannedItem).filter(Boolean);
+    const core = window.VoxlyAutoScanCore;
+    const norm = core && typeof core.normalizeScanResult === 'function'
+      ? core.normalizeScanResult(result)
+      : {
+          ok: result && result.ok,
+          open: Boolean(result && result.open),
+          offer: (result && result.offer) || [],
+          want: (result && result.want) || [],
+          accuracy: null,
+          lowSlots: [],
+          scroll: (result && result.scroll) || { left: false, right: false },
+          unmatched: (result && result.unmatched) || 0,
+          emptySlots: (result && result.emptySlots) || 0,
+          signature: JSON.stringify({ o: (result && result.offer) || [], w: (result && result.want) || [] })
+        };
+    if (!norm.open) {
+      scan.lastResult = null;
+      scan.lowConfidence.clear();
+      if (els.scanMeta) els.scanMeta.hidden = true;
+      renderAll();
+      return norm;
+    }
+
+    scan.lastResult = norm;
+    scan.scroll = norm.scroll || { left: false, right: false };
+    scan.lowConfidence = new Set((norm.lowSlots || []).map((slot) => lowKey(slot.side, slot.slot)));
+
     const max = window.WFL.MAX_SLOTS;
-    // 0.9.0: окно трейда Adopt Me — максимум 18 слотов на сторону.
+    const core2 = window.VoxlyAutoScanCore;
+    const offerSort = core2 && core2.sortBySlot ? core2.sortBySlot(norm.offer) : norm.offer;
+    const wantSort = core2 && core2.sortBySlot ? core2.sortBySlot(norm.want) : norm.want;
+    let offer = offerSort.map(mapScannedItem).filter(Boolean);
+    let want = wantSort.map(mapScannedItem).filter(Boolean);
     const overflow = Math.max(0, offer.length - max) + Math.max(0, want.length - max);
     offer = offer.slice(0, max);
     want = want.slice(0, max);
-    const missing = (result.offer || []).length + (result.want || []).length - offer.length - want.length;
+    const missing = offerSort.length + wantSort.length - offer.length - want.length;
 
     state.offer = offer;
     state.want = want;
     renderAll();
     if (state.search.open) renderSearchResults();
 
+    // Мета-строка: точность, скролл, перенос в калькулятор.
+    if (els.scanMeta) {
+      els.scanMeta.hidden = false;
+      if (els.scanAccuracy) {
+        els.scanAccuracy.textContent = norm.accuracy !== null ? `Точность: ${norm.accuracy}%` : 'Точность: —';
+        els.scanAccuracy.classList.toggle('low', norm.accuracy !== null && norm.accuracy < 70);
+      }
+      if (els.scrollNote) els.scrollNote.hidden = !(scan.scroll.left || scan.scroll.right);
+      if (els.toWfl) els.toWfl.hidden = false;
+    }
+
     const parts = ['(Beta)'];
     parts.push(`распознано ${offer.length} / ${want.length}`);
     if (missing > 0) parts.push(`нет в базе: ${missing}`);
     if (overflow > 0) parts.push(`сверх ${max} слотов: ${overflow}`);
-    if (result.unmatched > 0) parts.push(`не распознано: ${result.unmatched}`);
-    setScanStatus(parts.join(' · '), missing > 0 || result.unmatched > 0 || overflow > 0);
+    if (norm.unmatched > 0) parts.push(`не распознано: ${norm.unmatched}`);
+    if (scan.scroll.left || scan.scroll.right) parts.push('скролл: первые 9 слотов стороны');
+    setScanStatus(parts.join(' · '), missing > 0 || norm.unmatched > 0 || overflow > 0);
+    return norm;
+  }
+
+  // 0.9.20: авто-сканер сам обновляет панель — рендер только слушает main.
+  function bindAutoScanEvents() {
+    if (!window.chatAPI || typeof window.chatAPI.onAutoScanState !== 'function') return;
+    window.chatAPI.onAutoScanState((data) => {
+      if (!data) return;
+      if (data.state === 'open') setAutoStatus('Авто: трейд распознан');
+      else if (data.state === 'scan') setAutoStatus('Авто: снимок...');
+      else if (data.state === 'waiting') setAutoStatus('Авто: жду окно Roblox');
+      else if (data.state === 'closed') setAutoStatus('Авто: жду следующий трейд');
+      else if (data.state === 'idle') setAutoStatus('Авто: слежу за кадром');
+      else if (data.state === 'off') setAutoStatus('');
+    });
+    window.chatAPI.onAutoScanResult((normalized) => {
+      if (!normalized) return;
+      if (!normalized.open) {
+        // Тихое ожидание следующего трейда: без ошибок PANEL_NOT_GRAY в ленту.
+        if (normalized.state === 'wrong-theme') {
+          setAutoStatus('Авто: выберите Favorite Color: Black', true);
+          if (els.scanHint) els.scanHint.classList.add('warn');
+        } else if (normalized.state === 'no-roblox') {
+          setAutoStatus('Авто: окно Roblox не найдено', true);
+        } else {
+          setAutoStatus('Авто: жду следующий трейд');
+        }
+        return;
+      }
+      if (normalized.signature && normalized.signature === scan.lastSignature) return;
+      scan.lastSignature = normalized.signature;
+      applyScanResult(normalized);
+    });
   }
 
   async function scanTradeOnce(isAuto) {
@@ -504,24 +598,20 @@
       return;
     }
     if (!result.open) {
-      setScanStatus(isAuto ? 'Авто: окно трейда не найдено' : 'Окно трейда не найдено', false);
+      const wrongTheme = result.reason === 'PANEL_NOT_GRAY';
+      setScanStatus(
+        wrongTheme
+          ? 'Нужен Favorite Color: Black в настройках Adopt Me!'
+          : (isAuto ? 'Авто: окно трейда не найдено' : 'Окно трейда не найдено'),
+        wrongTheme
+      );
+      if (els.scanHint) els.scanHint.classList.toggle('warn', wrongTheme);
       return;
     }
 
-    const signature = JSON.stringify({ offer: result.offer || [], want: result.want || [] });
-    if (isAuto && signature === scan.lastSignature) {
-      setScanStatus(`Авто: ${(result.offer || []).length} / ${(result.want || []).length}`, false);
-      return;
-    }
-    scan.lastSignature = signature;
-
-    const total = (result.offer || []).length + (result.want || []).length;
-    if (total === 0 && result.unmatched > 0) {
-      setScanStatus(`Предметы не распознаны (${result.unmatched})`, true);
-      return;
-    }
-
-    applyScanResult(result);
+    const norm = applyScanResult(result);
+    if (norm && norm.signature) scan.lastSignature = norm.signature;
+    if (els.scanHint) els.scanHint.classList.remove('warn');
   }
 
   function startAutoScan() {
@@ -532,9 +622,23 @@
       return;
     }
     scan.auto = true;
+    setAutoStatus('Авто: слежу за кадром');
+    // 0.9.20: монитор в main-процессе. Нет моста (старая сборка) — локальный
+    // интервал как прежде, раз в 1.5 с.
+    if (window.chatAPI && typeof window.chatAPI.autoScanStart === 'function') {
+      window.chatAPI.autoScanStart().catch(() => {
+        scan.auto = false;
+        setAutoStatus('Авто-скан недоступен', true);
+      });
+      return;
+    }
     if (scan.timer) clearInterval(scan.timer);
     scan.timer = setInterval(() => scanTradeOnce(true), 1500);
     scanTradeOnce(true);
+  }
+
+  function setAutoStatus(text, isWarn) {
+    setScanStatus(text, isWarn);
   }
 
   function statusText() {
@@ -733,6 +837,20 @@
       if (els.autoScan.checked) startAutoScan();
       else stopAutoScan();
     });
+    // 0.9.20: «Перенести в WFL-калькулятор» — кнопка есть в панели всегда,
+    // поэтому клик по ней на свежем результате просто оставляет значения и
+    // прокручивает к вердикту (ручная правка возможна в чипах выше).
+    if (els.toWfl) {
+      els.toWfl.addEventListener('click', () => {
+        if (!state.offer.length && !state.want.length) {
+          if (state.notify) state.notify('warn', 'Сначала распознайте трейд.');
+          return;
+        }
+        if (els.panel) els.panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (state.notify) state.notify('info', 'Открыто в WFL-калькуляторе — правьте любой слот.');
+      });
+    }
+    bindAutoScanEvents();
   }
 
   function init(options = {}) {
@@ -761,6 +879,11 @@
     els.scanTrade = $('btnScanTrade');
     els.autoScan = $('wflAutoScan');
     els.scanStatus = $('wflScanStatus');
+    els.scanHint = $('wflScanHint');
+    els.scanMeta = $('wflScanMeta');
+    els.scanAccuracy = $('wflScanAccuracy');
+    els.scrollNote = $('wflScrollNote');
+    els.toWfl = $('btnScanToWfl');
     els.valueModeSeg = $('wflValueModeSeg');
 
     loadValueMode();

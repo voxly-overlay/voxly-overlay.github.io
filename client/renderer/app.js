@@ -836,6 +836,54 @@ function bindTradeChatUi() {
   }
 }
 
+// 0.9.20 — Авто-сканер 2.0: один источник истины для гейтов цикла.
+// Монитор запускает сам main (ensureAutoMonitor), но только когда рендер
+// разрешает: вкладка WFL + VIP. Ушли с вкладки или потеряли VIP — гасим.
+function autoScanAllowed() {
+  return state.currentTab === 'wfl' && state.trader.isTrader === true;
+}
+
+function syncAutoScan() {
+  if (!window.chatAPI) return;
+  const allowed = autoScanAllowed();
+  if (allowed) {
+    if (typeof window.chatAPI.autoScanStatus === 'function') {
+      Promise.resolve(window.chatAPI.autoScanStatus())
+        .then((status) => {
+          if (!status || status.running !== true) {
+            return typeof window.chatAPI.autoScanStart === 'function'
+              ? window.chatAPI.autoScanStart()
+              : null;
+          }
+          return null;
+        })
+        .catch(() => {});
+    }
+  } else if (typeof window.chatAPI.autoScanStop === 'function') {
+    window.chatAPI.autoScanStop().catch(() => {});
+  }
+}
+
+// F8 — принудительный перескан текущего трейда. Из другой вкладки сначала
+// переключаемся в WFL (там живёт панель сканера), затем ручной скан через main.
+async function forceAutoScan() {
+  if (state.currentTab !== 'wfl') switchTab('wfl');
+  if (state.trader.isTrader !== true) {
+    pushNotice('warn', 'Скан трейда доступен владельцам VIP-статуса.');
+    return;
+  }
+  try {
+    if (window.chatAPI && typeof window.chatAPI.autoScanNow === 'function') {
+      await window.chatAPI.autoScanNow();
+      return;
+    }
+    if (window.WFLUI && typeof window.WFLUI.scanNow === 'function') window.WFLUI.scanNow();
+  } catch (err) {
+    console.error('[auto-scan:f8]', err);
+    pushNotice('warn', 'Не удалось сделать снимок трейда.');
+  }
+}
+
 function switchTab(tab, element) {
   const isWfl = tab === 'wfl';
   if (!isWfl && !state.messages[tab]) return;
@@ -871,6 +919,8 @@ function switchTab(tab, element) {
     if (window.WFLUI) window.WFLUI.deactivate();
     renderMessages();
   }
+  // 0.9.20: цикл авто-сканера следует за вкладкой (WFL + VIP).
+  syncAutoScan();
   if (window.VoxlyPetHuntUI) window.VoxlyPetHuntUI.refresh();
   updateHeader();
 }
@@ -1316,6 +1366,9 @@ function applyTraderStatus(status) {
   updateTraderButton();
   // VIP включает/выключает «Охоту за петом» и VIP-рамки в панели и пикере.
   if (window.VoxlyPetHuntUI) window.VoxlyPetHuntUI.setVip(state.trader.isTrader);
+  // 0.9.20: авто-сканер живёт только у VIP на вкладке WFL. Смена статуса —
+  // единственная причина, по которой цикл в main гасится снаружи рендера.
+  syncAutoScan();
   if ($('traderModal').classList.contains('open')) renderTraderModal();
   renderFramePicker();
   syncSettingsModal();
@@ -1915,6 +1968,13 @@ function bindUi() {
   $('btnSend').addEventListener('click', () => sendMessage());
   $('btnCollapse').addEventListener('click', () => window.chatAPI.toggleCollapse());
   $('btnCancelReport').addEventListener('click', closeReport);
+
+  // 0.9.20: F8 — ручной перескан трейда из любой вкладки.
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'F8' || event.repeat) return;
+    event.preventDefault();
+    void forceAutoScan();
+  });
 
   $('btnDiscord').addEventListener('click', openDiscordInvite);
   $('btnTrader').addEventListener('click', openTraderModal);

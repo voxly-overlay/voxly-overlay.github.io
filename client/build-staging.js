@@ -42,6 +42,7 @@ const MODULE_FILES = [
   'windowTracker.js',
   'winRules.js',
   'tradeScanner.js',
+  'autoScan.js',
   'iconIndexClient.js'
 ];
 
@@ -49,6 +50,8 @@ const RENDERER_DIR = path.join(ROOT, 'renderer');
 // Порядок загрузки в index.html — сохраняем его при минификации.
 const RENDERER_FILES = [
   'wfl-core.js',
+  // 0.9.20: чистый движок авто-сканера (без DOM) грузится до wfl-ui.js.
+  'auto-scan-core.js',
   'item-visuals.js',
   'wfl-ui.js',
   'pet-hunt-core.js',

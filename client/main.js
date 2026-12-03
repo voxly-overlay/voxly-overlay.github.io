@@ -18,6 +18,7 @@ const { startWindowTracker } = require('./windowTracker');
 const { MIN_WIDTH: MIN_GAME_WIDTH, MIN_HEIGHT: MIN_GAME_HEIGHT } = require('./winRules');
 const { SERVER_URL } = require('./config');
 const tradeScanner = require('./tradeScanner');
+const { createMonitor: createAutoMonitor } = require('./autoScan');
 const { createIconIndexClient } = require('./iconIndexClient');
 const updater = require('./updater');
 const autostart = require('./autostart');
@@ -972,68 +973,149 @@ ipcMain.handle('update:install', () => installUpdate());
 ipcMain.handle('log:get-state', () => logState || (logWatcher ? logWatcher.getState() : null));
 let scanInFlight = false;
 
-ipcMain.handle('scan:trade', async () => {
-  if (scanInFlight)
+async function getIconEntriesForScan() {
+  if (!iconClient) {
+    const s = path.join(app.getPath('userData'), 'icon-hashes.json');
+    iconClient = createIconIndexClient({
+      serverUrl: SERVER_URL,
+      cacheFile: s,
+    });
+  }
+  const t = await iconClient.getEntries();
+  if (!t.ok || !t.entries.length)
     return {
       ok: !1,
-      code: 'BUSY',
-      reason: 'Сканер уже выполняет снимок.',
+      code: 'ICON_INDEX_UNAVAILABLE',
+      reason: t.error
+        ? `База иконок недоступна: ${t.error}`
+        : 'База иконок пуста. Дождитесь индексации на сервере.',
     };
+  return { ok: !0, entries: t.entries, meta: t };
+}
+
+// 0.9.20: полный скан вынесен из IPC-хендлера, чтобы им пользовались и ручная
+// кнопка (F8), и фоновый авто-монитор. Захват — полный кадр клиента Roblox.
+async function scanTradeFull() {
+  if (scanInFlight)
+    return { ok: !1, code: 'BUSY', reason: 'Сканер уже выполняет снимок.' };
   scanInFlight = true;
   try {
     const e = await captureRobloxClient();
     if (!e.ok) return e;
-    if (!iconClient) {
-      const s = path.join(app.getPath('userData'), 'icon-hashes.json');
-      iconClient = createIconIndexClient({
-        serverUrl: SERVER_URL,
-        cacheFile: s,
-      });
-    }
-    const t = await iconClient.getEntries();
-    if (!t.ok || !t.entries.length)
-      return {
-        ok: !1,
-        code: 'ICON_INDEX_UNAVAILABLE',
-        reason: t.error
-          ? `База иконок недоступна: ${t.error}`
-          : 'База иконок пуста. Дождитесь индексации на сервере.',
-      };
-    const o = tradeScanner.scan(e.bitmap, t.entries);
+    const idx = await getIconEntriesForScan();
+    if (!idx.ok) return idx;
+    const o = tradeScanner.scan(e.bitmap, idx.entries);
     return {
       ok: !0,
       open: o.open,
       reason: o.reason,
       offer: o.offer,
       want: o.want,
+      scroll: o.scroll || { left: !1, right: !1 },
       unmatched: o.unmatched,
       emptySlots: o.emptySlots,
-      image: {
-        width: e.width,
-        height: e.height,
-      },
+      image: { width: e.width, height: e.height },
       index: {
-        count: t.entries.length,
-        stale: t.stale === !0,
-        updatedAt: t.updatedAt || null,
+        count: idx.entries.length,
+        stale: idx.meta.stale === !0,
+        updatedAt: idx.meta.updatedAt || null,
       },
       capturedAt: new Date().toISOString(),
     };
   } catch (e) {
-    return (
-      console.error('[scan:trade]', e),
-      {
-        ok: !1,
-        code: 'SCAN_FAILED',
-        reason: `Ошибка сканера: ${e.message}`,
-      }
-    );
+    console.error('[scan:trade]', e);
+    return { ok: !1, code: 'SCAN_FAILED', reason: `Ошибка сканера: ${e.message}` };
   } finally {
     scanInFlight = false;
   }
+}
+
+// Лёгкий снимок для авто-монитора: только центральный регион, сжатый до
+// миниатюры (≈160×96). PNG не кодируется — imageToRgbBitmap читает пиксели
+// миниатюры напрямую, дальше auto-scan-core считает блочный хэш 16×16.
+async function captureRobloxThumb(opts = {}) {
+  const w = Math.max(32, Math.min(320, Number(opts.maxWidth) || 160));
+  const h = Math.max(32, Math.min(200, Number(opts.maxHeight) || 96));
+  if (!isRobloxReady())
+    return { ok: !1, code: 'NO_ROBLOX', reason: 'Окно Roblox не найдено или свёрнуто.' };
+  try {
+    const e = screen.getDisplayNearestPoint({
+      x: Math.round(Number(robloxState.left) || 0),
+      y: Math.round(Number(robloxState.top) || 0),
+    });
+    const t = Number(e.scaleFactor) || 1;
+    const dw = Math.max(1, Math.round(e.bounds.width * t));
+    const dh = Math.max(1, Math.round(e.bounds.height * t));
+    const r = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: dw, height: dh },
+      fetchWindowIcons: !1,
+    });
+    if (!r || !r.length)
+      return { ok: !1, code: 'NO_SCREEN_SOURCE', reason: 'Не удалось захватить экран.' };
+    let src = r.find((i) => String(i.display_id) === String(e.id));
+    src || (src = r[0]);
+    const shot = src.thumbnail;
+    if (!shot || shot.isEmpty())
+      return { ok: !1, code: 'EMPTY_CAPTURE', reason: 'Пустой снимок экрана.' };
+    // Координаты контента Roblox в пикселях снимка (как в captureRobloxClient).
+    const size = shot.getSize();
+    const sx = size.width / dw;
+    const sy = size.height / dh;
+    const bx = Number(robloxState.left) - Math.round(e.bounds.x * t);
+    const by = Number(robloxState.top) - Math.round(e.bounds.y * t);
+    const bw = Number(robloxState.width) * t;
+    const bh = Number(robloxState.height) * t;
+    const x = Math.max(0, Math.round(bx * sx));
+    const y = Math.max(0, Math.round(by * sy));
+    const cw = Math.max(1, Math.round(Math.min(bw * sx, size.width - x)));
+    const ch = Math.max(1, Math.round(Math.min(bh * sy, size.height - y)));
+    // Центральный регион: окно трейда занимает середину экрана игры.
+    const cropW = Math.max(1, Math.round(cw * 0.8));
+    const cropH = Math.max(1, Math.round(ch * 0.8));
+    const crop = shot.crop({
+      x: x + Math.round((cw - cropW) / 2),
+      y: y + Math.round((ch - cropH) / 2),
+      width: cropW,
+      height: cropH,
+    });
+    const thumb = crop.resize({ width: w, height: h, quality: 'good' });
+    return { ok: !0, bitmap: imageToRgbBitmap(thumb), width: w, height: h };
+  } catch (err) {
+    return { ok: !1, code: 'CAPTURE_FAILED', reason: err.message };
+  }
+}
+
+let autoMonitor = null;
+function ensureAutoMonitor() {
+  if (autoMonitor) return autoMonitor;
+  autoMonitor = createAutoMonitor({
+    captureThumb: (opts) => captureRobloxThumb(opts),
+    scanFull: () => scanTradeFull(),
+    config: { pollMs: 450, debounceMs: 180, maxSlots: 18 },
+    onState: (st, payload) => send('auto-scan:state', { state: st, ...payload }),
+    onResult: (normalized) => send('auto-scan:result', normalized),
+  });
+  return autoMonitor;
+}
+ipcMain.handle('scan:trade', () => scanTradeFull());
+ipcMain.handle('auto-scan:start', () => {
+  ensureAutoMonitor().start();
+  return { ok: !0, running: !0 };
+});
+ipcMain.handle('auto-scan:stop', () => {
+  if (autoMonitor) autoMonitor.stop();
+  return { ok: !0, running: !1 };
+});
+ipcMain.handle('auto-scan:status', () => ({ running: Boolean(autoMonitor && autoMonitor.isActive()) }));
+ipcMain.handle('auto-scan:scan-now', async () => {
+  const m = ensureAutoMonitor();
+  const res = await m.scanNow();
+  return { ok: !0, result: res };
 });
 
 app.on('will-quit', () => {
+  if (autoMonitor) autoMonitor.stop();
   if (updateTimer) {
     clearTimeout(updateTimer);
     updateTimer = null;
