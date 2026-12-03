@@ -363,6 +363,15 @@ img { max-width: 100%; display: block; }
 }
 
 /* На узких экранах бейдж не вылезает за контейнер и переносит текст */
+.trust-badge__text { white-space: nowrap; }
+
+.trust-badge__icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  fill: #22c55e;
+}
+
 @media (max-width: 480px) {
   .trust-badge {
     max-width: 100%;
@@ -381,15 +390,6 @@ img { max-width: 100%; display: block; }
     overflow-wrap: anywhere;
   }
 }
-
-.trust-badge__icon {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  fill: #22c55e;
-}
-
-.trust-badge__text { white-space: nowrap; }
 
 .trust-badge__arrow {
   font-size: 13px;
