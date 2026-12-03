@@ -187,15 +187,25 @@ check('иконки Hedgehog и Pelican есть и распознаются', (
   assert.ok(/text:\s*'Отдаю MFR Hedgehog → Мне дают NFR Pelican'/.test(DEMO), 'нет демо-сделки Hedgehog/Pelican');
 });
 
-check('панель «Охота за петом VIP»: заголовок, VIP, 🔔, +, подсказка', () => {
+check('панель «Охота за петом»: заголовок, один VIP-бейдж, 🔔, +, подсказка', () => {
   assert.ok(/id="vxl-hunt"/.test(INDEX), 'нет панели охоты');
-  assert.ok(/🔍 Охота за петом VIP/.test(INDEX), 'нет заголовка охоты');
+  assert.ok(/🔍 Охота за петом<\/span>/.test(INDEX), 'нет заголовка охоты');
+  // 0.9.31: «VIP» в заголовке убран — бейдж ровно один (класс vxl__hunt-vip).
+  assert.ok(!/Охота за петом VIP/.test(INDEX), 'в заголовке охоты остался дубль «VIP»');
   assert.ok(/class="vxl__hunt-vip"[^>]*>VIP</.test(INDEX), 'нет оранжевого VIP-бейджа');
   assert.ok(/id="vxl-hunt-sound"[^>]*>|type="checkbox" id="vxl-hunt-sound"/.test(INDEX), 'нет колокольчика');
   assert.ok(/id="vxl-hunt-add"/.test(INDEX), 'нет кнопки +');
   assert.ok(/Добавьте до 3 петов — сообщения с ними подсветятся/.test(INDEX), 'нет подсказки охоты');
   assert.ok(/function applyHunt/.test(DEMO) && /is-hunt-hit/.test(DEMO), 'охота не подсвечивает сообщения');
   assert.ok(/huntPanel\.hidden = name !== 'trade'/.test(DEMO), 'панель охоты не привязана к трейд-чату');
+});
+
+check('карточка «Автоскан»: акцент «бесплатно для всех» + фрост вместо фракта', () => {
+  assert.ok(/<strong class="card__lead">Ручной WFL-калькулятор бесплатен для всех:<\/strong> добавляй питомцев сам и мгновенно получи результат\./.test(INDEX),
+    'нет акцента на бесплатном калькуляторе / устаревшая формулировка');
+  assert.ok(!/видь, W это или L/.test(INDEX), 'осталась старая формулировка «видь, W это или L»');
+  assert.ok(!/фракт/.test(INDEX), 'осталась опечатка «фракт»');
+  assert.ok(/на сову \+ фрост, WFL\?/.test(INDEX), 'демо-сообщение не исправлено на «фрост»');
 });
 
 check('нижняя панель: 😊, плейсхолдеры оверлея, голубая кнопка с самолётиком', () => {
