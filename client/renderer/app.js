@@ -837,11 +837,12 @@ function bindTradeChatUi() {
 }
 
 // 0.9.30 — Автоскан: фонового цикла больше нет. Сканирование запускается
-// только кнопкой «Автоскан» (или F8) и гейтится VIP-статусом. Заглушка
+// только кнопкой «⚡ Автоскан» и гейтится VIP-статусом. Заглушка
 // оставлена, чтобы точки вызова при смене вкладки/статуса ничего не меняли.
 function syncAutoScan() {}
 
-// F8 — принудительный перескан текущего трейда. Из другой вкладки сначала
+// 0.9.31: сканер запускается только кнопкой «⚡ Автоскан» во вкладке WFL.
+// Принудительный перескан текущего трейда. Из другой вкладки сначала
 // переключаемся в WFL (там живёт панель сканера), затем тот же разовый снимок,
 // что и по кнопке «Автоскан»: со сбросом кэша и подписи прошлого результата.
 async function forceAutoScan() {
@@ -859,10 +860,11 @@ async function forceAutoScan() {
       await window.chatAPI.scanTrade();
     }
   } catch (err) {
-    console.error('[auto-scan:f8]', err);
+    console.error('[auto-scan]', err);
     pushNotice('warn', 'Не удалось сделать снимок трейда.');
   }
 }
+
 
 function switchTab(tab, element) {
   const isWfl = tab === 'wfl';
@@ -1952,12 +1954,7 @@ function bindUi() {
   $('btnCollapse').addEventListener('click', () => window.chatAPI.toggleCollapse());
   $('btnCancelReport').addEventListener('click', closeReport);
 
-  // 0.9.20: F8 — ручной перескан трейда из любой вкладки.
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'F8' || event.repeat) return;
-    event.preventDefault();
-    void forceAutoScan();
-  });
+  // 0.9.31: хоткей снят — скан запускается только кнопкой «⚡ Автоскан».
 
   $('btnDiscord').addEventListener('click', openDiscordInvite);
   $('btnTrader').addEventListener('click', openTraderModal);

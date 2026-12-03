@@ -580,7 +580,7 @@
   }
 
   // 0.9.30: монитор главного процесса стал необязательным — если его события
-  // приходят (F8 / старая сборка), рисуем их; кнопка «Автоскан» работает без него.
+  // приходят (старая сборка), рисуем их; кнопка «⚡ Автоскан» работает без него.
   function bindAutoScanEvents() {
     if (!window.chatAPI || typeof window.chatAPI.onAutoScanState !== 'function') return;
     window.chatAPI.onAutoScanState((data) => {

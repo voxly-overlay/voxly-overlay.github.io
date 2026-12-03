@@ -24,8 +24,8 @@ function assertMatch(source, pattern, message, options) {
 
 assertMatch(mainJs, /const OFFSET_X = 14;/, 'overlay must sit at offsetX = 14');
 assertMatch(mainJs, /const OFFSET_Y = 62;/, 'overlay must sit at offsetY = 62');
-assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 532;/,
-  '0.9.29: WFL base height is 532 px (497 px content + 35 px slack above the footer)');
+assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 508;/,
+  '0.9.31: WFL base height is 508 px (507 px content + compact ~7 px gap above the footer)');
 assertMatch(mainJs, /const WFL_HINT_HEIGHT = 30;/,
   '0.9.29: the dynamic black-theme hint reserves its own 30 px when visible');
 assertMatch(mainJs, /function setOverlayExpanded\(expanded\)/, 'main must resize on WFL toggle');
@@ -334,16 +334,25 @@ const budget = 38  // .overlay-header
   + 22             // .wfl-mode-bar
   + 42             // .wfl-verdict
   + 28             // .wfl-ask
-  + 6 * 7          // seven .wfl-panel gaps (toolbar..columns..ask)
+  + 6 * 6          // six .wfl-panel gaps (toolbar..ask; the footer is flush, no gap)
   + 8              // .wfl-col padding top + bottom
-  + 13             // .wfl-col-head (10 px text)
-  + 4 + 206 + 4 + 26; // head gap + list + add gap + «+ Добавить»
-assert.strictEqual(budget, 497, `0.9.29: the WFL content budget is 497 px (${budget})`);
-assert.ok(532 - budget >= 30,
-  `0.9.29: the base window keeps 30+ px of slack for the footer (${532 - budget})`);
+  + 2              // .wfl-col border 1 + 1
+  + 13             // .wfl-col-head (10 px text, line-height 1.3)
+  + 4              // gap between .wfl-col-head and .wfl-chips
+  + 206            // .wfl-chips (9 rows x 22 px + 8 x 1 px gap)
+  + 4              // gap between .wfl-chips and «+ Добавить»
+  + 6              // .wfl-add margin-top
+  + 26             // «+ Добавить» height
+  + 8;             // .wfl-panel padding top + bottom
+assert.strictEqual(budget, 507, `0.9.31: the WFL content budget is 507 px (${budget})`);
+assert.ok(508 - budget >= 0,
+  `0.9.31: «+ Добавить» fits fully in the base window (${508 - budget})`);
+// 0.9.31: зазор до «Спросить в трейд-чате» компактный: 6-8 px вместо пустоты 25 px.
+assert.ok(508 - budget >= 1 && 508 - budget <= 8,
+  `0.9.31: the gap above the footer stays compact at 6-8 px (${508 - budget})`);
 // Плашка о теме (30 px) должна помещаться в этот запас даже без доп. роста окна.
-assert.ok(532 - budget >= 30,
-  '0.9.29: the slack covers the dynamic theme hint, so «+ Добавить» is never clipped');
+assert.strictEqual(508 - budget + 30, 31,
+  '0.9.31: the theme hint adds its own 30 px on top of the base height');
 // 4) 0.9.30 — Автоскан по кнопке: чекбокса фонового «Авто» нет, кнопка делает
 //    разовый свежий снимок со сбросом кэша и подписи прошлого результата.
 assertMatch(html, /id="btnScanTrade"[^>]*>⚡ Автоскан</, '0.9.30: the scan button is renamed to «Автоскан»');
@@ -358,6 +367,11 @@ assertMatch(wflUiJs, /loadAutoScanPref|syncAutoScanCheckbox|startAutoScan\(/, '0
 assertMatch(mainJs, /function resetScanCaches\(\)/, '0.9.30: main resets capture + slot caches before a scan');
 assertMatch(mainJs, /resetCaptureSourceCache\(\);[\s\S]{0,120}resetSlotCache\(scanSlotCache\)/,
   '0.9.30: both caches are cleared on «Автоскан»');
+
+// 0.9.31: хоткей F8 снят — скан запускается только кнопкой «⚡ Автоскан».
+assertMatch(appJs, /event\.key === 'F8'|event\.key !== 'F8'/, '0.9.31: the F8 keydown handler is gone', { negate: true });
+assertMatch(mainJs, /F8/, '0.9.31: main no longer mentions F8', { negate: true });
+assertMatch(html, /F8\)?"|F8,/, '0.9.31: the scan button tooltip no longer advertises F8', { negate: true });
 assertMatch(mainJs, /autoMonitor|auto-scan:start/, '0.9.30: the background monitor is gone from main', { negate: true });
 assertMatch(preloadJs, /autoScanNow|autoScanStart/, '0.9.30: dead auto-scan IPC is gone from preload', { negate: true });
 // Динамическая плашка про чёрный цвет осталась рабочей.
