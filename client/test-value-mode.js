@@ -66,6 +66,30 @@ assert.strictEqual(WFL.formatModeValue(WFL.itemValue(byName('Kookaburra'), 'regu
 assert.strictEqual(WFL.formatModeValue(WFL.itemValue(byName('Sushi Penguin'), 'regular', 'noPot'), 'ridepot'), '0.9',
   'Sushi Penguin [No Pot] = 0.9 Ride Pot');
 
+/* ===== 1b. Регрессия 0.9.43: шкала применяется РОВНО ОДИН раз ========== */
+// До 0.9.43 displayValue() в wfl-ui.js вызывал modeValue() (Baseless -> Ride
+// Pot), а потом передавал результат в formatModeValue(), которая по контракту
+// пересчитывает САМА. Итог: x143 дважды — R Candicorn 0.11 -> 15.73 -> 2249.4.
+// Эталон с https://amvgg.com/values/pets (category 70, regularValue 0.115).
+const candicorn = byName('Candicorn');
+assert.ok(candicorn, 'база содержит Candicorn');
+const candicornR = WFL.itemValue(candicorn, 'regular', 'r');
+assert.strictEqual(candicornR, 0.11, 'Candicorn [R] = 0.11 Baseless (amvgg: 0.115 x 0.95)');
+assert.strictEqual(WFL.formatModeValue(candicornR, 'baseless'), '0.11', 'R Candicorn Baseless = 0.11');
+assert.strictEqual(WFL.formatModeValue(candicornR, 'ridepot'), '15.75', 'R Candicorn Ride Pot = 15.75 (0.11 x 143)');
+assert.strictEqual(WFL.formatModeValue(candicornR, 'frost'), '0.0611', 'R Candicorn Frost = 0.0611 (0.11 / 1.8)');
+// Двойной пересчёт дал бы 2249.4 — такая санити-проверка ловит регрессию.
+assert.notStrictEqual(WFL.formatModeValue(WFL.modeValue(candicornR, 'ridepot', db), 'ridepot'), '15.75',
+  'двойная конвертация даёт другое число, отличное от эталона 15.75');
+
+// Прямая проверка исходника UI: displayValue() не должен вызывать modeValue().
+const uiSource = read('renderer/wfl-ui.js');
+const uiBody = uiSource.slice(uiSource.indexOf('function displayValue(points)'), uiSource.indexOf('function displayTotal(points)'));
+assert.ok(!/WFL\.modeValue\s*\(/.test(uiBody),
+  'displayValue() не вызывает WFL.modeValue() — нет двойной конвертации шкалы');
+assert.ok(/WFL\.formatModeValue\s*\(\s*points\s*,\s*mode\s*[,)]/.test(uiBody),
+  'displayValue() отдаёт исходное Baseless-значение в formatModeValue');
+
 /* ===== 2. Вердикт не зависит от выбранных единиц ========================= */
 
 const tea = db.items.find((item) => item.name === 'Turtle');

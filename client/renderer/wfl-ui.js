@@ -196,9 +196,12 @@
   }
 
   function displayValue(points) {
+    // 0.9.43: modeValue() здесь больше НЕ вызывается — formatModeValue() по
+    // контракту сама пересчитывает Baseless -> Frost (/1.8) и Ride Pot (x143).
+    // До 0.9.43 шкала применялась дважды: R Candicorn 0.11 -> 15.73 -> 2249.4
+    // вместо 15.75 (0.11 x 143 x 143); Frost был занижен в 1.8 раза.
     const mode = state.valueMode;
-    const shown = window.WFL.modeValue(points, mode, modeDb());
-    return window.WFL.formatModeValue(shown, mode);
+    return window.WFL.formatModeValue(points, mode, modeDb());
   }
 
   function displayTotal(points) {
