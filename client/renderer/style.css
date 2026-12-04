@@ -97,7 +97,8 @@ body {
   justify-content: space-between;
   gap: 8px;
   min-height: 36px;
-  padding: 4px 6px 4px 10px;
+  /* 0.9.35: компактный левый отступ (10 → 8) — запас между «Онлайн: 99» и кнопками */
+  padding: 4px 6px 4px 8px;
   background: #12121a;
   border-radius: 13px;
   font-family: 'Segoe UI', system-ui, sans-serif;
@@ -113,16 +114,20 @@ body {
   min-width: 0;
 }
 
-/* line-height: 1.3 — без обрезки выносных элементов (y, g, p) */
+/* line-height: 1.3 — без обрезки выносных элементов (y, g, p).
+   0.9.35: text-overflow — текстовая колонка ужимается (flex: 1 + min-width: 0),
+   счётчики не переносятся и не заезжают под кнопки .holo-actions. */
 .overlay-header .holo-text {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 5px;
+  flex: 1 1 auto;
   min-width: 0;
   color: #d4d4d8;
   font-family: 'Segoe UI', system-ui, sans-serif;
-  font-size: 14px;
+  font-size: 12.5px;
   line-height: 1.3;
+  white-space: nowrap;
   overflow: visible;
 }
 
@@ -160,14 +165,19 @@ body {
   50% { transform: scale(0.75); opacity: 0.6; }
 }
 
-/* Логотип: 14 px, 800, letter-spacing .3px, яркий градиент, line-height 1.3 */
+/* Логотип: 14 px, 800, letter-spacing .3px, яркий градиент, line-height 1.35.
+   0.9.35: inline-block (baseline box = полная строка) + padding-bottom 2px —
+   хвостик «y» больше не срезается ни при каких метриках шрифта. */
 .holo-brand,
 .holo-title {
+  display: inline-block;
+  box-sizing: content-box;
+  flex-shrink: 0;
   font-family: 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.3px;
-  line-height: 1.3;
+  line-height: 1.35;
   background: linear-gradient(90deg, #a3e635, #22d3ee);
   -webkit-background-clip: text;
   background-clip: text;
@@ -175,17 +185,20 @@ body {
   color: transparent;
   white-space: nowrap;
   overflow: visible;
-  padding: 2px 0;
+  padding-bottom: 2px;
 }
 
-/* Версия: #52525b, Consolas, 12 px */
+/* Версия: #52525b, Consolas, 11 px.
+   0.9.35: 11 px вместо 12 — шапке с тремя кнопками нужен запас по ширине,
+   иначе строка «Сервер: 12 | Онлайн: 148» уезжает под .holo-actions. */
 .holo-ver {
   color: #52525b;
   font-family: Consolas, 'Courier New', monospace;
-  font-size: 12px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Разделители: 1 × 18 px, #27272a (эталон .holo-divider) */
@@ -199,14 +212,18 @@ body {
   align-self: center;
 }
 
-/* Счётчики: #71717a, 13 px, значения #e4e4e7 / 700 */
+/* Счётчики: #71717a, 11.5 px, значения #e4e4e7 / 700.
+   0.9.35: «Сервер: 99» / «Онлайн: 999» должны влезать в 380 px вместе с тремя
+   кнопками 30 px, поэтому шрифт компактнее и тексту разрешено ужиматься. */
 .holo-count,
 .holo-stat {
   color: #71717a;
   font-family: 'Segoe UI', system-ui, sans-serif;
-  font-size: 13px;
+  font-size: 11.5px;
   line-height: 1.3;
   white-space: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -216,19 +233,23 @@ body {
   font-weight: 700;
 }
 
+/* 0.9.35: кнопки не сжимаются и не наезжают на текст — колонка текста
+   ужимается первой, между цифрой «Онлайн: 99» и «Магазином» остаётся ≥ 8 px. */
 .holo-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-left: 4px;
+  gap: 4px;
+  margin-left: 8px;
+  flex: 0 0 auto;
+  min-width: 0;
   flex-shrink: 0;
   -webkit-app-region: no-drag;
 }
 
 .holo-btn {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
+  width: 27px;
+  height: 27px;
+  min-width: 27px;
   padding: 0;
   display: inline-flex;
   align-items: center;

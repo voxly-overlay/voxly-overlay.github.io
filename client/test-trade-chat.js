@@ -54,7 +54,7 @@ check('main.js: TRADE_OVERLAY_HEIGHT = 534 и границы 400..850', () => {
   assert.match(mainJs, /const TRADE_OVERLAY_HEIGHT = 534;/, 'нет TRADE_OVERLAY_HEIGHT = 534');
   assert.match(mainJs, /const MIN_OVERLAY_HEIGHT = 400;/, 'нет minHeight 400');
   assert.match(mainJs, /const MAX_OVERLAY_HEIGHT = 850;/, 'нет maxHeight 850');
-  assert.match(mainJs, /const MIN_OVERLAY_WIDTH = 360;/, 'нет minWidth 360');
+  assert.match(mainJs, /const MIN_OVERLAY_WIDTH = 384;/, 'нет minWidth 384 (0.9.35: шапке нужны двузначные счётчики)');
 });
 
 check('main.js: 534 только при tradeExpanded, server=374, wfl=532', () => {
@@ -70,7 +70,7 @@ check('main.js: 534 только при tradeExpanded, server=374, wfl=532', () 
 
 check('main.js: окно resizable с ручным размером и обработчиком resize', () => {
   assert.match(mainJs, /resizable: !0,/, 'окно не resizable');
-  assert.match(mainJs, /mainWindow\.setMinimumSize\(MIN_OVERLAY_WIDTH, MIN_OVERLAY_HEIGHT\)/, 'нет setMinimumSize(360,400)');
+  assert.match(mainJs, /mainWindow\.setMinimumSize\(MIN_OVERLAY_WIDTH, MIN_OVERLAY_HEIGHT\)/, 'нет setMinimumSize(384,400)');
   assert.match(mainJs, /mainWindow\.on\('resize'/, 'нет обработчика ручного изменения размера');
   assert.match(mainJs, /customOverlayHeight = target;/, 'ручная высота не сохраняется');
   assert.match(mainJs, /resizingProgrammatically/, 'нет защиты от само-срабатывания resize');

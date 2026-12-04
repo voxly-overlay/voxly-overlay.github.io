@@ -35,7 +35,11 @@ const ADOPT_ME_PLACES = Object.freeze([
 function isAdoptMePlaceId(value) {
   return ADOPT_ME_PLACES.indexOf(String(value == null ? '' : value).trim()) !== -1;
 }
-const OVERLAY_WIDTH = 380;
+// 0.9.35: 380 -> 404. Шапка держит «Voxly vX.Y.Z | Сервер: 12 | Онлайн: 148» и три
+// кнопки (.holo-actions); при 380 px и двузначных счётчиках строка уезжала под
+// кнопки (−33 px на 380, −53 px на минимальной ширине 360). +24 px дают 8-10 px
+// чистого зазора до «Магазина» (проверка: node tools/overlay-geometry-check.js).
+const OVERLAY_WIDTH = 404;
 // 0.9.32: 350 -> 374. Нижний футер с Discord (.overlay-footer, 24 px:
 // height 24 при padding 0 8px 4px) стоит в потоке под полем ввода, поэтому
 // вкладка «Текущий сервер» выросла ровно на его высоту.
@@ -83,7 +87,8 @@ const TRADE_OVERLAY_HEIGHT = 534;
 // Ручная высота: пользователь может растянуть окно (min 400, max 850).
 const MIN_OVERLAY_HEIGHT = 400;
 const MAX_OVERLAY_HEIGHT = 850;
-const MIN_OVERLAY_WIDTH = 360;
+// 0.9.35: 360 -> 384 — минимум тоже должен вмещать двузначные счётчики.
+const MIN_OVERLAY_WIDTH = 384;
 const OFFSET_X = 14;
 const OFFSET_Y = 62;
 const COLLAPSED_HEIGHT = 46;

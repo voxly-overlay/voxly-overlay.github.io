@@ -111,7 +111,7 @@ RobloxChat/
     ├── autostart.js           ярлык Voxly.lnk в Startup (автозапуск с Windows), флаг выбора
     ├── test-trade-scanner.js  синтетический скриншот трейда + все проверки сканера
     ├── test-trade-fixtures.js генератор синтетического окна трейда
-    ├── test-overlay-ui.js     регрессии 0.7.4: offsets, высота WFL, бейджи M/N/F/R
+    ├── test-overlay-ui.js     регрессии шапки (0.9.35: геометрия через tools/overlay-geometry-check.js), offsets, высота WFL, бейджи M/N/F/R
     ├── test-autostart.js      реальный .lnk через PowerShell, детект перемещённого exe, first-run
     ├── test-window-reconnect.js  регрессии 0.7.9: tooltip-окна + reconnect без рестарта
     ├── test-window-tracker.js    ручной прогон трекера при открытом Roblox
@@ -126,6 +126,8 @@ RobloxChat/
         ├── pet-hunt-ui.js     панель охоты, автодополнение, Web Audio
         └── app.js             вкладки, сообщения, сокет, автофейд, жалобы, рамки, рефералы
 ```
+
+`tools/overlay-geometry-check.js` (0.9.35, вне `client/`) — предрелизная проверка вёрстки шапки реальным рендером: headless Electron со своим CDP-портом, сценарии 404×374 / 404×46 / 384×374 / `Онлайн: 99`, вывод `--json` встраивается в `client/test-overlay-ui.js`.
 
 ## 2. Порты и переменные окружения
 
@@ -348,13 +350,15 @@ RobloxChat/
 
 ### 6.3. Вёрстка
 
-Окно — **380 px** по ширине и меняет высоту по вкладке (0.7.4): чат — **350 px**, `WFL` — **425 px**, свёрнутое состояние (`▲`) — **38 px**. Переключение делает renderer через IPC `set-window-height` (`{ wfl: bool, banner: bool }`); main-процесс хранит флаги `wflExpanded`/`updateBannerVisible` в `overlayHeight()` и сразу пересчитывает bounds через `applyOverlayHeight()`, поэтому свёрнутый оверлей остаётся 38 px, а при развороте возвращает нужную высоту.
+Окно — **404 px** по ширине (0.9.35; до неё 380) и меняет высоту по вкладке (0.7.4): чат — **374 px**, `WFL` — **532 px**, `Общий Трейд-чат` — **534 px**, свёрнутое состояние (`▲`) — **46 px** (0.9.34). Минимальная ширина — **384 px** (`MIN_OVERLAY_WIDTH`), максимум высоты — 850 px. Ширина 404/384 выбрана под шапку с тремя кнопками: «Voxly vX.Y.Z | Сервер: 99 | Онлайн: 148» иначе уезжает под `.holo-actions`. Переключение делает renderer через IPC `set-window-height` (`{ wfl: bool, banner: bool }`); main-процесс хранит флаги `wflExpanded`/`updateBannerVisible` в `overlayHeight()` и сразу пересчитывает bounds через `applyOverlayHeight()`.
 
 С версии **0.8.6** высота `WFL` — **447 px** (было 425): ряд `Value Mode` занимает 22 px, без прибавки девять слотов в колонках начали бы прокручиваться. С видимой плашкой обновления — `447 + 29 = 476 px`; чат по-прежнему 350 px.
 
 Стандартная позиция — левый край, **`offsetX = 14`, `offsetY = 62`** (чуть ниже круглых кнопок Roblox; 0.7.3 стояла на 54). Позиция всё так же клампится в `workArea` дисплея.
 
-Шапка (0.7.5) — одна строка **`Voxly v<версия> • Сервер: N | Онлайн: N`** рядом с кнопками `VIP ✓` и `▲` (`.server-text`: `font-size: 11px`, `white-space: nowrap`, `text-overflow: ellipsis`, `tabular-nums`; `.overlay-header` — `flex-wrap: nowrap`), при ширине окна 380 px строка не переносится. `<версия>` берётся из `app:get-config` (`app.getVersion()`); `Сервер: N` — это прежний счётчик комнаты `server_${placeId}_${jobId}` (минимум 1), `Онлайн: N` — общий онлайн всех пользователей оверлея (`totalOnline` из `online_count`/`joined`, на сервере `io.engine.clientsCount`, не меньше счётчика комнаты).
+Шапка (0.9.35) — Holo-капсула `.overlay-header.holo-wrap` с платой `.holo-bar` и одной строкой **`Voxly v<версия> | Сервер: N | Онлайн: N`** рядом с тремя кнопками `.holo-actions` (Магазин, Настройки, Свернуть). Раскладка жёстко защищена от наезда: `.holo-text` — `flex: 1 1 auto` + `min-width: 0` + `white-space: nowrap` (ужимается первой), `.holo-actions` — `flex: 0 0 auto` (не сжимаются), `.holo-btn` — 27×27, `.holo-ver` — 11 px, `.holo-count/.holo-stat` — 11.5 px. Логотип `.holo-title` — `inline-block`, `line-height: 1.35`, `padding-bottom: 2px` (хвостик `y` не режется). `<версия>` берётся из `app:get-config` (`app.getVersion()`); `Сервер: N` — счётчик комнаты `server_${placeId}_${jobId}` (минимум 1), `Онлайн: N` — общий онлайн (`totalOnline` из `online_count`/`joined`, не меньше счётчика комнаты).
+
+Геометрия шапки проверяется рендером, а не регэкспами: `node tools/overlay-geometry-check.js` поднимает headless Electron из `client/node_modules` со своим CDP-портом, выставляет реальный content-size окна и считает **реальную** правую границу текста (`left + max(scrollWidth, width)` — `getBoundingClientRect().right` у flex-контейнера переполнение не видит). Сценарии: 404×374, 404×46 (свёрнуто), 384×374 (мин.), 404×374 с `Онлайн: 99`. Порог — зазор ≥ 8 px до кнопок, высота бренда ≥ 18 px, капсула внутри высоты окна. Скриншоты — `VOXLY_GEOM_SHOTS=<dir>`. Тот же прогон встроен в `client/test-overlay-ui.js` (отключается `VOXLY_SKIP_GEOMETRY=1`).
 
 Плашка обновления (`#updateBanner`) — потоковый элемент между шапкой и вкладками и занимает 29 px. Чтобы обещание «ровно 9 строк» не ломалось в момент, когда доступна новая версия, renderer передаёт `banner: true`, а main прибавляет `UPDATE_BANNER_HEIGHT = 29` к высоте WFL (с 0.8.6 — 447 → 476, ранее 425 → 454). В режиме чата высота остаётся 350 px, как раньше.
 

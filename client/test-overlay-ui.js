@@ -63,13 +63,13 @@ assertMatch(appJs, /if \(version\) version\.textContent = state\.connected \? `v
 assertMatch(css, /\.overlay-header \.holo-bar \{[\s\S]{0,160}flex-wrap: nowrap;/, 'the header bar must never wrap');
 assertMatch(css, /\.overlay-header \.holo-bar \{[\s\S]{0,320}background: #12121a;/, '0.9.33: the Holo bar keeps the #12121a plate');
 assertMatch(css, /\.overlay-header\.holo-wrap \{[\s\S]{0,500}?-webkit-app-region: drag;/, 'the Holo wrapper stays draggable');
-assertMatch(css, /\.holo-actions \{[\s\S]{0,160}gap: 8px;[\s\S]{0,160}-webkit-app-region: no-drag;/, 'header buttons must opt out of dragging');
+assertMatch(css, /\.holo-actions \{[\s\S]{0,300}-webkit-app-region: no-drag;/, 'header buttons must opt out of dragging');
 assertMatch(css, /\.overlay-header\.holo-wrap \{[\s\S]{0,500}linear-gradient\(135deg, #a3e635, #22d3ee, #a855f7, #a3e635\)/, '0.9.33: the wrapper carries the animated holo gradient');
 
 // 0.8.1 / 0.9.32: ⚙️-кнопка стала SVG-иконкой в Holo-стиле, модалка та же.
 assertMatch(html, /id="btnSettings"[^>]*title="Настройки рамки ника и звука"/, 'header must carry the ⚙️ settings button');
 assertMatch(html, /id="btnSettings" class="holo-btn holo-settings settings"/, '0.9.32: the settings button uses the holo-btn style');
-assertMatch(css, /\.holo-btn \{[^}]*width: 30px;[^}]*height: 30px;/, '0.9.32: holo buttons are 30×30 px');
+assertMatch(css, /\.holo-btn \{[^}]*width: 27px;[^}]*height: 27px;/, '0.9.35: holo buttons are 27×27 px (compact header with 3 buttons)');
 assertMatch(css, /\.holo-btn \{[\s\S]{0,240}border-radius: 9px;[\s\S]{0,160}border: 1px solid #27272a;[\s\S]{0,120}background: #18181f;/, '0.9.33: holo buttons keep the approved plate/border spec');
 assertMatch(html, /id="btnCollapse" class="holo-btn holo-collapse"/, '0.9.32: the collapse arrow uses the holo-btn style');
 assertMatch(html, /id="btnCollapseIcon" d="M6 15l6-6 6 6"/, '0.9.33: the collapse arrow is an SVG chevron');
@@ -400,7 +400,7 @@ assertMatch(css, /\.holo-btn\.shop:hover \{[\s\S]{0,160}border-color: #22d3ee;/,
 assertMatch(css, /\.holo-btn\.settings:hover \{[\s\S]{0,300}rotate\(30deg\);/, '0.9.33: the gear highlight is violet and it rotates on hover');
 assertMatch(css, /\.orb \{[\s\S]{0,240}animation: orb-pulse 2s/, '0.9.33: the status dot pulses');
 assertMatch(css, /\.holo-sep,[\s\S]{0,120}\.holo-divider \{[\s\S]{0,200}background: #27272a;/, '0.9.33: counters are split by 1 px #27272a separators');
-assertMatch(css, /\.holo-title \{[\s\S]{0,200}-webkit-background-clip: text;/, '0.9.32: the Voxly wordmark is a gradient');
+assertMatch(css, /\.holo-title \{[\s\S]{0,700}-webkit-background-clip: text;/, '0.9.32: the Voxly wordmark is a gradient');
 assertMatch(appJs, /\$\('btnShop'\)\.addEventListener\('click', openTraderModal\)/, '0.9.32: the shop button opens the subscription/VIP modal');
 assertMatch(appJs, /function updateTraderButton\(\) \{[\s\S]{0,300}\$\('btnShop'\)/, '0.9.32: VIP status is mirrored onto the shop button');
 
@@ -451,13 +451,13 @@ assert.match(css, /\.overlay-header \.holo-bar \{[\s\S]{0,400}font-family: 'Sego
 assert.match(css, /\.overlay-header \.holo-bar \{[\s\S]{0,460}font-size: 14px;/, '0.9.34: the bar is 14 px');
 assert.match(css, /\.overlay-header \.holo-text \{[\s\S]{0,400}font-family: 'Segoe UI', system-ui, sans-serif;/,
   '0.9.34: the text row pins the эталон font stack');
-assert.match(css, /\.overlay-header \.holo-text \{[\s\S]{0,460}font-size: 14px;/, '0.9.34: the text row is 14 px');
+assert.match(css, /\.overlay-header \.holo-text \{[\s\S]{0,460}font-size: 12\.5px;/, '0.9.35: the text row is 12.5 px (fits «Онлайн: 148» beside 3 buttons)');
 assert.match(css, /\.overlay-header \.holo-text \{[\s\S]{0,520}line-height: 1\.3;/, '0.9.34: the text row breathes (line-height 1.3)');
 
 // 2) Логотип.
 assert.match(css, /\.holo-brand,[\s\S]{0,240}font-size: 14px;[\s\S]{0,120}font-weight: 800;[\s\S]{0,120}letter-spacing: 0\.3px;/,
   '0.9.34: the wordmark is 14 px / 800 / .3px');
-assert.match(css, /\.holo-brand,[\s\S]{0,400}line-height: 1\.3;/, '0.9.34: the wordmark breathes (line-height 1.3)');
+assert.match(css, /\.holo-brand,[\s\S]{0,400}line-height: 1\.35;/, '0.9.35: the wordmark breathes (line-height 1.35)');
 assert.match(css, /\.holo-brand,[\s\S]{0,520}linear-gradient\(90deg, #a3e635, #22d3ee\);/, '0.9.34: яркий градиент 90deg');
 assert.match(css, /\.holo-brand,[\s\S]{0,700}-webkit-text-fill-color: transparent;/, '0.9.34: gradient clipped to text');
 assert.match(css, /\.holo-brand,[\s\S]{0,820}overflow: visible;/, '0.9.34: the wordmark never clips its descender');
@@ -466,11 +466,11 @@ assert.match(html, /class="holo-title">Voxly</, '0.9.34: the wordmark is still �
 // 3) Версия / разделители / счётчики — эталонные значения.
 assert.match(css, /\.holo-ver \{[\s\S]{0,240}color: #52525b;/, '0.9.34: version colour #52525b');
 assert.match(css, /\.holo-ver \{[\s\S]{0,300}font-family: Consolas, 'Courier New', monospace;/, '0.9.34: version uses the mono face');
-assert.match(css, /\.holo-ver \{[\s\S]{0,360}font-size: 12px;/, '0.9.34: version is 12 px');
+assert.match(css, /\.holo-ver \{[\s\S]{0,360}font-size: 11px;/, '0.9.35: version is 11 px');
 assert.match(css, /\.holo-sep,\s*\n?\.holo-divider \{[\s\S]{0,200}width: 1px;[\s\S]{0,120}height: 18px;[\s\S]{0,120}background: #27272a;/,
   '0.9.34: separators are 1 × 18 px #27272a');
 assert.match(css, /\.holo-count,\s*\n?\.holo-stat \{[\s\S]{0,200}color: #71717a;/, '0.9.34: counters #71717a');
-assert.match(css, /\.holo-count,\s*\n?\.holo-stat \{[\s\S]{0,300}font-size: 13px;/, '0.9.34: counters 13 px');
+assert.match(css, /\.holo-count,\s*\n?\.holo-stat \{[\s\S]{0,300}font-size: 11\.5px;/, '0.9.35: counters are 11.5 px');
 assert.match(css, /\.holo-count b,[\s\S]{0,160}color: #e4e4e7;[\s\S]{0,80}font-weight: 700;/, '0.9.34: counter values #e4e4e7 / 700');
 
 // 4) Капсула и плата.
@@ -511,7 +511,50 @@ assert.ok(!/\.holo-btn\.shop\.active/.test(css), '0.9.34: no .holo-btn.shop.acti
 assert.match(css, /\.holo-btn\.shop\.is-open,\s*\n?\.holo-btn\.shop\[aria-expanded="true"\] \{/, '0.9.34: cyan only while the shop modal is open');
 
 // 10) Бренд не обрезает выносные элементы.
-assert.match(css, /\.holo-brand,[\s\S]{0,900}padding: 2px 0;/, '0.9.34: the wordmark reserves 2 px top/bottom for «y»/«g»');
+assert.match(css, /\.holo-brand,[\s\S]{0,900}padding-bottom: 2px;/, '0.9.35: the wordmark reserves 2 px under the baseline for «y»/«g»');
 assert.match(css, /\.overlay-header \.holo-bar \{[\s\S]{0,200}min-height: 36px;/, '0.9.34: the bar uses min-height, so text can never be clipped by a fixed height');
 
-console.log('[test] 0.9.34: эталонный шрифт 14 px / line-height 1.3 без обрезки «y», разделители 1×18, нейтральные кнопки OK');
+// ===== 0.9.35: текст шапки не заезжает под кнопки, «y» не обрезается =====
+// Причина бага 0.9.34: .holo-text как flex-контейнер с min-width: 0 отдавал
+// ширину первому флекс-элементу, а getBoundingClientRect().right контейнера
+// НЕ учитывает переполнение — проверка «text.right <= actions.left» была
+// ложной. Реальная правая граница текста — text.left + scrollWidth.
+assert.match(css, /\.overlay-header \.holo-text \{[\s\S]{0,300}flex: 1 1 auto;/, '0.9.35: the text column yields width first');
+assert.match(css, /\.overlay-header \.holo-text \{[\s\S]{0,400}white-space: nowrap;/, '0.9.35: the counters never wrap');
+assert.match(css, /\.holo-actions \{[\s\S]{0,200}flex: 0 0 auto;/, '0.9.35: the buttons never shrink');
+assert.match(css, /\.holo-brand,[\s\S]{0,300}display: inline-block;/, '0.9.35: the wordmark is inline-block (full line box)');
+assert.match(css, /\.holo-brand,[\s\S]{0,900}padding-bottom: 2px;/, '0.9.35: the wordmark reserves 2 px under the baseline for «y»');
+assert.match(mainJs, /const OVERLAY_WIDTH = 404;/, '0.9.35: the window is 404 px wide (fits «Онлайн: 148» + 3 buttons)');
+assert.match(mainJs, /const MIN_OVERLAY_WIDTH = 384;/, '0.9.35: the minimum width is 384 px');
+const geomTool = path.join(__dirname, '..', 'tools', 'overlay-geometry-check.js');
+assert.ok(fs.existsSync(geomTool), '0.9.35: tools/overlay-geometry-check.js ships with the repo');
+assert.match(fs.readFileSync(geomTool, 'utf8'), /textRightReal = data\.textBox\.left \+ Math\.max\(data\.textScrollW, data\.textBox\.width\)/,
+  '0.9.35: the geometry check measures the real text edge (scrollWidth), not the container box');
+
+// Реальный прогон геометрии (headless Electron + CDP). Флаг
+// VOXLY_SKIP_GEOMETRY=1 пропускает рендер-проверку там, где нет GUI-сессии.
+if (process.env.VOXLY_SKIP_GEOMETRY !== '1') {
+  const { execFileSync } = require('child_process');
+  let out = '';
+  let ok = true;
+  try {
+    out = execFileSync(process.execPath, [geomTool, '--json'], { encoding: 'utf8', timeout: 180000 });
+  } catch (e) {
+    ok = false;
+    out = (e.stdout || '') + (e.stderr || '');
+  }
+  assert.ok(ok, '0.9.35: geometry render check must pass\n' + out.slice(-2000));
+  const report = JSON.parse(out);
+  assert.strictEqual(report.ok, true, '0.9.35: all geometry scenarios pass');
+  for (const run of report.runs) {
+    assert.ok(run.gapTextToActions >= 8,
+      '0.9.35 [' + run.scenario + ']: the last counter clears the buttons by ' + run.gapTextToActions + ' px (need 8)');
+    assert.ok(run.brandHeight >= 18, '0.9.35 [' + run.scenario + ']: «Voxly» keeps >= 18 px of height');
+    assert.ok(run.wrapBottom <= run.window.height + 0.5,
+      '0.9.35 [' + run.scenario + ']: the header capsule fits the window height');
+  }
+  console.log('[test] 0.9.35 geometry: ' + report.runs.map((r) =>
+    r.scenario + ' gap ' + r.gapTextToActions + 'px / brand ' + r.brandHeight + 'px').join(', '));
+}
+
+console.log('[test] 0.9.35: текст шапки не наезжает на кнопки, «y» не обрезается, ширина 404/384 OK');

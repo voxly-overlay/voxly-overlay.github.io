@@ -1,3 +1,38 @@
+## 2026-12-04 — v0.9.35: текст шапки больше не заезжает под кнопки, «y» не обрезается
+
+### 1. Что сломалось в 0.9.34 и почему
+
+1. **`Онлайн: N` уезжал под кнопку «Магазин».** `.holo-text` — flex-контейнер с `min-width: 0` и без `flex-basis`: при нехватке места (три кнопки `.holo-btn` 30 px + `gap: 8px` + `margin-left: 4px`) браузер жал контейнер, а его содержимое с `white-space: nowrap` **переполнялось вправо под `.holo-actions`**. Замеры в 0.9.34 были ложными: `getBoundingClientRect().right` у контейнера с `overflow: visible` показывает обрезанный box, а не реальную правую границу текста (`left + scrollWidth`).
+2. **Хвостик `y` всё ещё срезался** при некоторых метриках шрифта: `.holo-title` — строчный элемент внутри flex-строки, его baseline-box не учитывает descender при переносе метрик.
+3. **Замеры 0.9.34 не подтверждались рендером**: тесты проверяли только CSS-регэкспы, `overflow hidden` у родителя и `wrap bottom`, поэтому «зелёный» прогон не мешал багу уйти в релиз.
+
+### 2. Что исправлено
+
+- **`client/renderer/style.css`:**
+  - `.holo-text`: `flex: 1 1 auto`, `min-width: 0`, `white-space: nowrap`, `gap: 5px`, `font-size: 12.5px` — текстовая колонка ужимается первой и не налезает.
+  - `.holo-actions`: `flex: 0 0 auto`, `flex-shrink: 0`, `gap: 4px`, `margin-left: 8px` — кнопки не сжимаются.
+  - `.holo-btn`: **27 × 27 px** (было 30 × 30) — компактнее при трёх кнопках.
+  - `.holo-ver`: 11 px (было 12), `flex-shrink: 0`; `.holo-count/.holo-stat`: **11.5 px** (было 13), `flex: 0 1 auto`, `min-width: 0` — «Сервер: 99»/«Онлайн: 148» влезают.
+  - `.holo-bar`: `padding: 4px 6px 4px 8px`, `.overlay-header .holo-text` `gap: 5px`.
+  - `.holo-brand, .holo-title`: `display: inline-block`, `box-sizing: content-box`, `flex-shrink: 0`, `line-height: 1.35`, `padding-bottom: 2px` — baseline-box стал полной строкой, хвостик `y` не режется.
+- **`client/main.js`:** `OVERLAY_WIDTH` 380 → **404**, `MIN_OVERLAY_WIDTH` 360 → **384** (минимум тоже вмещает двузначные счётчики).
+- **Новый инструмент `tools/overlay-geometry-check.js`:** запускает headless Electron (offscreen, `show: false`, свой CDP-порт) из `client/node_modules`, выставляет реальный content-size окна и считает геометрию через нативный CDP. Проверяет 4 сценария (развёрнуто/свёрнуто/мин-ширина/двузначный онлайн) и меряет **реальную** правую границу текста (`text.left + max(scrollWidth, width)`). При `VOXLY_GEOM_SHOTS=<dir>` снимает PNG шапки.
+
+### 3. Сборка
+
+- `Voxly-Overlay.exe` (portable, `client/dist/rel935/`), PE-версия `0.9.35`, размер и SHA-256 — ниже.
+
+### 4. Проверка
+
+- `node tools/overlay-geometry-check.js` — 4 сценария OK: зазор до «Магазина» 16 px (404 px), 12 px (мин. 384 px), высота `Voxly` 20.9 px, капсула в свёрнутом окне 43 ≤ 46 px.
+- `npm test` в `/client` — зелёный; блок 0.9.35 прогоняет геометрический чек внутри теста (можно пропустить флагом `VOXLY_SKIP_GEOMETRY=1`).
+- `VALUES_DISABLE_REMOTE=1 npm test` в `/server` — зелёный.
+
+### 5. Артефакт
+
+- Размер: **74 646 489** байт; SHA-256: `63e52f47ae329e92679d07409f3079eacd24474bbaa7cf2602cbcdc6f4d51b98`; PE-версия `0.9.35`.
+- GitHub release: `v0.9.35` (`releases/latest/download/Voxly-Overlay.exe` → 200, 74 646 489 байт, хеш совпадает).
+
 ## 2026-12-04 — v0.9.34: эталонный шрифт шапки, фикс обрезки «y» и свёрнутой капсулы
 
 ### 1. Что сломалось в 0.9.33 и почему
