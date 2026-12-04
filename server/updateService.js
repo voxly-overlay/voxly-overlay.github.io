@@ -24,6 +24,27 @@ const VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
 // Portable-сборка с 0.7.8 называется Voxly-Overlay.exe, без номера версии.
 const STABLE_EXE_NAME = 'Voxly-Overlay.exe';
 
+/** VirusTotal: публичная ссылка на отчёт (только https + 64 hex) и статистика движков. */
+function normalizeVtUrl(value) {
+  if (typeof value !== 'string') return null;
+  const clean = value.trim();
+  const match = /^https:\/\/www\.virustotal\.com\/gui\/file\/([0-9a-f]{64})$/i.exec(clean);
+  return match ? `https://www.virustotal.com/gui/file/${match[1].toLowerCase()}` : null;
+}
+
+function normalizeVtStats(value) {
+  if (!value || typeof value !== 'object') return null;
+  const out = {};
+  let seen = false;
+  for (const field of ['malicious', 'suspicious', 'undetected', 'harmless', 'timeout', 'confirmed-timeout', 'failure', 'type-unsupported']) {
+    const n = Number(value[field]);
+    if (!Number.isFinite(n) || n < 0) continue;
+    out[field] = Math.round(n);
+    seen = true;
+  }
+  return seen ? out : null;
+}
+
 /** SHA-256 из latest.json: только 64 hex, иначе поле считается отсутствующим. */
 function normalizeSha256(value) {
   if (typeof value !== 'string') return null;
@@ -150,7 +171,10 @@ function createUpdateService(options = {}) {
       // 0.8.7: SHA-256 из latest.json уходит в /api/version, чтобы клиент
       // сверил скачанный бинарник до запуска .bat-подмены.
       sha256: normalizeSha256(parsed.sha256),
-      notes: typeof parsed.notes === 'string' ? parsed.notes.slice(0, 500) : ''
+      notes: typeof parsed.notes === 'string' ? parsed.notes.slice(0, 500) : '',
+      // VirusTotal-отчёт для свёрнутого оверлея и сайта: публичная ссылка + счётчики.
+      vtUrl: normalizeVtUrl(parsed.vtUrl),
+      vtStats: normalizeVtStats(parsed.vtStats)
     };
   }
 
@@ -179,6 +203,8 @@ function createUpdateService(options = {}) {
         fileName: pick.meta.fileName,
         notes: pick.meta.notes,
         sha256: pick.meta.sha256 || null,
+        vtUrl: pick.meta.vtUrl || null,
+        vtStats: pick.meta.vtStats || null,
         size: file ? file.size : 0,
         updatedAt: file ? file.updatedAt : null
       };
@@ -215,6 +241,8 @@ function createUpdateService(options = {}) {
       size: chosen.size || 0,
       notes: chosen.notes || '',
       sha256: chosen.sha256 || null,
+      ...(chosen.vtUrl ? { vtUrl: chosen.vtUrl } : {}),
+      ...(chosen.vtStats ? { vtStats: chosen.vtStats } : {}),
       fileName: chosen.fileName,
       updatedAt: chosen.updatedAt || null,
       source

@@ -16,6 +16,7 @@
  *   node server/scripts/deploy-github.js --version 0.7.8
  *   node server/scripts/deploy-github.js --dry-run       # показать план без записи
  *   node server/scripts/deploy-github.js --skip-site     # только релиз и asset
+ *   node server/scripts/deploy-github.js --site-only     # только сайт (без релиза и asset)
  *
  * Токен НИКОГДА не печатается и не логируется: все запросы чистим в error-хендлерах.
  * Зависимостей нет — только встроенные модули Node (https, fs, path).
@@ -25,6 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
+const { scanVirusTotal } = require('./vt-scan');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SECRET_PATH = path.join(ROOT, 'server', 'github.secret.json');
@@ -49,12 +51,13 @@ const BRANCH = 'main';
 const MAX_ASSET_BYTES = 512 * 1024 * 1024;
 
 function parseArgs(argv) {
-  const args = { dryRun: false, skipSite: false, skipRelease: false, version: null };
+  const args = { dryRun: false, skipSite: false, skipRelease: false, siteOnly: false, version: null };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--dry-run') args.dryRun = true;
     else if (arg === '--skip-site') args.skipSite = true;
     else if (arg === '--skip-release') args.skipRelease = true;
+    else if (arg === '--site-only') { args.siteOnly = true; args.skipRelease = true; }
     else if (arg === '--version') args.version = argv[index + 1] || null;
     else if (arg.startsWith('--version=')) args.version = arg.slice('--version='.length);
     else if (arg === '--help' || arg === '-h') args.help = true;
@@ -183,8 +186,8 @@ async function getRemoteFile({ repo, token, filePath, ref }) {
  * Загружает один файл в репозиторий. `site/` в репозитории — корень сайта,
  * поэтому `site/index.html` кладётся как `index.html`.
  */
-async function putFile({ repo, token, filePath, localPath, message, commit, dryRun }) {
-  const content = fs.readFileSync(localPath);
+async function putFile({ repo, token, filePath, localPath, message, commit, dryRun, content: override }) {
+  const content = override !== undefined ? Buffer.from(String(override), 'utf8') : fs.readFileSync(localPath);
   const existing = await getRemoteFile({ repo, token, filePath, ref: BRANCH });
   const sha = existing && existing.sha ? existing.sha : null;
 
@@ -215,8 +218,20 @@ async function putFile({ repo, token, filePath, localPath, message, commit, dryR
   return { filePath, status: sha ? 'updated' : 'created', commit, sha: res.json && res.json.commit ? res.json.commit.sha : null };
 }
 
-async function publishSite({ repo, token, version, dryRun }) {
+async function publishSite({ repo, token, version, dryRun, vt = null }) {
   if (!fs.existsSync(SITE_DIR)) throw new Error(`Папка сайта не найдена: ${SITE_DIR}`);
+  // VT-ссылки обновляем до сбора файлов: GitHub Pages получает уже актуальный href.
+  const indexPath = path.join(SITE_DIR, 'index.html');
+  const localIndexHtml = fs.readFileSync(indexPath, 'utf8');
+  let vtHtml = localIndexHtml;
+  if (vt && vt.vtUrl) {
+    const rewritten = rewriteVtLinks(localIndexHtml, vt);
+    if (rewritten.changed) {
+      vtHtml = rewritten.html;
+      if (!dryRun) fs.writeFileSync(indexPath, vtHtml, 'utf8');
+      console.log(`  VT-ссылки обновлены в index.html: ${vt.vtUrl}`);
+    }
+  }
   const files = collectSiteFiles(SITE_DIR);
   const results = [];
   // index.html первым: именно его проверяет верификация.
@@ -230,7 +245,8 @@ async function publishSite({ repo, token, version, dryRun }) {
       localPath: file.absolute,
       message: `v${version}: обновление сайта`,
       commit: `v${version} site`,
-      dryRun
+      dryRun,
+      ...(file.repositoryPath === 'index.html' && vtHtml !== localIndexHtml ? { content: vtHtml } : {})
     });
     results.push(result);
   }
@@ -265,12 +281,34 @@ function withHashNote(body, sha256) {
   return `${cleaned}\n\nSHA-256: ${sha256}`;
 }
 
+/** Число детектов в отчёте VT (malicious) или null, если статистики нет. */
+function vtDetections(vt) {
+  if (!vt || !vt.vtStats) return null;
+  const value = vt.vtStats.malicious;
+  return typeof value === 'number' ? value : null;
+}
+
+/** Идемпотентно ставит/обновляет строку `VirusTotal: <url> (<N> детектов)` в теле релиза.
+ * Повторный деплой не плодит дубликаты и обновляет устаревшую ссылку.
+ */
+function withVtNote(body, vt) {
+  if (!vt || !vt.vtUrl) return String(body || '');
+  const detections = vtDetections(vt);
+  const line = `VirusTotal: ${vt.vtUrl} (${detections === null ? 'без статистики' : `${detections} детектов`})`;
+  const cleaned = String(body || '')
+    .split('\n')
+    .filter((row) => !/^\s*VirusTotal:/i.test(row))
+    .join('\n')
+    .replace(/\s+$/, '');
+  return `${cleaned}\n${line}`;
+}
+
 /**
  * Синхронизирует server/updates/latest.json с опубликованным релизом:
  * version, fileName, size, notes и sha256. Файл лежит вне /site и служит
  * манифестом для авто-обновлений клиента.
  */
-function syncLatestJson({ version, sha256, size }) {
+function syncLatestJson({ version, sha256, size, vt = null }) {
   const latestPath = path.join(ROOT, 'server', 'updates', 'latest.json');
   let current = {};
   try {
@@ -282,25 +320,39 @@ function syncLatestJson({ version, sha256, size }) {
     version,
     fileName: EXE_NAME,
     size,
-    sha256,
-    notes: current.notes || `Voxly Overlay v${version}`
+    sha256
   };
+  // VT-данные перезаписываем только при успешном скане; иначе оставляем прежние.
+  if (vt && vt.vtUrl) {
+    next.vtUrl = vt.vtUrl;
+    next.vtStats = vt.vtStats || null;
+    next.vtScannedAt = vt.vtScannedAt || new Date().toISOString();
+  } else if (current.vtUrl) {
+    next.vtUrl = current.vtUrl;
+    next.vtStats = current.vtStats || null;
+    next.vtScannedAt = current.vtScannedAt || null;
+  }
+  next.notes = current.notes || `Voxly Overlay v${version}`;
   fs.mkdirSync(path.dirname(latestPath), { recursive: true });
   fs.writeFileSync(latestPath, JSON.stringify(next, null, 2) + '\n', 'utf8');
   console.log(`  latest.json обновлён (version=${version}, sha256=${sha256.slice(0, 12)}…)`);
 }
 
-async function ensureRelease({ repo, token, version, dryRun, sha256 }) {
+async function ensureRelease({ repo, token, version, dryRun, sha256, vt = null }) {
   const tag = `v${version}`;
   const name = `${RELEASE_NAME_PREFIX} v${version}`;
-  const desiredBody = sha256 ? withHashNote(releaseNotes(version), sha256) : releaseNotes(version);
+  const baseBody = sha256 ? withHashNote(releaseNotes(version), sha256) : releaseNotes(version);
+  const desiredBody = vt && vt.vtUrl ? withVtNote(baseBody, vt) : baseBody;
   const found = await request({ pathname: `/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, token });
 
   if (found.status === 200 && found.json) {
     const patch = {};
     if (found.json.name !== name) patch.name = name;
-    // Тело релиза обновляем, если хеш отсутствует или устарел.
-    if (sha256 && !new RegExp(`SHA-256:\\s*${sha256}`, 'i').test(found.json.body || '')) {
+    // Тело релиза обновляем, если хеш отсутствует/устарел или VT-ссылка другая.
+    const bodyText = found.json.body || '';
+    const hashStale = Boolean(sha256) && !new RegExp(`SHA-256:\\s*${sha256}`, 'i').test(bodyText);
+    const vtStale = Boolean(vt && vt.vtUrl) && !bodyText.includes(vt.vtUrl);
+    if (hashStale || vtStale) {
       patch.body = desiredBody;
     }
     if (Object.keys(patch).length && !dryRun) {
@@ -332,6 +384,43 @@ async function ensureRelease({ repo, token, version, dryRun, sha256 }) {
   });
   if (created.status !== 201) throw new Error(`Не удалось создать релиз ${tag}: ${describe(created, token)}`);
   return { tag, name, id: created.json.id, created: true, htmlUrl: created.json.html_url };
+}
+
+/**
+ * Подставляет актуальный VT-отчёт в `site/index.html`: `#vt-trust-badge` и все
+ * ссылки `a.vt-report-link`. Возвращает { html, changed }.
+ * Если VT-отчёта нет — файл не меняется (старые ссылки остаются валидными).
+ */
+function rewriteVtLinks(html, vt) {
+  if (!vt || !vt.vtUrl) return { html, changed: false };
+  const url = String(vt.vtUrl);
+  let next = String(html);
+
+  // 1. href у бейджа в hero.
+  next = next.replace(
+    /(<a\b[^>]*\bid="vt-trust-badge"[\s\S]*?\bhref=")([^"]*)(")/,
+    `$1${url}$3`
+  );
+
+  // 2. href у всех инлайн-ссылок на отчёт VT.
+  next = next.replace(/<a\b[^>]*\bclass="[^"]*\bvt-report-link\b[^"]*"[^>]*>/g, (tag) =>
+    tag.replace(/\bhref="[^"]*"/, `href="${url}"`)
+  );
+
+  // 3. Текст бейджа/ссылки и title — по фактическому числу детектов.
+  const detections = vtDetections(vt);
+  if (detections !== null) {
+    next = next.replace(
+      /(id="vt-trust-badge"[\s\S]*?<span class="trust-badge__text">)([^<]*)(<\/span>)/,
+      `$1VirusTotal: ${detections} детектов ↗$3`
+    );
+    next = next.replace(
+      /(<a\b[^>]*\bclass="[^"]*\bvt-report-link\b[^>]*>)([^<]*)(<\/a>)/g,
+      `$1VirusTotal (${detections} детектов)$3`
+    );
+  }
+
+  return { html: next, changed: next !== html };
 }
 
 /**
@@ -512,17 +601,44 @@ async function verify({ version, token, repo, assetUrl }) {
     detail: pages.ok ? `HTTP 200, с ${pages.attempts}-й попытки` : `HTTP ${pages.status}, не найдено: ${pages.missing.map((m) => m.value).slice(0, 2).join('; ')}`
   });
 
-  const asset = await request({
-    method: 'HEAD',
-    pathname: new URL(assetUrl).pathname,
-    host: new URL(assetUrl).host,
-    timeoutMs: 60000
-  });
-  checks.push({
-    name: `asset ${assetUrl.split('/').slice(-3).join('/')} отдаёт файл`,
-    ok: asset.status === 200 || asset.status === 302,
-    detail: `HTTP ${asset.status}, ${asset.headers['content-length'] || '?'} байт`
-  });
+  // VT-бейдж: живая страница должна ссылаться на тот же отчёт, что локальный index.html.
+  // Pages отдаёт из CDN с задержкой, поэтому ждём появления ссылки, а не проверяем один раз.
+  const localVtHref = (localHtml.match(/id="vt-trust-badge"[\s\S]*?href="([^"]+)"/) || [])[1] || null;
+
+  if (localVtHref) {
+    let liveHasVt = false;
+    let lastStatus = pages.status;
+    for (let attempt = 1; attempt <= 10 && !liveHasVt; attempt += 1) {
+      const probe = await request({
+        host: PAGES_HOST,
+        pathname: '/index.html?vt=' + Date.now(),
+        headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+        timeoutMs: 30000
+      }).catch((err) => ({ status: 0, text: '', error: err.message }));
+      lastStatus = probe.status || 0;
+      liveHasVt = (probe.text || '').includes(localVtHref);
+      if (!liveHasVt && attempt < 10) await sleep(15000);
+    }
+    checks.push({
+      name: 'живая страница содержит VT-бейдж с актуальным отчётом',
+      ok: liveHasVt,
+      detail: liveHasVt ? localVtHref : `HTTP ${lastStatus}, ссылка VT так и не появилась на GitHub Pages`
+    });
+  }
+
+  if (assetUrl) {
+    const asset = await request({
+      method: 'HEAD',
+      pathname: new URL(assetUrl).pathname,
+      host: new URL(assetUrl).host,
+      timeoutMs: 60000
+    });
+    checks.push({
+      name: `asset ${assetUrl.split('/').slice(-3).join('/')} отдаёт файл`,
+      ok: asset.status === 200 || asset.status === 302,
+      detail: `HTTP ${asset.status}, ${asset.headers['content-length'] || '?'} байт`
+    });
+  }
 
   return checks;
 }
@@ -532,7 +648,7 @@ async function verify({ version, token, repo, assetUrl }) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
-    console.log('node server/scripts/deploy-github.js [--version X.Y.Z] [--dry-run] [--skip-site] [--skip-release]');
+    console.log('node server/scripts/deploy-github.js [--version X.Y.Z] [--dry-run] [--skip-site] [--site-only] [--skip-release]');
     return;
   }
 
@@ -542,10 +658,24 @@ async function main() {
 
   console.log(`[deploy] repo=${repo} version=${version}${args.dryRun ? ' (dry-run)' : ''}`);
 
+  // VirusTotal считаем ДО публикации: ссылка нужна и на сайте, и в теле релиза.
+  // Отсутствие ключа/сеть → null, публикация продолжается на прежних данных.
+  let vt = null;
+  let sha256 = null;
+  if (fs.existsSync(EXE_PATH)) {
+    sha256 = await sha256File(EXE_PATH);
+    console.log(`[deploy] sha256 ${sha256}`);
+  }
+  if (!args.skipRelease || !args.skipSite) {
+    console.log('[deploy] VirusTotal');
+    vt = await scanVirusTotal({ exePath: EXE_PATH, sha256 });
+    console.log(vt ? `  отчёт: ${vt.vtUrl}` : '  скан недоступен — VT-ссылки не обновляются');
+  }
+
   let siteResults = [];
   if (!args.skipSite) {
     console.log('[deploy] 1/3 сайт → Contents API');
-    siteResults = await publishSite({ repo, token, version, dryRun: args.dryRun });
+    siteResults = await publishSite({ repo, token, version, dryRun: args.dryRun, vt });
     for (const r of siteResults) console.log(`  ${r.status.padEnd(12)} ${r.filePath}`);
   }
 
@@ -554,11 +684,8 @@ async function main() {
   if (!args.skipRelease) {
     console.log('[deploy] 2/3 релиз');
     if (!fs.existsSync(EXE_PATH)) throw new Error(`Нет файла для релиза: ${EXE_PATH} (собери: cd client && npm run build)`);
-    // Хеш считаем до загрузки: он нужен и в описании релиза, и в latest.json.
-    const sha256 = await sha256File(EXE_PATH);
-    console.log(`  sha256 ${sha256}`);
-    release = await ensureRelease({ repo, token, version, dryRun: args.dryRun, sha256 });
-    console.log(`  ${release.created ? 'создан' : 'существует'} ${release.tag} — ${release.name}${release.bodyPatched ? ' (хеш в описание добавлен)' : ''}`);
+    release = await ensureRelease({ repo, token, version, dryRun: args.dryRun, sha256, vt });
+    console.log(`  ${release.created ? 'создан' : 'существует'} ${release.tag} — ${release.name}${release.bodyPatched ? ' (описание релиза обновлено)' : ''}`);
 
     console.log('[deploy] 3/3 asset');
     asset = await uploadAsset({
@@ -571,7 +698,7 @@ async function main() {
     });
     console.log(`  ${asset.status.padEnd(12)} ${asset.assetName} (${asset.size} байт)`);
 
-    if (!args.dryRun) syncLatestJson({ version, sha256, size: fs.statSync(EXE_PATH).size });
+    if (!args.dryRun) syncLatestJson({ version, sha256, size: fs.statSync(EXE_PATH).size, vt });
   }
 
   if (args.dryRun) {
@@ -579,8 +706,9 @@ async function main() {
     return;
   }
 
-  const assetUrl = (asset && asset.browserUrl) ||
-    `https://github.com/${repo}/releases/download/v${version}/${EXE_NAME}`;
+  const assetUrl = args.skipRelease
+    ? null
+    : (asset && asset.browserUrl) || `https://github.com/${repo}/releases/download/v${version}/${EXE_NAME}`;
   console.log('[deploy] проверка');
   const checks = await verify({ version, token, repo, assetUrl });
   let failed = 0;
@@ -604,4 +732,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, readSecret, collectSiteFiles, ensureRelease, uploadAsset, verify, releaseNotes, expectedMarkers, waitForPages, sha256File, withHashNote, syncLatestJson, PAGES_RETRIES, PAGES_RETRY_DELAY_MS };
+module.exports = { parseArgs, readSecret, collectSiteFiles, ensureRelease, uploadAsset, verify, releaseNotes, expectedMarkers, waitForPages, sha256File, withHashNote, withVtNote, vtDetections, rewriteVtLinks, syncLatestJson, PAGES_RETRIES, PAGES_RETRY_DELAY_MS };
