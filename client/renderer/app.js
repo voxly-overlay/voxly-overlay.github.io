@@ -1047,7 +1047,10 @@ function updateTraderButton() {
   const button = $('btnShop');
   if (!button) return;
   const active = state.trader.isTrader;
-  button.classList.toggle('active', active);
+  // 0.9.34: статус TRADER больше НЕ красит кнопку в покое — только подсказка.
+  // Рамка/фон у всех трёх кнопок одинаковые; подсветка — только :hover или .is-open.
+  button.classList.remove('active');
+  button.classList.toggle('has-trader', active);
   button.title = active
     ? `Магазин • TRADER активен до ${formatTraderDate(state.trader.expiresAt)}`
     : 'Магазин / Активировать статус TRADER';

@@ -41,10 +41,11 @@ body {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
 }
 
-/* Свёрнутый режим */
+/* Свёрнутый режим. 0.9.34: 46 px вместо 38 — капсуле нужны margin 4px
+   сверху + сама плата 36 px + 1 px обводка сверху и снизу (38 px резало рамку). */
 .overlay-window.collapsed {
   bottom: auto;
-  height: 38px;
+  height: 46px;
 }
 
 .overlay-window.collapsed .tabs,
@@ -62,9 +63,10 @@ body {
   display: none !important;
 }
 
-/* ===== 0.9.33: Holo-капсула шапки — 1:1 по эталону (Voxly/шапка .html) =====
-   Обводка — не ::before, а полноценная обёртка .holo-wrap с padding: 1px и
-   градиентом на собственном фоне; внутри — плата .holo-bar 13 px. */
+/* ===== 0.9.34: Holo-капсула — 1:1 по эталону (Voxly/шапка .html) =====
+   Причина правки 0.9.33: line-height: 1 на текстовых контейнерах обрезал
+   нижний вынос глифа «y» у Voxly, а font-size 13 px / шрифт из «*» не совпадали
+   с эталоном (14 px, 'Segoe UI', system-ui). */
 
 .overlay-header.holo-wrap {
   position: relative;
@@ -86,36 +88,42 @@ body {
   100% { background-position: 0% 50%; }
 }
 
+/* Эталон: padding: 10px 12px 10px 18px. Высота окна фиксирована, поэтому
+   вертикальный паддинг сжат до 4px (та же строка 38 px), горизонт — эталонный. */
 .overlay-header .holo-bar {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 36px;
-  padding: 0 6px 0 10px;
+  min-height: 36px;
+  padding: 4px 6px 4px 10px;
   background: #12121a;
   border-radius: 13px;
-  font-size: 12px;
-  overflow: hidden;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  overflow: visible;
 }
 
 .overlay-header .status-wrap {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 12px;
   flex: 1;
   min-width: 0;
 }
 
+/* line-height: 1.3 — без обрезки выносных элементов (y, g, p) */
 .overlay-header .holo-text {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
-  overflow: hidden;
   color: #d4d4d8;
-  line-height: 1;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.3;
+  overflow: visible;
 }
 
 .overlay-header,
@@ -130,7 +138,7 @@ body {
   margin: 4px 6px;
 }
 
-/* Пульсирующий индикатор статуса */
+/* Пульсирующий индикатор статуса — 10 px, двойное свечение, эталонный пульс */
 .orb {
   width: 10px;
   height: 10px;
@@ -152,47 +160,58 @@ body {
   50% { transform: scale(0.75); opacity: 0.6; }
 }
 
+/* Логотип: 14 px, 800, letter-spacing .3px, яркий градиент, line-height 1.3 */
+.holo-brand,
 .holo-title {
-  font-size: 13px;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.3px;
-  line-height: 1;
+  line-height: 1.3;
   background: linear-gradient(90deg, #a3e635, #22d3ee);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
   color: transparent;
   white-space: nowrap;
+  overflow: visible;
+  padding: 2px 0;
 }
 
+/* Версия: #52525b, Consolas, 12 px */
 .holo-ver {
   color: #52525b;
   font-family: Consolas, 'Courier New', monospace;
-  font-size: 9.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: 1.3;
   white-space: nowrap;
 }
 
-/* Тонкие вертикальные разделители 1 × 18 px #27272a */
-.holo-sep {
+/* Разделители: 1 × 18 px, #27272a (эталон .holo-divider) */
+.holo-sep,
+.holo-divider {
   width: 1px;
-  height: 16px;
-  min-height: 16px;
+  height: 18px;
+  min-height: 18px;
   background: #27272a;
   flex-shrink: 0;
   align-self: center;
 }
 
-.holo-count {
+/* Счётчики: #71717a, 13 px, значения #e4e4e7 / 700 */
+.holo-count,
+.holo-stat {
   color: #71717a;
-  font-size: 9.5px;
-  line-height: 1;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.3;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.holo-count b {
+.holo-count b,
+.holo-stat b {
   color: #e4e4e7;
   font-weight: 700;
 }
@@ -200,13 +219,12 @@ body {
 .holo-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   margin-left: 4px;
   flex-shrink: 0;
   -webkit-app-region: no-drag;
 }
 
-/* Кнопки капсулы — 30×30 (эталон 36 px на десктопе, тут окно 380 px) */
 .holo-btn {
   width: 30px;
   height: 30px;
@@ -264,9 +282,10 @@ body {
 }
 
 /* Магазин: подсветка также, пока открыто окно подписки */
-.holo-btn.shop.active,
-.holo-btn.shop[aria-expanded="true"],
-.holo-btn.shop.is-open {
+/* 0.9.34: в покое рамка нейтральная у всех трёх кнопок; цвет — только
+   при открытой модалке магазина (.is-open), а не от статуса TRADER. */
+.holo-btn.shop.is-open,
+.holo-btn.shop[aria-expanded="true"] {
   color: #22d3ee;
   border-color: #22d3ee;
 }
@@ -282,7 +301,6 @@ body {
   background: radial-gradient(circle at center, rgba(168, 85, 247, 0.15), transparent 70%);
 }
 
-.holo-btn.settings.active,
 .holo-btn.settings.is-open {
   color: #a855f7;
   border-color: #a855f7;

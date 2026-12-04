@@ -1,3 +1,30 @@
+## 2026-12-04 — v0.9.34: эталонный шрифт шапки, фикс обрезки «y» и свёрнутой капсулы
+
+### 1. Что сломалось в 0.9.33 и почему
+
+1. **Обрезанный хвостик `y` у `Voxly`.** У `.holo-title` стоял `line-height: 1`, а текст рисовался через `background-clip: text`. Box строки при `line-height: 1` равен кеглю (13 px), и выносной элемент `y` (descender) выходил за его границу → срез. Второй уровень обрезки давал `.holo-bar` с фиксированным `height: 36px` + `overflow: hidden`.
+2. **Шрифт не как в эталоне.** Глобальное `* { font-family: 'Segoe UI', Roboto, … }` не содержало `system-ui`, а `.holo-title` наследовал `13px` вместо эталонных `14px`; `letter-spacing` отсутствовал.
+3. **Нижняя рамка капсулы резалась в свёрнутом режиме.** `.overlay-window.collapsed { height: 38px }` (и `COLLAPSED_HEIGHT = 38` в `main.js`) не учитывали `margin: 4px` капсулы сверху + плату 36 px + 1 px обводки сверху и снизу — нужно ≥ 42 px.
+4. **Ложная голубая подсветка «Магазина».** `updateTraderButton()` вешал класс `.active` при активности статуса TRADER, а CSS `.holo-btn.shop.active` красил рамку в `#22d3ee` — кнопка светилась при закрытой модалке.
+
+### 2. Что исправлено
+
+- **Шрифт.** `.holo-bar` и `.holo-text` явно фиксируют `font-family: 'Segoe UI', system-ui, sans-serif` и `font-size: 14px`. `.holo-brand` / `.holo-title` — `14px`, `font-weight: 800`, `letter-spacing: .3px`, градиент `linear-gradient(90deg, #a3e635, #22d3ee)` + `background-clip: text`.
+- **Обрезка снята.** `line-height: 1.3` и `padding: 2px 0` у бренда и текстового ряда, `overflow: visible`, у `.holo-bar` вместо `height: 36px` + `overflow: hidden` — `min-height: 36px` + `overflow: visible`.
+- **Капсула.** Обводка — обёртка `.holo-wrap` (`padding: 1px`, `border-radius: 14px`, градиент `135deg #a3e635 → #22d3ee → #a855f7 → #a3e635`, `background-size: 300% 300%`, `6s linear`), плата `.holo-bar` `#12121a` / radius 13. Отступы адаптированы под окно 380 px: `padding: 4px 6px 4px 10px`, `gap: 8px`, симметрично по вертикали.
+- **Разделители.** `.holo-sep` / `.holo-divider` — `1px × 18px`, `#27272a`. Версия `#52525b` / Consolas / 12 px, счётчики `#71717a` 13 px, значения `#e4e4e7` / 700.
+- **Кнопки в покое нейтральные.** `updateTraderButton()` больше не ставит `.active`, а пишет класс `has-trader` (только для `title`). Правило `.holo-btn.shop.active` удалено: голубая подсветка — только `.is-open` / `[aria-expanded="true"]` / `:hover`. Все три кнопки в покое — `#18181f` + `1px solid #27272a` + иконка `#71717a`.
+- **Свёрнутый режим.** `COLLAPSED_HEIGHT` в `client/main.js` и `height` у `.overlay-window.collapsed` — **46 px** вместо 38: капсула (4 + 36 + 2 обводки = 42) помещается целиком, нижняя градиентная рамка видна.
+
+### 3. Сборка
+
+- `Voxly-Overlay.exe` (portable, `client/dist/rel934/`), PE-версия `0.9.34`.
+
+### 4. Проверка
+
+- `npm test` в `/client` — зелёный (193 ok).
+- `VALUES_DISABLE_REMOTE=1 npm test` в `/server` — зелёный.
+
 ## 2026-12-04 — v0.9.33: Holo-капсула шапки, Discord по центру, надёжное авто-сворачивание в трей
 
 ### 1. Что изменено
