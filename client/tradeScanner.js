@@ -3264,7 +3264,18 @@ function scan(bitmap, entries, options = {}) {
   if (slots.some((slot) => slot.side === 'offer' && slot.scrollbar > 0)) scroll.left = true;
   if (slots.some((slot) => slot.side === 'want' && slot.scrollbar > 0)) scroll.right = true;
 
-  const preparedEntries = entries && entries.length ? prepareIndex(entries) : null;
+  // 0.9.44: в трейд-окно попадают только петы, яйца, зелья и еда. amvgg с
+  // этого релиза отдаёт ещё petwear/vehicles/toys/stickers/strollers/houses,
+  // и их иконки (Igloo Home, Bathtub, стикеры) начали подбираться как «второе
+  // имя» к настоящим петам: gap падал ниже MATCH_MARGIN, и сканер честно
+  // отбрасывал верного пета как спорного (Screenshot_32 читал 4 вместо 6).
+  // Фильтруем индекс по допустимым категориям ДО скоринга — чужая иконка
+  // больше не может занять второе место.
+  const TRADEABLE_CATEGORIES = new Set(['pet', 'egg', 'potion', 'food']);
+  const tradeable = entries && entries.length
+    ? entries.filter((entry) => TRADEABLE_CATEGORIES.has((entry && entry.category) || 'pet'))
+    : entries;
+  const preparedEntries = tradeable && tradeable.length ? prepareIndex(tradeable) : null;
 
   for (const slot of slots) {
     // 0.9.27: по-слотовый кэш. Хэш ячейки дешёвый (64 сэмпла), поэтому его

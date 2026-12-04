@@ -365,6 +365,7 @@ async function main() {
   try {
     testGeneratedRuNames();
     testAmvggReference();
+    testExtraCategories();
     await waitForServer();
     await testApi();
     console.log('[test] ALL VALUES TESTS PASSED');
@@ -424,6 +425,51 @@ function testAmvggReference() {
   assert.strictEqual(ev.verdict, 'LOSE', 'вердикт LOSE');
   assert.strictEqual(WFL.round6(ev.give), 0.0072, '18 × 0.0004 = 0.0072 Baseless');
   console.log('[test] amvgg reference OK (Baseless x143 / 1.8, Mini Pig [R] = 38.2)');
+}
+
+
+/**
+ * 0.9.44: amvgg публикует ещё шесть страниц (petwear, strollers, vehicles,
+ * toys, stickers, houses) с плоской формой {id,name,value}. Они идут в базу
+ * без коэффициентов категорий, поэтому проверяем и значения, и отсутствие
+ * дублей id во всём объединённом наборе.
+ */
+function testExtraCategories() {
+  const values = require('./valuesService').getValues();
+  const items = values.items || [];
+  const byName = (n) => items.find((i) => i.name === n);
+
+  const expectedCats = ['egg', 'petwear', 'stroller', 'vehicle', 'toy', 'sticker', 'house', 'food', 'potion', 'gift', 'pet'];
+  const present = new Set(items.map((i) => i.category));
+  for (const c of expectedCats) assert.ok(present.has(c), `категория ${c} есть в базе`);
+
+  const candyCannon = byName('Candy Cannon');
+  assert.ok(candyCannon, 'Candy Cannon есть в базе (страница toys)');
+  assert.strictEqual(candyCannon.category, 'toy', 'Candy Cannon — категория toy');
+  assert.strictEqual(WFL.formatModeValue(candyCannon.values.regular.fr, 'baseless'), '1.3', 'Candy Cannon = 1.3 Baseless');
+  assert.strictEqual(WFL.formatModeValue(candyCannon.values.regular.fr, 'ridepot'), '185.9', 'Candy Cannon = 185.9 Ride Pot');
+
+  const rattle = byName('Rainbow Rattle');
+  assert.ok(rattle, 'Rainbow Rattle есть в базе');
+  assert.strictEqual(WFL.formatModeValue(rattle.values.regular.fr, 'baseless'), '11.75', 'Rainbow Rattle = 11.75 Baseless');
+
+  const panda = byName('Panda Cap');
+  assert.ok(panda, 'Panda Cap есть в базе (страница petwear)');
+  assert.strictEqual(WFL.formatModeValue(panda.values.regular.fr, 'ridepot'), '1215.5', 'Panda Cap = 1215.5 Ride Pot');
+
+  // Нет дублей id во всей объединённой базе.
+  const ids = new Set();
+  const dupes = [];
+  for (const item of items) {
+    if (ids.has(item.id)) dupes.push(item.id);
+    ids.add(item.id);
+  }
+  assert.deepStrictEqual(dupes, [], 'дублей id нет');
+  assert.strictEqual(items.length, ids.size, 'число предметов = число уникальных id');
+
+  const svc = require('./valuesService');
+  assert.strictEqual(svc.AMVGG_EXTRA_PAGES.length, 9, '9 доп. страниц amvgg (было 3)');
+  console.log(`[test] extra categories OK (${items.length} items, ${present.size} categories, Candy Cannon = 185.9 RP)`);
 }
 
 main();

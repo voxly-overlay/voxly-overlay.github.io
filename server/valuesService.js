@@ -3,7 +3,7 @@
 // ============================================================================
 // Adopt Me values service.
 // Loads the built-in top-100 database immediately, then refreshes values from
-// amvgg.com in the background once per 24 hours. Any network / markup error
+// amvgg.com in the background every 30 minutes. Any network / markup error
 // keeps the previous (or built-in) database intact — the server never crashes.
 // ============================================================================
 
@@ -20,9 +20,20 @@ const AMVGG_URL = 'https://amvgg.com/values/pets';
 const AMVGG_EXTRA_PAGES = [
   { key: 'eggs', url: 'https://amvgg.com/values/eggs', category: 'egg' },
   { key: 'food', url: 'https://amvgg.com/values/food', category: 'food' },
-  { key: 'gifts', url: 'https://amvgg.com/values/gifts', category: 'gift' }
+  { key: 'gifts', url: 'https://amvgg.com/values/gifts', category: 'gift' },
+  // 0.9.44: ещё шесть страниц amvgg. У них та же плоская форма
+  // (id, name, value, demand) и тот же масштаб Baseless, поэтому отдельных
+  // формул/коэффициентов не нужно — convertListItems работает как есть.
+  { key: 'petwear', url: 'https://amvgg.com/values/petwear', category: 'petwear' },
+  { key: 'strollers', url: 'https://amvgg.com/values/strollers', category: 'stroller' },
+  { key: 'vehicles', url: 'https://amvgg.com/values/vehicles', category: 'vehicle' },
+  { key: 'toys', url: 'https://amvgg.com/values/toys', category: 'toy' },
+  { key: 'stickers', url: 'https://amvgg.com/values/stickers', category: 'sticker' },
+  { key: 'houses', url: 'https://amvgg.com/values/houses', category: 'house' }
 ];
-const REFRESH_MS = 24 * 60 * 60 * 1000;
+// 0.9.44: цены amvgg меняются несколько раз в день — обновляем каждые 30 минут.
+// RETRY_MS оставлен прежним: при сетевой ошибке не долбим сайт, но и не ждём полчаса.
+const REFRESH_MS = 30 * 60 * 1000;
 const RETRY_MS = 30 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 25000;
 const MAX_HTML_BYTES = 15 * 1024 * 1024;
@@ -665,7 +676,7 @@ function start(options = {}) {
     console.log('[values] remote refresh disabled (VALUES_DISABLE_REMOTE=1)');
     return { stop, refresh: refreshFromAmvgg, getValues };
   }
-  // First refresh shortly after startup, then every 24 hours.
+  // First refresh shortly after startup, then every 30 minutes.
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = setTimeout(() => {
     retryTimer = null;

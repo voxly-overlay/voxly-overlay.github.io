@@ -90,6 +90,52 @@ assert.ok(!/WFL\.modeValue\s*\(/.test(uiBody),
 assert.ok(/WFL\.formatModeValue\s*\(\s*points\s*,\s*mode\s*[,)]/.test(uiBody),
   'displayValue() отдаёт исходное Baseless-значение в formatModeValue');
 
+/* ===== 1c. 0.9.44: не-петовые категории amvgg ========================== */
+// Сервер с 0.9.44 тянет ещё шесть страниц amvgg: petwear, strollers,
+// vehicles, toys, stickers, houses. У них плоская форма {id,name,value} и
+// та же шкала Baseless — коэффициентов категорий нет, все варианты равны value.
+const CATEGORY_ITEMS = {
+  'Candy Cannon': { category: 'toy', baseless: 1.3, ridepot: '185.9', frost: '0.722' },
+  'Rainbow Rattle': { category: 'toy', baseless: 11.75, ridepot: '1680.25', frost: '6.53' },
+  'Panda Cap': { category: 'petwear', baseless: 8.5, ridepot: '1215.5', frost: '4.72' },
+  'Neon Black Scooter': { category: 'vehicle', baseless: 2.5, ridepot: '357.5', frost: '1.39' }
+};
+for (const [name, want] of Object.entries(CATEGORY_ITEMS)) {
+  const item = byName(name);
+  assert.ok(item, `база содержит ${name}`);
+  assert.strictEqual(item.category, want.category, `${name} — категория ${want.category}`);
+  const base = WFL.itemValue(item, 'regular', 'fr');
+  assert.strictEqual(base, want.baseless, `${name} = ${want.baseless} Baseless (amvgg)`);
+  assert.strictEqual(WFL.formatModeValue(base, 'baseless'), String(want.baseless), `${name} Baseless`);
+  assert.strictEqual(WFL.formatModeValue(base, 'ridepot'), want.ridepot, `${name} Ride Pot`);
+  assert.strictEqual(WFL.formatModeValue(base, 'frost'), want.frost, `${name} Frost`);
+}
+
+// Все 11 категорий объединённой базы должны быть найдены поиском WFL.
+for (const name of ['Candy Cannon', 'Panda Cap', 'Neon Black Scooter', 'Rainbow Rattle']) {
+  const hits = WFL.searchItems(db.items, name, 5);
+  assert.ok(hits.some((i) => i.name === name), `поиск WFL находит «${name}»`);
+}
+
+// Нет дублей id во всей объединённой базе (1767 позиций, 11 категорий).
+const seenIds = new Set();
+const dupeIds = [];
+for (const item of db.items) {
+  if (seenIds.has(item.id)) dupeIds.push(item.id);
+  seenIds.add(item.id);
+}
+assert.deepStrictEqual(dupeIds, [], 'в базе нет дублей id: ' + dupeIds.join(', '));
+assert.strictEqual(db.items.length, seenIds.size, 'число предметов = число уникальных id');
+assert.strictEqual(db.items.length, 1767, 'база: 1767 предметов (805 петов + 962 не-пета)');
+
+// Эталонные петы с amvgg.com (2026-12-04): no-pot считается коэффициентом
+// категории, поэтому берём именно noPot. Candyfloss Chick cat 71 (0.1325 x 0.79)
+// и Alpaca: amvgg 2026-12-04 перевёл его из cat 73 в cat 79 (0.215 x 0.97 = 0.209).
+assert.strictEqual(WFL.formatModeValue(WFL.itemValue(byName('Candyfloss Chick'), 'regular', 'noPot'), 'ridepot'), '17.9',
+  'Candyfloss Chick [No Pot] = 17.9 Ride Pot (amvgg 0.125 x 143); 17.45 в старых заметках неверно');
+assert.strictEqual(WFL.formatModeValue(WFL.itemValue(byName('Alpaca'), 'regular', 'noPot'), 'ridepot'), '29.9',
+  'Alpaca [No Pot] = 29.9 Ride Pot (amvgg cat 79: 0.215 x 0.97 = 0.209, x143); 28.15/28.9 — устаревшие');
+
 /* ===== 2. Вердикт не зависит от выбранных единиц ========================= */
 
 const tea = db.items.find((item) => item.name === 'Turtle');

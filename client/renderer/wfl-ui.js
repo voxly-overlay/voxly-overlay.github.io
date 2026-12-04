@@ -9,6 +9,11 @@
   const CACHE_KEY = 'voxly:wfl-values:v2';
   const FETCH_TIMEOUT_MS = 8000;
   const VALUE_MODE_KEY = 'voxly:value-mode';
+  // 0.9.44: сервер обновляет цены с amvgg каждые 30 минут. Оверлей подтягивает
+  // свежую базу по тому же интервалу, но не чаще MIN_REFETCH_MS, чтобы переключение
+  // вкладок не спамило /api/values.
+  const VALUES_REFRESH_MS = 30 * 60 * 1000;
+  const MIN_REFETCH_MS = 5 * 60 * 1000;
   const DEFAULT_VALUE_MODE = 'frost';
 
   const state = {
@@ -161,23 +166,37 @@
     return `${pad(date.getDate())}.${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
-  async function loadValues() {
+  async function loadValues(options) {
+    const force = !!(options && options.force);
     const cached = cacheRead();
-    if (cached) applyPayload(cached, 'cache');
+    if (cached && !state.items.length) applyPayload(cached, 'cache');
+
+    // 0.9.44: не чаще MIN_REFETCH_MS — переключение вкладок не спамит сервер.
+    if (!force && state.lastFetchAt && (Date.now() - state.lastFetchAt) < MIN_REFETCH_MS) return;
 
     try {
-      const base = typeof window.chatAPI.getServerUrl === 'function'
+const base = typeof window.chatAPI.getServerUrl === 'function'
         ? window.chatAPI.getServerUrl()
         : 'http://localhost:3000';
       const payload = await fetchJson(`${String(base).replace(/\/$/, '')}/api/values`, FETCH_TIMEOUT_MS);
+      state.lastFetchAt = Date.now();
       if (applyPayload(payload, 'network')) cacheWrite(payload);
     } catch (err) {
-      if (!cached) {
+      state.lastFetchAt = Date.now();
+      if (!cached && !state.items.length) {
         state.status = 'offline';
         renderAll();
         if (state.search.open) renderSearchResults();
       }
     }
+  }
+
+  // 0.9.44: фоновое обновление цен раз в 30 минут. Ошибка сети просто оставляет
+  // текущую базу — оверлей не падает и не показывает пустоту.
+  function startValuesRefresh() {
+    if (state.valuesTimer) clearInterval(state.valuesTimer);
+    state.valuesTimer = setInterval(() => { loadValues({ force: true }); }, VALUES_REFRESH_MS);
+    if (state.valuesTimer && typeof state.valuesTimer.unref === 'function') state.valuesTimer.unref();
   }
 
   function valueForEntry(entry) {
@@ -912,7 +931,8 @@
     updateSegments();
     updateValueModeSeg();
     renderAll();
-    loadValues();
+    loadValues({ force: true });
+    startValuesRefresh();
   }
 
   window.WFLUI = {

@@ -530,15 +530,19 @@ check('0.9.5: повторный renderInto не теряет иконки (opti
   c.Visuals.renderInto(target, ' Fly Potion', opts);
   assert.strictEqual(target.children.filter((n) => n.tagName === 'IMG').length, 1, 'одна иконка');
 });
-check('0.9.5: каталог грузится при init, а не при открытии вкладки', () => {
+check('0.9.5/0.9.44: каталог грузится при init, а не при открытии вкладки', () => {
   const wflUiJs = read('renderer/wfl-ui.js');
-  // init() — единственный вызов loadValues(); activate() базу не грузит.
-  assert.ok(/function init\([\s\S]*?loadValues\(\);\s*\n\s*\}/.test(wflUiJs), 'init() сам вызывает loadValues()');
-  assert.ok(!/activate:\s*\(\)\s*=>\s*\{[^}]*loadValues/.test(wflUiJs), 'activate() не грузит базу повторно');
-  const calls = (wflUiJs.match(/^\s*loadValues\(\);/gm) || []).length;
-  assert.strictEqual(calls, 1, 'ровно один вызов loadValues() (внутри init)');
+  // init() — единственная точка первой загрузки; activate() базу не грузит.
+  // 0.9.44: первый вызов идёт с force (обходит 5-минутный троттлинг), плюс
+  // включается 30-минутный фоновый таймер.
+  assert.ok(/function init\([\s\S]*?renderAll\(\);\s*\n\s*loadValues\(\{ force: true \}\);\s*\n\s*startValuesRefresh\(\)/.test(wflUiJs),
+    'init() грузит базу с force и запускает фоновое обновление');
+  assert.ok(!/activate:\s*\(\)\s*=>\s*\{[^}]*loadValues/.test(wflUiJs), "activate() не грузит базу повторно");
+  const calls = (wflUiJs.match(/loadValues\(/g) || []).length;
+  assert.strictEqual(calls, 3, 'три обращения: объявление, вызов в init и вызов из таймера');
+  assert.ok(wflUiJs.includes('const VALUES_REFRESH_MS = 30 * 60 * 1000;'), 'фоновое обновление раз в 30 минут');
+  assert.ok(wflUiJs.includes('const MIN_REFETCH_MS = 5 * 60 * 1000;'), 'троттлинг запросов не чаще раза в 5 минут');
 });
-
 check('0.9.5: app.js перерисовывает чат, когда база пришла (onReady)', () => {
   assert.ok(/onReady/.test(appJs), 'app.js передаёт onReady в WFLUI.init');
   assert.ok(/chatLookupSource\s*=\s*null/.test(appJs), 'кэш lookup сбрасывается');

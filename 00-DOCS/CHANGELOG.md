@@ -1,3 +1,25 @@
+## 2026-12-04 — v0.9.44: все 10 категорий amvgg в базе (1 767 предметов), автосинхронизация каждые 30 минут
+
+### 1. Что сделано
+
+1. **Подключены 6 недостающих страниц amvgg** в `server/valuesService.js::AMVGG_EXTRA_PAGES`: `petwear` (251), `strollers` (76), `vehicles` (199), `toys` (149), `stickers` (110), `houses` (38) — всего **823 новых предмета**. У страниц плоская форма `{id,name,value,demand}` и та же шкала Baseless, поэтому `convertListItems` принял их без изменений: коэффициентов категорий у не-петов нет, все варианты (`noPot/r/f/fr`) равны `value`.
+2. **База выросла с 944 до `1 767` позиций**: `pet 805 · egg 44 · potion 10 · food 42 · gift 43 · petwear 251 · stroller 76 · vehicle 199 · toy 149 · sticker 110 · house 38`. Выделение зелий из `food` сохранено — **дублей `id` и дублей имени: 0**.
+3. **Сверка с живым `https://amvgg.com` — `0` расхождений**: петы 9 660 комбинаций (805 × 12 модификаторов) + не-петы 2 886 (962 × 3 режима через `window.WFL.formatModeValue`) = **12 546 проверок, 0 расхождений**.
+4. **Интервал автосинхронизации `REFRESH_MS` = 30 минут** (было 24 ч). `RETRY_MS` остался 30 мин. Защита сохранена: `refreshInFlight` не даёт параллельным вызовам стартовать дважды, ошибка сети не перезаписывает кэш (срабатывает `previousCategoryItems` на каждую страницу отдельно), `timer.unref()` — таймер не держит процесс.
+5. **Клиент подтягивает свежие цены сам** (`client/renderer/wfl-ui.js`): `VALUES_REFRESH_MS = 30 мин`, `MIN_REFETCH_MS = 5 мин` — троттлинг, чтобы переключение вкладок не спамило `/api/values`. Первый запрос при `init()` идёт с `{force:true}`; кэш из `localStorage` применяется только когда база ещё пуста, поэтому повторный `loadValues()` не мигает старыми ценами.
+6. **Иконки**: `server/iconIndexService.js` подхватывает новые 823 записи автоматически (индексирует только те, чей `id`/`name`/`category` изменились), старт не блокирует (`firstDelayMs` = 5 с, `unref`), при `VALUES_DISABLE_REMOTE=1`/`ICONS_DISABLE_REMOTE=1` работает на кэше — офлайн-режим не ломается.
+7. **Эталоны (живой amvgg.com, 2026-12-04):** Candy Cannon `1.3` Baseless = `185.9` RP; Rainbow Rattle `11.75` Baseless; Panda Cap `8.5` = `1215.5` RP; Neon Black Scooter `2.5` = `357.5` RP.
+8. **Важно про Candyfloss Chick и Alpaca.** В задаче были указаны `17.45` и `28.15` RP, но такой цифры на amvgg нет: no-pot считается коэффициентом категории, и калькулятор отдаёт **Candyfloss Chick [No Pot] = 0.125 Baseless = `17.9` RP** (cat 71, 0.1325 × 0.79) и **Alpaca [No Pot] = `29.9` RP** (amvgg перевёл его из cat 73 в **cat 79** во время этой задачи: 0.215 × 0.97 = 0.209, × 143 = 29.9). Подгонки под ошибочные цифры 17.45/28.15 не делалось — источником истины принят живой amvgg.com, и сервер просто подхватил смену категории при следующей синхронизации.
+9. **Тесты.** `client/test-value-mode.js` — блок «1c»: расчёт четырёх не-петов в трёх режимах, поиск WFL по новым категориям, отсутствие дублей `id`, `items.length === 1767`, эталоны Candyfloss Chick/Alpaca. `server/test-values.js::testExtraCategories()` — 11 категорий, Candy Cannon `1.3`/`185.9`, Rainbow Rattle `11.75`, Panda Cap `1215.5`, 9 доп. страниц amvgg. `client/test-item-visuals.js` — тест «каталог грузится при init» обновлён под `loadValues({force:true})` + `startValuesRefresh()`.
+10. **Проверки:** `node tools/overlay-geometry-check.js` — exit 0; `npm --prefix client test` — exit 0; `cd server && VALUES_DISABLE_REMOTE=1 npm test` — exit 0 (`1767 items, 11 categories`).
+
+11. **Сканер трейда: фильтр по допустимым категориям** (`client/tradeScanner.js`). После расширения базы иконки новых категорий (Igloo Home [house], Bathtub [vehicle], стикеры) стали занимать второе место при матчинге настоящих петов: gap падал до 0.015–0.019, ниже `MATCH_MARGIN = 0.02` при `score < 0.76`, и сканер честно отбрасывал верного пета как спорного — калибровочный кадр `Screenshot_32.jpg` читал 4 позиции вместо 6. Теперь `scan()` фильтрует индекс по `{pet, egg, potion, food}` **до** скоринга: в трейд-окне других предметов не бывает. Результат на 944 старых и 1 766 новых иконках идентичен (offer 4 / want 2).
+### 2. Сборка
+
+- Файл: `client/dist/rel944/Voxly-Overlay.exe`
+
+---
+
 ## 2026-12-04 — v0.9.43: исправлен двойной пересчёт значений Ride Pot и Frost в WFL-калькуляторе
 
 ### 1. Что сделано
