@@ -295,10 +295,17 @@
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'pet-hunt-result';
+      // 0.9.32: мини-иконка пета слева от названия — тот же источник URL, что в
+      // пикере WFL и в чате (VoxlyItemVisuals), с fallback-цепочкой и скрытием
+      // картинки, если у редкого предмета нет ни одного ассета.
+      const main = document.createElement('span');
+      main.className = 'pet-hunt-result-main';
+      appendResultIcon(main, item);
       const name = document.createElement('span');
       name.className = 'pet-hunt-result-name';
       name.textContent = item.name;
-      row.appendChild(name);
+      main.appendChild(name);
+      row.appendChild(main);
       const ru = Array.isArray(item.ruNames) ? item.ruNames.find((t) => /[а-я]/i.test(t)) : '';
       if (ru) {
         const tag = document.createElement('span');
@@ -311,6 +318,35 @@
       });
       box.appendChild(row);
     }
+  }
+
+  /** Мини-иконка предмета перед названием (0.9.32). */
+  function appendResultIcon(parent, item) {
+    const visuals = window.VoxlyItemVisuals;
+    if (!visuals || typeof visuals.iconFor !== 'function') return;
+    let icon = null;
+    try {
+      icon = visuals.iconFor(item);
+    } catch (err) {
+      icon = null;
+    }
+    const src = icon && icon.url
+      ? icon.url
+      : (typeof visuals.getItemIconUrl === 'function' ? visuals.getItemIconUrl(item) : null);
+    if (!src) return;
+    const img = document.createElement('img');
+    img.className = 'pet-hunt-result-icon';
+    img.alt = '';
+    img.draggable = false;
+    img.loading = 'eager';
+    img.decoding = 'async';
+    if (typeof visuals.applyIconToImg === 'function') {
+      visuals.applyIconToImg(img, icon);
+    } else {
+      img.addEventListener('error', () => { img.hidden = true; });
+      img.src = src;
+    }
+    parent.appendChild(img);
   }
 
   /* ===== Матчинг входящих сообщений ======================================= */

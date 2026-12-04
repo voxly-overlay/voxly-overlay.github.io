@@ -10,17 +10,27 @@
 <body>
   <div class="overlay-window" id="overlay">
     <div class="overlay-header">
-      <div class="server-badge">
-        <span class="dot" id="statusDot"></span>
-        <span class="server-text" id="serverText">Voxly • Подключение...</span>
+      <div class="holo-brand">
+        <span class="orb" id="statusDot"></span>
+        <span class="holo-title">Voxly</span>
+        <span class="holo-ver" id="holoVersion">v0.0.0</span>
       </div>
-      <div class="header-controls">
-        <button type="button" id="btnDiscord" class="discord-btn" title="Discord-сервер Voxly">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.5A18.7 18.7 0 0 0 15.8 3.2l-.3.6a14 14 0 0 1 4 1.3 13.6 13.6 0 0 0-11-.4l-.3-.9A18.7 18.7 0 0 0 3.7 4.5C.9 8.8.3 13.2.7 17.5a18.9 18.9 0 0 0 5.7 2.9l.7-1.2a12 12 0 0 1-1.9-.9l.5-.4a13.4 13.4 0 0 0 11.6 0l.5.4a12 12 0 0 1-1.9.9l.7 1.2a18.9 18.9 0 0 0 5.7-2.9c.5-5-.7-9.3-3.5-13zM8.7 14.9c-1.1 0-2-1-2-2.2s.9-2.2 2-2.2 2 1 2 2.2-.9 2.2-2 2.2zm6.6 0c-1.1 0-2-1-2-2.2s.9-2.2 2-2.2 2 1 2 2.2-.9 2.2-2 2.2z"/></svg>
+      <div class="holo-counters" id="holoCounters">
+        <span class="holo-sep" aria-hidden="true"></span>
+        <span class="holo-count">Сервер: <b id="holoServerCount">1</b></span>
+        <span class="holo-sep" aria-hidden="true"></span>
+        <span class="holo-count">Онлайн: <b id="holoOnlineCount">1</b></span>
+      </div>
+      <div class="holo-actions">
+        <button type="button" id="btnShop" class="holo-btn holo-shop" title="Магазин / VIP-подписка" aria-label="Магазин">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
         </button>
-        <button type="button" id="btnTrader" class="trader-btn" title="Статус TRADER (VIP)">VIP</button>
-        <button type="button" id="btnSettings" class="settings-btn" title="Настройки рамки ника и звука">⚙️</button>
-        <button type="button" id="btnCollapse" title="Свернуть">▲</button>
+        <button type="button" id="btnSettings" class="holo-btn holo-settings" title="Настройки рамки ника и звука" aria-label="Настройки">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        </button>
+        <button type="button" id="btnCollapse" class="holo-btn holo-collapse" title="Свернуть" aria-label="Свернуть">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path id="btnCollapseIcon" d="M6 15l6-6 6 6"/></svg>
+        </button>
       </div>
     </div>
 
@@ -140,7 +150,7 @@
 
     <div class="pet-hunt" id="petHunt" hidden>
       <div class="pet-hunt-head">
-        <span class="pet-hunt-title">🔍 Охота за петом VIP</span>
+        <span class="pet-hunt-title">🔍 Охота за петом</span>
         <span class="pet-hunt-vip" id="petHuntVip" title="Доступно со статусом TRADER (VIP)">VIP</span>
         <label class="pet-hunt-sound" id="petHuntSoundWrap" title="Звуковой сигнал при совпадении">
           <input type="checkbox" id="petHuntSound" checked>
@@ -171,6 +181,13 @@
       </div>
       <input type="text" id="msgInput" maxlength="200" autocomplete="off" placeholder="Написать в чат (ссылки и мат запрещены)...">
       <button type="button" id="btnSend">➤</button>
+    </div>
+
+    <div class="overlay-footer" id="overlayFooter">
+      <button type="button" class="footer-discord" id="btnDiscord" title="Discord-сервер Voxly">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.5A18.7 18.7 0 0 0 15.8 3.2l-.3.6a14 14 0 0 1 4 1.3 13.6 13.6 0 0 0-11-.4l-.3-.9A18.7 18.7 0 0 0 3.7 4.5C.9 8.8.3 13.2.7 17.5a18.9 18.9 0 0 0 5.7 2.9l.7-1.2a12 12 0 0 1-1.9-.9l.5-.4a13.4 13.4 0 0 0 11.6 0l.5.4a12 12 0 0 1-1.9.9l.7 1.2a18.9 18.9 0 0 0 5.7-2.9c.5-5-.7-9.3-3.5-13zM8.7 14.9c-1.1 0-2-1-2-2.2s.9-2.2 2-2.2 2 1 2 2.2-.9 2.2-2 2.2zm6.6 0c-1.1 0-2-1-2-2.2s.9-2.2 2-2.2 2 1 2 2.2-.9 2.2-2 2.2z"/></svg>
+        <span>Discord</span>
+      </button>
     </div>
 
     <div class="trader-modal" id="traderModal">

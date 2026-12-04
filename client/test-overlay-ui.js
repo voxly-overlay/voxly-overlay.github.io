@@ -24,8 +24,8 @@ function assertMatch(source, pattern, message, options) {
 
 assertMatch(mainJs, /const OFFSET_X = 14;/, 'overlay must sit at offsetX = 14');
 assertMatch(mainJs, /const OFFSET_Y = 62;/, 'overlay must sit at offsetY = 62');
-assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 508;/,
-  '0.9.31: WFL base height is 508 px (507 px content + compact ~7 px gap above the footer)');
+assertMatch(mainJs, /const WFL_OVERLAY_HEIGHT = 532;/,
+  '0.9.32: WFL base height is 532 px (507 px WFL content + 24 px Discord footer + compact gap)');
 assertMatch(mainJs, /const WFL_HINT_HEIGHT = 30;/,
   '0.9.29: the dynamic black-theme hint reserves its own 30 px when visible');
 assertMatch(mainJs, /function setOverlayExpanded\(expanded\)/, 'main must resize on WFL toggle');
@@ -49,22 +49,32 @@ assertMatch(wflUiJs, /'wfl-tag wfl-tag-f', 'F'/, 'F must be its own badge');
 assertMatch(wflUiJs, /'wfl-tag wfl-tag-r', 'R'/, 'R must be its own badge');
 assert.ok(!/wfl-tag-pot/.test(wflUiJs), 'the merged FR badge must be gone');
 
-// 0.7.5: the header carries the app version, the per-room count and the
-// app-wide online count on one line next to VIP / collapse.
-assertMatch(appJs, /Voxly v\$\{state\.version\} • Сервер: \$\{roomCount\} \| Онлайн: \$\{totalOnline\}/, 'header must show version, room count and total online');
+// 0.7.5 / 0.9.32: Holo-шапка — версия и счётчики выводятся в свои элементы
+// (#holoVersion, #holoServerCount, #holoOnlineCount), а не одной строкой.
 assertMatch(appJs, /const totalOnline = Math\.max\(roomCount, Number\(state\.totalOnline\) \|\| 0\);/, 'total online must never drop below the room count');
 assertMatch(appJs, /totalOnline: 1,/, 'state must track the app-wide online count');
 assertMatch(appJs, /state\.totalOnline = Number\(data\.totalOnline\)/, 'online_count must carry totalOnline');
 assertMatch(appJs, /on\('joined', \(data\) => \{\s*if \(data && Number\(data\.totalOnline\) > 0\) state\.totalOnline/, 'joined must carry totalOnline');
 assertMatch(appJs, /function appVersion\(\)/, 'renderer must resolve the app version');
 assertMatch(appJs, /await window\.chatAPI\.getConfig\(\)[\s\S]{0,160}state\.version = String\(config\.version\)/, 'init must refine the version from app:get-config');
-assertMatch(css, /\.server-text \{[^}]*font-size: 10\.5px;/, 'the header line must use the compact 10.5 px size (fits 380 px with the ⚙️ button)');
-assertMatch(css, /\.server-text \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/, 'the header line must stay one clipped row');
+assertMatch(appJs, /if \(server\) server\.textContent = String\(roomCount\)/, 'Holo header must render the server counter');
+assertMatch(appJs, /if \(online\) online\.textContent = String\(totalOnline\)/, 'Holo header must render the online counter');
+assertMatch(appJs, /if \(version\) version\.textContent = state\.connected \? `v\$\{state\.version\}`/, 'Holo header must render the version');
 assertMatch(css, /\.overlay-header \{[^}]*flex-wrap: nowrap;/, 'the header must never wrap');
+assertMatch(css, /\.overlay-header \{[^}]*background: #12121a;/, '0.9.32: the Holo header keeps the #12121a plate');
+assertMatch(css, /\.overlay-header \{[^}]*flex-wrap: nowrap;[\s\S]{0,400}?-webkit-app-region: drag;/, 'the Holo header plate stays draggable');
+assertMatch(css, /\.holo-actions \{[^}]*gap: 4px;[\s\S]{0,120}-webkit-app-region: no-drag;/, 'header buttons must opt out of dragging');
+assertMatch(css, /\.overlay-header::before \{[\s\S]{0,260}linear-gradient\(135deg, #a3e635, #22d3ee, #a855f7, #a3e635\)/, '0.9.32: the header carries the animated holo gradient border');
 
-// 0.8.1: ⚙️ settings button in the header, frame picker + pet-hunt sound in its own modal.
+// 0.8.1 / 0.9.32: ⚙️-кнопка стала SVG-иконкой в Holo-стиле, модалка та же.
 assertMatch(html, /id="btnSettings"[^>]*title="Настройки рамки ника и звука"/, 'header must carry the ⚙️ settings button');
-assertMatch(css, /\.header-controls #btnCollapse \{[^}]*width: 24px;/, 'collapse button must stay 24 px so the header fits 380 px');
+assertMatch(html, /id="btnSettings" class="holo-btn holo-settings"/, '0.9.32: the settings button uses the holo-btn style');
+assertMatch(css, /\.holo-btn \{[^}]*width: 30px;[^}]*height: 30px;/, '0.9.32: holo buttons are 30×30 px');
+assertMatch(css, /\.holo-btn \{[^}]*border-radius: 9px;[^}]*background: #18181f;[^}]*border: 1px solid #27272a;/, '0.9.32: holo buttons keep the approved plate/border spec');
+assertMatch(html, /id="btnCollapse" class="holo-btn holo-collapse"/, '0.9.32: the collapse arrow uses the holo-btn style');
+assertMatch(html, /id="btnCollapseIcon" d="M6 15l6-6 6 6"/, '0.9.32: the collapse arrow is an SVG chevron');
+assertMatch(appJs, /icon\.setAttribute\('d', isCollapsed \? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'\)/, '0.9.32: the arrow flips between ▲ and ▼ on collapse');
+assertMatch(css, /\.holo-collapse svg \{[^}]*transition: transform 0\.25s ease;/, '0.9.32: the arrow direction change is animated');
 assertMatch(html, /id="settingsModal"/, 'renderer must ship the ⚙️ settings modal');
 assertMatch(html, /id="settingsSoundToggle"/, 'settings modal must expose the pet-hunt sound switch');
 const settingsModalHtml = html.slice(html.indexOf('id="settingsModal"'), html.indexOf('id="reportModal"'));
@@ -343,16 +353,14 @@ const budget = 38  // .overlay-header
   + 4              // gap between .wfl-chips and «+ Добавить»
   + 6              // .wfl-add margin-top
   + 26             // «+ Добавить» height
-  + 8;             // .wfl-panel padding top + bottom
-assert.strictEqual(budget, 507, `0.9.31: the WFL content budget is 507 px (${budget})`);
-assert.ok(508 - budget >= 0,
-  `0.9.31: «+ Добавить» fits fully in the base window (${508 - budget})`);
-// 0.9.31: зазор до «Спросить в трейд-чате» компактный: 6-8 px вместо пустоты 25 px.
-assert.ok(508 - budget >= 1 && 508 - budget <= 8,
-  `0.9.31: the gap above the footer stays compact at 6-8 px (${508 - budget})`);
+  + 8              // .wfl-panel padding top + bottom
+  + 24;            // 0.9.32: .overlay-footer (Discord) height 24, padding inside
+assert.strictEqual(budget, 531, `0.9.32: the WFL content budget incl. the Discord footer is 531 px (${budget})`);
+assert.ok(532 - budget >= 1 && 532 - budget <= 8,
+  `0.9.32: «+ Добавить» and the Discord footer fit with a compact 1-8 px gap (${532 - budget})`);
 // Плашка о теме (30 px) должна помещаться в этот запас даже без доп. роста окна.
-assert.strictEqual(508 - budget + 30, 31,
-  '0.9.31: the theme hint adds its own 30 px on top of the base height');
+assert.strictEqual(532 - budget + 30, 31,
+  '0.9.32: the theme hint adds its own 30 px on top of the base height');
 // 4) 0.9.30 — Автоскан по кнопке: чекбокса фонового «Авто» нет, кнопка делает
 //    разовый свежий снимок со сбросом кэша и подписи прошлого результата.
 assertMatch(html, /id="btnScanTrade"[^>]*>⚡ Автоскан</, '0.9.30: the scan button is renamed to «Автоскан»');
@@ -380,3 +388,52 @@ assertMatch(wflUiJs, /PANEL_NOT_GRAY/, '0.9.30: the hint still reacts to a non-g
 assertMatch(wflUiJs, /data\.state === 'idle'\) setAutoStatus\(''\)/, '0.9.30: idle monitor states keep the status row quiet');
 
 console.log('[test] 0.9.30: limit /9, dynamic theme hint and a fully visible WFL bottom OK');
+
+// ===== 0.9.32: Holo-шапка, Магазин, Discord-футер, охота за петом, трей =====
+// 1) Шапка: кнопки Магазин/Настройки/Свернуть, старых кнопок нет.
+assertMatch(html, /id="btnShop" class="holo-btn holo-shop"/, '0.9.32: the shop button lives in the header');
+assertMatch(html, /id="btnShop"[\s\S]{0,400}M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z/, '0.9.32: the shop button uses the shopping-bag icon');
+assertMatch(html, /Данные|btnTrader|VIP ✓/, '0.9.32: the old VIP ✓ header button is gone', { negate: true });
+assertMatch(html, /class="dot"|class="server-badge"/, '0.9.32: the old header badge/brand blocks are gone', { negate: true });
+assertMatch(html, /class="header-controls"/, '0.9.32: old header-controls block is gone', { negate: true });
+assertMatch(css, /\.holo-shop:hover \{[\s\S]{0,160}color: #22d3ee;/, '0.9.32: the shop hover highlight is cyan');
+assertMatch(css, /\.holo-settings:hover \{[\s\S]{0,200}color: #a855f7;[\s\S]{0,160}transform: rotate\(35deg\);/, '0.9.32: the gear highlight is violet and it rotates on hover');
+assertMatch(css, /\.orb \{[^}]*animation: orb-pulse 2s/, '0.9.32: the status dot pulses');
+assertMatch(css, /\.holo-sep \{[^}]*background: #27272a;/, '0.9.32: counters are split by 1 px #27272a separators');
+assertMatch(css, /\.holo-title \{[\s\S]{0,200}-webkit-background-clip: text;/, '0.9.32: the Voxly wordmark is a gradient');
+assertMatch(appJs, /\$\('btnShop'\)\.addEventListener\('click', openTraderModal\)/, '0.9.32: the shop button opens the subscription/VIP modal');
+assertMatch(appJs, /function updateTraderButton\(\) \{[\s\S]{0,300}\$\('btnShop'\)/, '0.9.32: VIP status is mirrored onto the shop button');
+
+// 2) Discord — в нижнем футере, не в шапке; высоты учитывают футер.
+const headerHtml = html.slice(html.indexOf('<div class="overlay-header">'), html.indexOf('class="update-banner"'));
+assert.ok(!/btnDiscord/.test(headerHtml), '0.9.32: the Discord button is no longer in the header');
+assertMatch(html, /<div class="overlay-footer" id="overlayFooter">[\s\S]{0,600}id="btnDiscord"[\s\S]{0,900}<span>Discord<\/span>/, '0.9.32: the footer carries the Discord button + label');
+assertMatch(css, /\.overlay-footer \{[^}]*height: 24px;/, '0.9.32: the footer is 24 px tall');
+assertMatch(css, /\.footer-discord svg \{[^}]*width: 13px;/, '0.9.32: the footer Discord icon is 13 px');
+assertMatch(css, /\.overlay-window\.collapsed \.overlay-footer,/, '0.9.32: the footer hides in the collapsed header-only mode');
+assertMatch(appJs, /\$\('btnDiscord'\)\.addEventListener\('click', openDiscordInvite\)/, '0.9.32: the footer Discord button still opens the invite');
+assertMatch(mainJs, /const OVERLAY_HEIGHT = 374;/, '0.9.32: chat window is 374 px (350 + 24 px footer)');
+assertMatch(mainJs, /const TRADE_OVERLAY_HEIGHT = 534;/, '0.9.32: trade tab is 534 px (510 + 24 px footer)');
+
+// 3) Охота за петом: красный крестик, иконки, без дубля VIP.
+assertMatch(html, /<span class="pet-hunt-title">🔍 Охота за петом<\/span>/, '0.9.32: the pet-hunt title has no textual VIP');
+assertMatch(html, /pet-hunt-title">[^<]*VIP/, '0.9.32: no VIP word inside the pet-hunt title', { negate: true });
+assertMatch(css, /#petHuntSearchClose \{[\s\S]{0,400}color: #ef4444;/, '0.9.32: the search close cross is red');
+assertMatch(css, /#petHuntSearchClose:hover \{[\s\S]{0,200}background: #ef4444;/, '0.9.32: the close cross turns solid red on hover');
+const petHuntUiJs = fs.readFileSync(path.join(__dirname, 'renderer', 'pet-hunt-ui.js'), 'utf8');
+assert.match(petHuntUiJs, /function appendResultIcon\(parent, item\)/, '0.9.32: search results render pet icons');
+assert.match(petHuntUiJs, /visuals\.iconFor\(item\)/, '0.9.32: the icon URL comes from VoxlyItemVisuals (AMVGG assets)');
+assert.match(petHuntUiJs, /visuals\.applyIconToImg\(img, icon\)/, '0.9.32: icons use the shared fallback chain');
+assert.match(petHuntUiJs, /img\.addEventListener\('error', \(\) => \{ img\.hidden = true; \}\)/, '0.9.32: a missing asset hides the icon instead of a broken image');
+assert.match(css, /\.pet-hunt-result-icon \{[^}]*width: 18px;/, '0.9.32: the mini icon is 18×18 px');
+
+// 4) Свёрнутое окно Roblox -> оверлей в трей, разворот -> обратно.
+assert.match(mainJs, /let robloxMinimizedHidden = false;/, '0.9.32: main tracks the auto-tray state');
+assert.match(mainJs, /const robloxMinimized = !!\(t && robloxState\.minimized\);/, '0.9.32: a minimized Roblox (IsIconic) drives the tray hide');
+assert.match(mainJs, /robloxMinimizedHidden = true;[\s\S]{0,240}mainWindow\.hide\(\);/, '0.9.32: the overlay hides to the tray while Roblox is minimized');
+assert.match(mainJs, /else if \(robloxMinimizedHidden\) \{\s*robloxMinimizedHidden = false;/, '0.9.32: restoring the game window re-arms the overlay');
+assert.match(mainJs, /function restoreOverlayFromTray\(\)/, '0.9.32: main exposes manual restore from the tray');
+assert.match(mainJs, /tray\.on\('click', \(\) => restoreOverlayFromTray\(\)\)/, '0.9.32: a tray click restores the overlay');
+assert.match(mainJs, /label: 'Показать оверлей'/, '0.9.32: the tray menu carries «Показать оверлей»');
+
+console.log('[test] 0.9.32: Holo header, shop button, Discord footer, pet-hunt icons and tray auto-hide OK');

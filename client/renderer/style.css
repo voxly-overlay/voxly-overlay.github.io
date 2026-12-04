@@ -51,6 +51,7 @@ body {
 .overlay-window.collapsed .chat-messages,
 .overlay-window.collapsed .chat-input-area,
 .overlay-window.collapsed .wfl-panel,
+.overlay-window.collapsed .overlay-footer,
 .overlay-window.collapsed .trader-modal,
 .overlay-window.collapsed .report-modal,
 .overlay-window.collapsed .update-banner {
@@ -63,18 +64,41 @@ body {
 
 /* Шапка */
 .overlay-header {
+  position: relative;
   display: flex;
   flex-wrap: nowrap;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 10px;
+  gap: 6px;
+  padding: 4px 8px;
   height: 38px;
-  background: rgba(255, 255, 255, 0.05);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #12121a;
   border-radius: 12px 12px 0 0;
   font-size: 12px;
   flex-shrink: 0;
-  -webkit-app-region: no-drag;
+  overflow: hidden;
+  -webkit-app-region: drag;
+}
+
+/* Тонкая анимированная градиентная обводка шапки (Holo) */
+.overlay-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, #a3e635, #22d3ee, #a855f7, #a3e635);
+  background-size: 300% 300%;
+  animation: holo-border 8s linear infinite;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+@keyframes holo-border {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 300% 50%; }
 }
 
 .overlay-header,
@@ -138,150 +162,160 @@ body {
   cursor: default;
 }
 
-.server-badge {
+/* ===== Holo-шапка: бренд, счётчики, кнопки ============================== */
+
+.holo-brand {
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #a3e635;
-  font-weight: 600;
+  flex-shrink: 0;
   min-width: 0;
-  flex: 1;
 }
 
-/* Voxly v0.7.5 • Сервер: N | Онлайн: N — одна строка рядом с VIP/⚙️/▲ */
-.server-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #f1f5f9;
-  font-size: 10.5px;
+/* Пульсирующий индикатор статуса */
+.orb {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a3e635;
+  box-shadow: 0 0 6px #a3e635;
+  flex-shrink: 0;
+  animation: orb-pulse 2s ease-in-out infinite;
+}
+
+.orb.offline {
+  background: #64748b;
+  box-shadow: none;
+  animation: none;
+}
+
+@keyframes orb-pulse {
+  0%, 100% { box-shadow: 0 0 4px #a3e635; opacity: 1; }
+  50% { box-shadow: 0 0 10px #a3e635, 0 0 16px rgba(163, 230, 53, 0.45); opacity: 0.72; }
+}
+
+.holo-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
   line-height: 1;
-  letter-spacing: -0.2px;
+  background: linear-gradient(135deg, #a3e635, #22d3ee, #a855f7);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  white-space: nowrap;
+}
+
+.holo-ver {
+  color: #71717a;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.holo-counters {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.holo-sep {
+  width: 1px;
+  height: 12px;
+  background: #27272a;
+  flex-shrink: 0;
+}
+
+.holo-count {
+  color: #a1a1aa;
+  font-size: 9.5px;
+  line-height: 1;
+  letter-spacing: -0.1px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.dot {
-  width: 8px;
-  height: 8px;
-  background: #a3e635;
-  border-radius: 50%;
-  box-shadow: 0 0 6px #a3e635;
-  flex-shrink: 0;
+.holo-count b {
+  color: #e4e4e7;
+  font-weight: 700;
 }
 
-.dot.offline {
-  background: #64748b;
-  box-shadow: none;
-}
-
-.header-controls {
+.holo-actions {
   display: flex;
-  gap: 3px;
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
-  margin-left: 6px;
   -webkit-app-region: no-drag;
 }
 
-.header-controls button {
-  background: rgba(255, 255, 255, 0.08);
-  border: none;
-  color: #ddd;
-  width: 28px;
-  height: 24px;
-  display: flex;
+.holo-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: 9px;
+  background: #18181f;
+  border: 1px solid #27272a;
+  color: #a1a1aa;
   cursor: pointer;
-  font-size: 12px;
-  transition: background 0.15s, color 0.15s;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
   -webkit-app-region: no-drag;
 }
 
-.header-controls button:hover {
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
-}
-
-/* Компактная кнопка Discord в шапке: 24x24, не ломает 380 px строку */
-.header-controls .discord-btn {
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: #5865f2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 8px rgba(88, 101, 242, 0.3);
-}
-
-.header-controls .discord-btn svg {
-  width: 15px;
-  height: 15px;
-  fill: #ffffff;
+.holo-btn svg {
+  width: 16px;
+  height: 16px;
   display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.header-controls .discord-btn:hover {
-  background: #4752c4;
-  color: #fff;
-  filter: brightness(1.05);
+.holo-shop:hover {
+  color: #22d3ee;
+  border-color: rgba(34, 211, 238, 0.55);
+  background: rgba(34, 211, 238, 0.12);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.28);
 }
 
-/* Компактная кнопка сворачивания ▲ — 24 px, вся шапка держится в 380 px */
-.header-controls #btnCollapse {
-  width: 24px;
-  min-width: 24px;
-  padding: 0;
+/* Магазин активен, когда у пользователя есть VIP */
+.holo-shop.active {
+  color: #22d3ee;
+  border-color: rgba(34, 211, 238, 0.45);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.22) inset;
 }
 
-/* Компактная кнопка VIP в шапке (фирменный статус TRADER) */
-.header-controls .trader-btn {
-  width: auto;
-  min-width: 34px;
-  height: 24px;
-  padding: 0 6px;
-  border: none;
-  border-radius: 6px;
-  background: linear-gradient(90deg, #f59e0b, #ef4444);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.6px;
-  line-height: 1;
-  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.25);
+.holo-settings:hover {
+  color: #a855f7;
+  border-color: rgba(168, 85, 247, 0.55);
+  background: rgba(168, 85, 247, 0.12);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.28);
+  transform: rotate(35deg);
 }
 
-.header-controls .trader-btn:hover {
-  background: linear-gradient(90deg, #f59e0b, #ef4444);
-  filter: brightness(1.1);
-  color: #fff;
+.holo-settings {
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease,
+    box-shadow 0.15s ease, transform 0.35s ease;
 }
 
-.header-controls .trader-btn.active {
-  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55), 0 2px 10px rgba(239, 68, 68, 0.35);
+.holo-collapse:hover {
+  color: #a3e635;
+  border-color: rgba(163, 230, 53, 0.5);
+  background: rgba(163, 230, 53, 0.1);
 }
 
-/* Компактная кнопка настроек ⚙️ в шапке — в стиле кнопки сворачивания */
-.header-controls .settings-btn {
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.header-controls .settings-btn:hover {
-  filter: brightness(1.15);
+.holo-collapse svg {
+  transition: transform 0.25s ease;
 }
 
 /* Тонкий тёмный скроллбар во всём приложении (вместо белой полосы Windows) */
@@ -527,6 +561,49 @@ body {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
+}
+
+/* ===== 0.9.32: нижний футер оверлея с Discord ============================ */
+
+.overlay-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px 4px;
+  flex-shrink: 0;
+}
+
+.footer-discord {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid #27272a;
+  border-radius: 7px;
+  background: #18181f;
+  color: #a1a1aa;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.footer-discord svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  fill: currentColor;
+}
+
+.footer-discord:hover {
+  color: #fff;
+  border-color: rgba(88, 101, 242, 0.65);
+  background: rgba(88, 101, 242, 0.22);
+  box-shadow: 0 0 10px rgba(88, 101, 242, 0.25);
 }
 
 .chat-input-area input {
@@ -2334,6 +2411,27 @@ body {
   cursor: pointer;
 }
 
+/* 0.9.32: крестик закрытия поиска — ярко-красный, чтобы был виден на тёмном фоне */
+#petHuntSearchClose {
+  align-self: flex-end;
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  border-radius: 6px;
+  color: #ef4444;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0 6px;
+  height: 18px;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#petHuntSearchClose:hover {
+  background: #ef4444;
+  color: #fff;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.55);
+}
+
 .pet-hunt-results {
   display: flex;
   flex-direction: column;
@@ -2359,6 +2457,30 @@ body {
 .pet-hunt-result:hover { border-color: rgba(251, 191, 36, 0.5); }
 .pet-hunt-result-name { font-weight: 600; }
 .pet-hunt-result-ru { color: #94a3b8; font-size: 9px; }
+
+/* 0.9.32: мини-иконка пета слева от названия в результатах поиска */
+.pet-hunt-result-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.pet-hunt-result-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pet-hunt-result-main .pet-hunt-result-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .pet-hunt-status { color: #64748b; font-size: 9px; }
 

@@ -36,7 +36,10 @@ function isAdoptMePlaceId(value) {
   return ADOPT_ME_PLACES.indexOf(String(value == null ? '' : value).trim()) !== -1;
 }
 const OVERLAY_WIDTH = 380;
-const OVERLAY_HEIGHT = 350;
+// 0.9.32: 350 -> 374. Нижний футер с Discord (.overlay-footer, 24 px:
+// height 24 при padding 0 8px 4px) стоит в потоке под полем ввода, поэтому
+// вкладка «Текущий сервер» выросла ровно на его высоту.
+const OVERLAY_HEIGHT = 374;
 // WFL needs the full 9-slot columns without scrolling: 350 -> 425 (0.7.4).
 // 0.8.6: +22 px for the Value Mode row (Frost | Ride Pot | Baseless) -> 447.
 // 0.9.26: 447 -> 512. Строки стали выше 22 px (иконка 14 px + бейджи), и при
@@ -66,13 +69,17 @@ const OVERLAY_HEIGHT = 350;
 //   + колонка: padding 8 + рамка 2 + шапка 13 + зазор 4 + список 206
 //   + зазор 4 + «+» 26 + margin-top 6  = 507 px. База 508 даёт зазор
 //   ~7 px до «Спросить в трейд-чате» вместо прежней пустой полосы ~25 px.
-const WFL_OVERLAY_HEIGHT = 508;
+// 0.9.32: 508 -> 532. Под панелью WFL появился нижний футер с Discord
+//   (.overlay-footer, 24 px) — он в потоке, поэтому бюджет стал 507 + 24 = 531,
+//   а база 532 сохраняет прежний компактный зазор 1-8 px до футера.
+const WFL_OVERLAY_HEIGHT = 532;
 // 0.9.29: высота динамической плашки «выберите чёрный цвет» (две строки 9 px
 // при padding 4+4 и рамке 1+1). Запрашивается только пока плашка видна.
 const WFL_HINT_HEIGHT = 30;
 // 0.9.19: «Общий Трейд-чат» просит 510 px — панель фильтра, «Охота за петом»
 // и строка чипов AMVGG. Только эта вкладка; server/wfl остаются компактными.
-const TRADE_OVERLAY_HEIGHT = 510;
+// 0.9.32: 510 -> 534 — плюс 24 px нижнего футера с Discord.
+const TRADE_OVERLAY_HEIGHT = 534;
 // Ручная высота: пользователь может растянуть окно (min 400, max 850).
 const MIN_OVERLAY_HEIGHT = 400;
 const MAX_OVERLAY_HEIGHT = 850;
@@ -109,6 +116,9 @@ let iconClient = null;
 let logState = null;
 let robloxState = { found: false };
 let overlayVisible = false;
+// 0.9.32: пока окно Roblox свёрнуто в панель задач (IsIconic), оверлей уходит в
+// трей. Состояние (соединение, чат, вкладки) не теряется — окно просто скрыто.
+let robloxMinimizedHidden = false;
 let overlayAllowed = false;
 let collapsed = false;
 let wflExpanded = false;
@@ -644,6 +654,27 @@ function updateOverlayVisibility() {
     // если он сам в фокусе — иначе висящая панель над рабочим столом.
     s = t && !robloxState.minimized &&
       !!(IGNORE_FOCUS_FOR_TESTS || robloxState.focused || o || robloxState.helperForeground);
+  // 0.9.32: авто-сворачивание в трей — окно Roblox свёрнуто (IsIconic), оверлей
+  // прячем и помечаем, что сделали это автоматически. Вернули окно игры —
+  // снимаем пометку и показываем оверлей снова (позицию пересчитаем ниже).
+  const robloxMinimized = !!(t && robloxState.minimized);
+  if (robloxMinimized) {
+    if (!robloxMinimizedHidden) {
+      robloxMinimizedHidden = true;
+      overlayAllowed = false;
+      console.log('[overlay] окно Roblox свёрнуто — оверлей в трей');
+      if (overlayVisible) {
+        overlayVisible = false;
+        mainWindow.hide();
+        send('overlay:visible', { visible: false, adoptMe: e, trayMinimized: true });
+      }
+      updateTrayMenu();
+      return;
+    }
+  } else if (robloxMinimizedHidden) {
+    robloxMinimizedHidden = false;
+    console.log('[overlay] окно Roblox восстановлено — возвращаю оверлей');
+  }
   if (((overlayAllowed = e && t), overlayAllowed && s)) {
     const i = computeOverlayPosition();
     (i && setOverlayPosition(i.x, i.y),
@@ -706,6 +737,34 @@ function handleLogSessionChange(previous, next) {
   }
   return restoreOverlayForSession();
 }
+/**
+ * 0.9.32: ручное восстановление оверлея из трея (клик по иконке / «Показать
+ * оверлей»). Работает и когда Roblox свёрнут: авто-сворачивание уже отработало
+ * один раз (robloxMinimizedHidden = true), повторного hide не будет, пока окно
+ * игры не развернут и не свернут снова. Подсказка в трее остаётся описанием
+ * скрытого окна, чтобы статус не расходился с картинкой.
+ */
+function restoreOverlayFromTray() {
+  if (!mainWindow || mainWindow.isDestroyed()) return !1;
+  if (!mainWindow.isVisible()) {
+    reassertOverlayTopMost();
+    const pos = computeOverlayPosition();
+    pos && setOverlayPosition(pos.x, pos.y);
+    overlayVisible = true;
+    mainWindow.showInactive();
+    sendCollapsedState();
+    send('overlay:visible', {
+      visible: true,
+      adoptMe: isAdoptMeActive(),
+      restored: true,
+      manual: true,
+    });
+  }
+  mainWindow.focus();
+  updateTrayMenu();
+  return !0;
+}
+
 function autostartTarget() {
   return autostart.resolveTargetExecutable(process.env, process.execPath);
 }
@@ -760,9 +819,16 @@ function updateTrayMenu() {
   let o = 'Adopt Me! не запущен';
   e && overlayVisible
     ? (o = 'Adopt Me! — оверлей на экране')
-    : e && t
-      ? (o = 'Adopt Me! — ожидание фокуса Roblox')
-      : e && (o = 'Adopt Me! — окно Roblox не найдено');
+    : robloxMinimizedHidden
+      ? (o = 'Оверлей в трее — окно Roblox свёрнуто')
+      : e && t
+        ? (o = 'Adopt Me! — ожидание фокуса Roblox')
+        : e && (o = 'Adopt Me! — окно Roblox не найдено');
+  // 0.9.32: ручное восстановление из трея при свёрнутом Roblox. Авто-сворачивание
+  // не отбирает это окно обратно: пока игра остаётся свёрнутой, повторного hide
+  // не будет (флаг robloxMinimizedHidden уже стоит), оверлей висит до
+  // следующего сворачивания/разворота окна Roblox.
+  const manualRestore = robloxMinimizedHidden;
   const s = t
       ? `Roblox client: ${robloxState.width}×${robloxState.height} @ ${robloxState.left},${robloxState.top}`
       : 'Roblox: не найден или свернут',
@@ -777,6 +843,11 @@ function updateTrayMenu() {
       },
       {
         type: 'separator',
+      },
+      {
+        label: 'Показать оверлей',
+        enabled: manualRestore || !overlayVisible,
+        click: () => restoreOverlayFromTray(),
       },
       {
         label: collapsed ? 'Развернуть чат' : 'Свернуть чат',
@@ -813,7 +884,11 @@ function createTray() {
     )),
     (tray = new Tray(t)),
     tray.setToolTip('Roblox RU Chat Overlay'),
+    // 0.9.32: клик по иконке в трее возвращает оверлей (ручное восстановление
+    // после авто-сворачивания или обычного скрытия).
+    tray.on('click', () => restoreOverlayFromTray()),
     tray.on('double-click', () => {
+      restoreOverlayFromTray();
       overlayVisible && toggleCollapse();
     }),
     updateTrayMenu());

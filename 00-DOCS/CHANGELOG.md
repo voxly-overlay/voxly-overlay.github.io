@@ -1,3 +1,43 @@
+## 2026-12-04 — v0.9.32: Holo-шапка с «Магазином», Discord в футере, охота за петом, авто-сворачивание в трей
+
+### 1. Что изменено
+
+1. **Holo-шапка (`client/renderer/index.html`, `client/renderer/style.css`, `client/renderer/app.js`).**
+   - Шапка переработана: плита `#12121a`, тонкая анимированная градиентная обводка `::before` (`linear-gradient(135deg, #a3e635, #22d3ee, #a855f7, #a3e635)`, `background-position` 0→300%, 8 s), пульсирующий индикатор статуса `.orb` (`@keyframes orb-pulse`), градиентный `Voxly`, `#holoVersion`, разделители `1px #27272a` и счётчики `Сервер: N` / `Онлайн: M` в своих элементах (`#holoServerCount`, `#holoOnlineCount`).
+   - `.holo-btn`: 30×30, `border-radius: 9px`, `background: #18181f`, `border: 1px solid #27272a`. `-webkit-app-region: drag` на шапке, `no-drag` на `.holo-actions` и кнопках.
+   - **Магазин** `#btnShop` заменил кнопку `VIP ✓`: SVG-сумка (`M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z`), голубая подсветка `#22d3ee`, открывает существующий `#traderModal`; статус VIP — класс `.active` + `title` с датой окончания (текста «VIP ✓» в шапке больше нет).
+   - **Настройки** `#btnSettings` — SVG-шестерёнка вместо эмодзи, фиолетовая подсветка `#a855f7` и `transform: rotate(35deg)` при наведении.
+   - **Свернуть** `#btnCollapse` — SVG-шеврон `#btnCollapseIcon` (`M6 15l6-6 6 6` / `M6 9l6 6 6-6`), смена направления плавная (`transition: transform 0.25s`).
+   - `updateHeader()` переписан на отдельные элементы; `applyCollapsed()` меняет `d` у шеврона вместо текста ▲/▼.
+
+2. **Discord переехал в нижний футер (`index.html`, `style.css`, высоты в `client/main.js`).**
+   - Кнопка Discord удалена из шапки; добавлен `.overlay-footer` (24 px) под полем ввода с `#btnDiscord` (SVG-иконка 13 px + надпись `Discord`, hover — `#5865f2`). Футер скрывается в свёрнутом режиме.
+   - Высоты: `OVERLAY_HEIGHT` 350 → **374**, `WFL_OVERLAY_HEIGHT` 508 → **532**, `TRADE_OVERLAY_HEIGHT` 510 → **534** (ровно +24 px футера). Бюджет WFL стал 531 px (507 + 24), зазор до футера — 1–8 px, «+ Добавить» и кнопка «Спросить в трейд-чате» видны целиком.
+
+3. **Блок «Охота за петом» (`index.html`, `style.css`, `client/renderer/pet-hunt-ui.js`).**
+   - Крестик закрытия поиска `#petHuntSearchClose` — ярко-красный (`#ef4444`, рамка/фон `rgba(239,68,68,.18)`, заливка `#ef4444` при hover).
+   - В результатах поиска появились мини-иконки 18×18 (`appendResultIcon`): URL из `VoxlyItemVisuals.iconFor()` (копия AMVGG через сервер + hotlink + плашка зелий), цепочка через `applyIconToImg()`, при отсутствии ассета картинка скрывается (`img.hidden = true`), название в отдельном `.pet-hunt-result-main` с ellipsis.
+   - Из заголовка убран текстовый `VIP` — остался только оранжевый бейдж `#petHuntVip`.
+
+4. **Авто-сворачивание оверлея в трей (`client/main.js`).**
+   - `robloxMinimizedHidden`: когда окно Roblox свёрнуто (`IsIconic` → `robloxState.minimized`), оверлей один раз уходит в трей (`mainWindow.hide()`), сокет и состояние чата не трогаются. Разворот окна игры снимает флаг и возвращает оверлей с пересчётом позиции.
+   - Ручное восстановление: `restoreOverlayFromTray()` — клик по иконке в трее, пункт меню «Показать оверлей», двойной клик. Пока игра остаётся свёрнутой, повторного авто-скрытия нет; статус в трее — «Оверлей в трее — окно Roblox свёрнуто».
+
+5. **Тесты.**
+   - `client/test-overlay-ui.js`: `WFL_OVERLAY_HEIGHT = 532`, бюджет 531 px, новые проверки Holo-шапки (`#btnShop`, `.holo-btn` 30×30/9 px/`#18181f`/`#27272a`, градиентная обводка, `drag`/`no-drag`), футера Discord (нет в шапке, 24 px, `OVERLAY_HEIGHT 374`, `TRADE_OVERLAY_HEIGHT 534`), охоты (красный крестик, иконки с fallback, отсутствие дубля VIP) и трея (`robloxMinimizedHidden`, `restoreOverlayFromTray`, пункт меню).
+   - `client/test-trade-chat.js`: высоты 510 → 534 (и комментарии 350/512 → 374/532).
+   - `client/test-value-mode.js`: заголовок охоты проверяется без текстового `VIP`.
+   - `client/test-collapse.js`: сниппет смотрит `#btnCollapseIcon` и `.holo-actions`.
+
+### 2. Сборка
+
+- `Voxly-Overlay.exe` (portable, `client/dist/rel932/`), PE-версия `0.9.32`.
+
+### 3. Проверка
+
+- `npm test` в `/client` — зелёный (193 ok, все подсуиты проходят).
+- `VALUES_DISABLE_REMOTE=1 npm test` в `/server` — зелёный.
+
 ## 2026-12-03 — v0.9.31: точная высота окна WFL, хоткей F8 снят, сайт актуализирован
 
 ### 1. Что изменено

@@ -56,8 +56,8 @@ async function main() {
           innerWidth: window.innerWidth,
           innerHeight: window.innerHeight,
       collapsed: document.getElementById('overlay').classList.contains('collapsed'),
-      collapseIcon: document.getElementById('btnCollapse').textContent,
-      headerButtons: document.querySelectorAll('.header-controls button').length
+      collapseIcon: document.getElementById('btnCollapseIcon').getAttribute('d'),
+      headerButtons: document.querySelectorAll('.holo-actions button').length
     })
   `;
 

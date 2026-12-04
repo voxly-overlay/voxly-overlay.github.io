@@ -121,9 +121,17 @@ function bindAutoFade() {
 function updateHeader() {
   const roomCount = Math.max(1, Number(state.online) || 0);
   const totalOnline = Math.max(roomCount, Number(state.totalOnline) || 0);
-  $('serverText').textContent = state.connected
-    ? `Voxly v${state.version} • Сервер: ${roomCount} | Онлайн: ${totalOnline}`
-    : `Voxly v${state.version} • Подключение...`;
+  // 0.9.32: Holo-шапка — версия и счётчики разнесены по своим элементам.
+  const server = $('holoServerCount');
+  const online = $('holoOnlineCount');
+  const version = $('holoVersion');
+  if (server) server.textContent = String(roomCount);
+  if (online) online.textContent = String(totalOnline);
+  if (version) version.textContent = state.connected ? `v${state.version}` : `v${state.version} • …`;
+  const counters = $('holoCounters');
+  if (counters) counters.title = state.connected
+    ? `Сервер: ${roomCount} | Онлайн: ${totalOnline}`
+    : 'Подключение...';
   $('statusDot').classList.toggle('offline', !state.connected);
 }
 
@@ -1034,13 +1042,15 @@ function setTraderHint(text, isError) {
 }
 
 function updateTraderButton() {
-  const button = $('btnTrader');
+  // 0.9.32: кнопка «Магазин» живёт в Holo-шапке; статус VIP показывается
+  // только подсветкой иконки и подсказкой, текста «VIP ✓» в шапке нет.
+  const button = $('btnShop');
+  if (!button) return;
   const active = state.trader.isTrader;
   button.classList.toggle('active', active);
-  button.textContent = active ? 'VIP ✓' : 'VIP';
   button.title = active
-    ? `TRADER активен до ${formatTraderDate(state.trader.expiresAt)}`
-    : 'Активировать статус TRADER';
+    ? `Магазин • TRADER активен до ${formatTraderDate(state.trader.expiresAt)}`
+    : 'Магазин / Активировать статус TRADER';
 }
 
 function renderTraderModal() {
@@ -1512,9 +1522,12 @@ function applyCollapsed(data) {
 
   $('overlay').classList.toggle('collapsed', isCollapsed);
   if (isCollapsed) closeTraderModal();
+  // 0.9.32: стрелочка в SVG — направление меняется плавно (transform).
   const button = $('btnCollapse');
-  button.textContent = isCollapsed ? '▼' : '▲';
+  const icon = $('btnCollapseIcon');
+  if (icon) icon.setAttribute('d', isCollapsed ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6');
   button.title = isCollapsed ? 'Развернуть' : 'Свернуть';
+  button.setAttribute('aria-label', button.title);
 }
 
 /* ===== Авто-обновление клиента ============================================ */
@@ -1957,7 +1970,7 @@ function bindUi() {
   // 0.9.31: хоткей снят — скан запускается только кнопкой «⚡ Автоскан».
 
   $('btnDiscord').addEventListener('click', openDiscordInvite);
-  $('btnTrader').addEventListener('click', openTraderModal);
+  $('btnShop').addEventListener('click', openTraderModal);
   $('btnCloseTrader').addEventListener('click', closeTraderModal);
   $('btnSettings').addEventListener('click', openSettingsModal);
   $('btnCloseSettings').addEventListener('click', closeSettingsModal);

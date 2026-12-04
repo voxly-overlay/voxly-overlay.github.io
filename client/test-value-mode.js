@@ -163,7 +163,8 @@ assert.ok(/\.wfl-mode-seg button\.active\[data-mode="baseless"\]/.test(css));
 
 const petUi = read('renderer/pet-hunt-ui.js');
 
-assert.ok(/🔍 Охота за петом VIP/.test(html), 'заголовок панели — «🔍 Охота за петом VIP»');
+assert.ok(/🔍 Охота за петом<\/span>/.test(html), '0.9.32: заголовок панели — «🔍 Охота за петом» без текстового VIP');
+assert.ok(!/Охота за петом VIP/.test(html), '0.9.32: текстового «VIP» в заголовке нет — только оранжевый бейдж');
 assert.ok(!/petHuntLock/.test(html), 'строка-замок удалена из разметки');
 assert.ok(!/petHuntLock/.test(petUi), 'обработчик строки-замка удалён');
 assert.ok(!/class="pet-hunt-lock"/.test(html) && !/\.pet-hunt-lock/.test(css),
