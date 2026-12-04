@@ -1525,6 +1525,99 @@ async function sendMessage() {
 
 }
 
+/* ===== 0.9.45: click-through свёрнутой капсулы ========================
+   Пока оверлей свёрнут (46 px полоска на всю ширину окна), всё, что вне
+   видимой шапки .overlay-header, должно пропускать мышь в Roblox. Главный
+   процесс получает только «над шапкой / вне шапки»: setIgnoreMouseEvents
+   (true, {forward:true}) держит прозрачные пиксели click-through, а
+   mousemove при forward:true продолжает доходить до рендера — по нему мы
+   определяем вход курсора в капсулу и снимаем ignore для кликов/drag. */
+const ignoreMouse = {
+  // last state we asked main for, mirrors main.js ignoreMouseState
+  applied: null,
+  // true while the user holds the mouse button on the header (window drag)
+  dragging: false,
+  bound: false
+};
+
+function chatApiIgnore(ignore, options) {
+  if (!window.chatAPI || typeof window.chatAPI.setIgnoreMouseEvents !== "function") return;
+  const next = Boolean(ignore);
+  const forward = next && !(options && options.forward === false);
+  const dragging = Boolean(options && options.dragging);
+  const key = next ? (forward ? "ignore" : "ignore-no-forward") : (dragging ? "drag" : "interactive");
+  if (ignoreMouse.applied === key) return;
+  ignoreMouse.applied = key;
+  window.chatAPI.setIgnoreMouseEvents(next, { forward, dragging });
+}
+
+function headerContainsPoint(clientX, clientY) {
+  const header = document.querySelector(".overlay-header");
+  if (!header) return false;
+  const r = header.getBoundingClientRect();
+  if (!r || r.width <= 0 || r.height <= 0) return false;
+  return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+}
+
+function syncCollapsedHitTest(clientX, clientY) {
+  if (!state.collapsed) {
+    ignoreMouse.dragging = false;
+    chatApiIgnore(false);
+    return;
+  }
+  if (ignoreMouse.dragging) {
+    chatApiIgnore(false, { dragging: true });
+    return;
+  }
+  if (headerContainsPoint(clientX, clientY)) chatApiIgnore(false);
+  else chatApiIgnore(true, { forward: true });
+}
+
+function bindCollapsedClickThrough() {
+  if (ignoreMouse.bound) return;
+  ignoreMouse.bound = true;
+  const header = document.querySelector(".overlay-header");
+
+  document.addEventListener("mousemove", (event) => {
+    if (!state.collapsed) return;
+    syncCollapsedHitTest(event.clientX, event.clientY);
+  }, { passive: true });
+
+  // Курсор ушёл за пределы окна: возвращаем click-through мгновенно.
+  document.addEventListener("mouseleave", () => {
+    if (!state.collapsed) return;
+    if (ignoreMouse.dragging) return;
+    chatApiIgnore(true, { forward: true });
+  }, { passive: true });
+
+  if (header) {
+    header.addEventListener("mouseenter", (event) => {
+      if (!state.collapsed) return;
+      syncCollapsedHitTest(event.clientX, event.clientY);
+    });
+    header.addEventListener("mouseleave", () => {
+      if (!state.collapsed) return;
+      if (ignoreMouse.dragging) return;
+      chatApiIgnore(true, { forward: true });
+    });
+    // Перетаскивание за шапку: пока кнопка зажата, ignore не включаем.
+    header.addEventListener("mousedown", () => {
+      if (!state.collapsed) return;
+      ignoreMouse.dragging = true;
+      chatApiIgnore(false, { dragging: true });
+    });
+  }
+
+  const endDrag = () => {
+    if (!ignoreMouse.dragging) return;
+    ignoreMouse.dragging = false;
+    if (state.collapsed) chatApiIgnore(true, { forward: true });
+    else chatApiIgnore(false);
+  };
+  document.addEventListener("mouseup", endDrag, { passive: true });
+  window.addEventListener("blur", endDrag);
+}
+
 function applyCollapsed(data) {
   const isCollapsed = Boolean(data && data.collapsed);
   state.collapsed = isCollapsed;
@@ -1537,6 +1630,14 @@ function applyCollapsed(data) {
   if (icon) icon.setAttribute('d', isCollapsed ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6');
   button.title = isCollapsed ? 'Развернуть' : 'Свернуть';
   button.setAttribute('aria-label', button.title);
+
+  // 0.9.45: свёрнуто -> click-through вне шапки; развёрнуто -> отпускаем мышь.
+  if (!isCollapsed) {
+    ignoreMouse.dragging = false;
+    chatApiIgnore(false);
+  } else {
+    chatApiIgnore(true, { forward: true });
+  }
 }
 
 /* ===== Авто-обновление клиента ============================================ */
@@ -1977,6 +2078,7 @@ function bindEmojiPicker() {
 }
 
 function bindUi() {
+  bindCollapsedClickThrough();
   bindEmojiPicker();
   bindTradeChatUi();
   $('btnSend').addEventListener('click', () => sendMessage());

@@ -155,6 +155,17 @@ contextBridge.exposeInMainWorld('chatAPI', {
     if (socket) socket.disconnect();
   },
   toggleCollapse: () => ipcRenderer.send('overlay:toggle-collapse'),
+  // 0.9.45: click-through свёрнутой капсулы. ignore=true + forward=true —
+  // прозрачные пиксели окна пропускают мышь в Roblox, но mousemove всё ещё
+  // доходит до рендера, чтобы он включил интерактивность над шапкой.
+  setIgnoreMouseEvents: (ignore, options) => ipcRenderer.send(
+    'overlay:set-ignore-mouse',
+    {
+      ignore: Boolean(ignore),
+      forward: Boolean(options && options.forward),
+      dragging: Boolean(options && options.dragging)
+    }
+  ),
     setWindowHeight: (wfl, banner, trade, hint) => ipcRenderer.send('set-window-height', { wfl: Boolean(wfl), banner: Boolean(banner), trade: Boolean(trade), hint: Boolean(hint) }),
     scanTrade: () => ipcRenderer.invoke('scan:trade'),
     // 0.9.30 — Автоскан: разовый снимок по кнопке, фонового цикла больше нет.

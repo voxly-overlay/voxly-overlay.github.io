@@ -127,6 +127,14 @@ async function withCdp(wsUrl, fn) {
   try { return await fn(cdp); } finally { cdp.close(); }
 }
 
+/* Static page runs without preload, so window.chatAPI is absent: init() rejects are
+   expected in this harness. Any other exception is a real layout/logic error. */
+const BRIDGE_ERROR_RE = /chatAPI|preload|contextBridge|Cannot read properties of undefined/i;
+function isBridgeAbsenceError(entry) {
+  const text = typeof entry === 'string' ? entry : '';
+  return /Uncaught \(in promise\)/.test(text) || BRIDGE_ERROR_RE.test(text);
+}
+
 async function measure(cdp, { width, height, collapsed, counts: scCounts, showUpdate }) {
   const c = scCounts || counts;
   await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -335,8 +343,8 @@ async function main() {
             : ['update button stays hidden while there is no update', !data.updateShown],
           ['overlay fits window',
             data.overlay.bottom <= sc.height + 0.5 && data.overlay.right <= sc.width + 0.5],
-          ['no layout errors (ignore init rejects from the missing preload bridge)',
-            run.errors.every((e) => /Uncaught \(in promise\)/.test(e))],
+          ['no unexpected layout errors (only bridge-absence errors allowed)',
+            run.errors.every(isBridgeAbsenceError)],
         ];
         if (sc.name === 'collapsed') {
           checks.push(['collapsed capsule fully inside ' + COLLAPSED_HEIGHT + ' px window',

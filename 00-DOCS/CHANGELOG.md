@@ -1,3 +1,22 @@
+## 2026-12-04 — v0.9.45: сквозные клики сквозь прозрачную область свёрнутого оверлея
+
+### 1. Что сделано
+
+1. **Причина (подтверждена по коду).** В `client/main.js` вообще не вызывался `setIgnoreMouseEvents`: прозрачное `BrowserWindow` (`transparent: true`, `frame: false`) всегда принимает hit-test по своему прямоугольнику, а не по альфе. Свёрнутое окно — это полоса `OVERLAY_WIDTH × 46` (`COLLAPSED_HEIGHT = 46`, `main.js:94`), поэтому вся прозрачная площадь под капсулой и по бокам съедала мышь, не отдавая её в Roblox.
+2. **`client/main.js` — единая точка управления click-through.** Добавлены состояние `ignoreMouseState = { ignore, forward }` и функции `applyIgnoreMouseEvents(ignore, forward)` / `resetIgnoreMouseEvents()`. `mainWindow.setIgnoreMouseEvents(...)` вызывается ровно в двух местах внутри `applyIgnoreMouseEvents`; повторные одинаковые вызовы (по одному на каждый `mousemove`) отсекаются сравнением с последним применённым состоянием.
+3. **`client/main.js` — защита интерактивных сценариев.** Новый IPC-канал `ipcMain.on('overlay:set-ignore-mouse')` рядом с `overlay:toggle-collapse`: при `collapsed === false` принудительно `resetIgnoreMouseEvents()`; при `data.dragging === true` оверлей остаётся интерактивным. Сброс в `false` также добавлен в `toggleCollapse()` (до `setBounds`, чтобы первый клик по чату не ушёл в игру), в `mainWindow.on('show'/'hide'/'focus')`.
+4. **`client/preload.js`.** В `window.chatAPI` добавлен `setIgnoreMouseEvents(ignore, options)` → `ipcRenderer.send('overlay:set-ignore-mouse', { ignore, forward, dragging })`.
+5. **`client/renderer/app.js` — hit-test по видимой шапке.** `bindCollapsedClickThrough()` (вызывается из `bindUi()`) ставит пассивные `mousemove`/`mouseleave` на `document` и `mouseenter`/`mouseleave`/`mousedown` на `.overlay-header`. Курсор внутри `getBoundingClientRect()` шапки → `ignore=false` (работают «Магазин», «Настройки», «Развернуть» и перетаскивание за `-webkit-app-region: drag`); вне шапки или при уходе курсора за окно → `ignore=true, forward=true`. Пока зажата кнопка мыши на шапке (`dragging`), `ignore` не включается до `mouseup`/`window.blur`, поэтому перетаскивание не обрывается.
+6. **Геометрия не менялась:** `COLLAPSED_HEIGHT = 46`, `MIN_OVERLAY_HEIGHT = 400`, CSS `.overlay-window.collapsed` — без правок.
+7. **Тесты.** Новый `client/test-click-through.js` (подключён последним в `npm --prefix client test`) проверяет: наличие IPC-канала в `main.js`/`preload.js`, единственную точку вызова `setIgnoreMouseEvents`, дедупликацию, сброс при разворачивании, а также прогоняет реальную hit-test логику `app.js` на синтетическом DOM (27 проверок: над шапкой, под шапкой, слева, при drag, после `mouseup`, в развёрнутом состоянии).
+8. **`tools/overlay-geometry-check.js`.** Проверка «no layout errors» теперь пропускает только ошибки отсутствующего preload-моста (`chatAPI`/`contextBridge`): статический рендер запускается без preload, и `init()` там законно падает. Любая другая ошибка (`ReferenceError`, `TypeError` вёрстки) по-прежнему валит проверку — регрессия, поймавшая настоящий `isCollapsed is not defined`, подтвердила это.
+9. **Проверки:** `node tools/overlay-geometry-check.js` — exit 0 (41 проверка); `npm --prefix client test` — exit 0; `cd server && VALUES_DISABLE_REMOTE=1 npm test` — exit 0.
+
+### 2. Сборка
+
+- Файл: `client/dist/rel945/Voxly-Overlay.exe`
+
+---
 ## 2026-12-04 — v0.9.44: все 10 категорий amvgg в базе (1 767 предметов), автосинхронизация каждые 30 минут
 
 ### 1. Что сделано

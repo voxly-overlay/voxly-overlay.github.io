@@ -138,6 +138,14 @@ let tradeExpanded = false;
 let customOverlayHeight = null;
 // true, пока main сам меняет размер окна (иначе 'resize' счёл бы это ручным).
 let resizingProgrammatically = false;
+// 0.9.45: click-through свёрнутого оверлея. Рендер на каждый mousemove присылает
+// только «курсор над шапкой / не над шапкой»; main держит последнее применённое
+// состояние, чтобы не вызывать setIgnoreMouseEvents на каждое движение мыши.
+// collapsed=false всегда сбрасывает ignore в false.
+let ignoreMouseState = { ignore: false, forward: false };
+// 0.9.45: пока пользователь тянет окно за шапку (mousedown без mouseup),
+// click-through не включается — иначе drag теряет удержание курсора.
+
 let updateBannerVisible = false;
 // 0.9.29: плашка о цвете темы видна только когда сканер вернул PANEL_NOT_GRAY.
 // Пока видна — окно WFL-вкладки выше на WFL_HINT_HEIGHT.
@@ -612,6 +620,32 @@ function setOverlayPosition(e, t) {
       height: s,
     });
 }
+// 0.9.45: единственная точка, которая трогает setIgnoreMouseEvents. В свёрнутом
+// состоянии прозрачные пиксели окна должны пропускать мышь в Roblox, поэтому
+// ignore=true + forward=true (mousemove продолжает доходить до рендера, и он
+// сообщает, когда курсор вошёл в капсулу шапки). Развёрнутый оверлей и режим
+// перетаскивания шапки принудительно снимают ignore.
+function applyIgnoreMouseEvents(ignore, forward) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const nextIgnore = Boolean(ignore);
+  const nextForward = nextIgnore ? Boolean(forward) : false;
+  if (
+    ignoreMouseState.ignore === nextIgnore &&
+    ignoreMouseState.forward === nextForward
+  ) {
+    return;
+  }
+  ignoreMouseState = { ignore: nextIgnore, forward: nextForward };
+  try {
+    if (nextIgnore) mainWindow.setIgnoreMouseEvents(true, { forward: nextForward });
+    else mainWindow.setIgnoreMouseEvents(false);
+  } catch (err) {
+    console.error('[overlay] setIgnoreMouseEvents не удался:', err && err.message);
+  }
+}
+function resetIgnoreMouseEvents() {
+  applyIgnoreMouseEvents(false, false);
+}
 function setOverlayExpanded(expanded) {
   const next = Boolean(expanded);
   if (wflExpanded !== next) {
@@ -659,6 +693,9 @@ function sendCollapsedState() {
 function toggleCollapse() {
   if (!mainWindow || mainWindow.isDestroyed() || !overlayVisible) return;
   collapsed = !collapsed;
+  // 0.9.45: развёрнутый оверлей обязан ловить мышь — сбрасываем click-through
+  // до setBounds, чтобы первый же клик по чату не ушёл в Roblox.
+  if (!collapsed) resetIgnoreMouseEvents();
   const e = mainWindow.getBounds();
   // Разворот из полоски: ручной размер сохраняем, авто-высоту считаем заново.
   if (!collapsed && customOverlayHeight) customOverlayHeight = clampOverlayHeight(customOverlayHeight);
@@ -1018,6 +1055,19 @@ function createWindow() {
     }),
     mainWindow.on('blur', () => {
       setTimeout(() => updateOverlayVisibility(), 50);
+    }),    // 0.9.45: видимость окна управляет click-through. Скрытое окно мышь не
+    // ловит в принципе, но при повторном show в свёрнутом режиме renderer
+    // заново пришлёт точное состояние; при развороте — принудительно снимаем.
+    mainWindow.on('show', () => {
+      if (!collapsed) resetIgnoreMouseEvents();
+      sendCollapsedState();
+    }),
+    mainWindow.on('hide', () => {
+      resetIgnoreMouseEvents();
+    }),
+    mainWindow.on('focus', () => {
+      // Фокус в свёрнутом режиме появляется только кликом по капсуле.
+      if (!collapsed) resetIgnoreMouseEvents();
     }),
     mainWindow.on('closed', () => {
       mainWindow = null;
@@ -1082,6 +1132,27 @@ const et = app.requestSingleInstanceLock();
     })
   : app.quit(),
   ipcMain.on('overlay:toggle-collapse', () => toggleCollapse()),
+  // 0.9.45: click-through свёрнутой капсулы. Рендер присылает «курсор над
+  // .overlay-header» (ignore=false) или «курсор вне шапки» (ignore=true с
+  // forward=true, чтобы mousemove продолжал доходить до рендера).
+  ipcMain.on('overlay:set-ignore-mouse', (_e, payload) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const data = payload && typeof payload === 'object' ? payload : {};
+    const wantIgnore = data.ignore === true;
+    const wantForward = data.forward === true;
+    // Развёрнутый оверлей всегда интерактивен: click-through там недопустим,
+    // иначе чат, ввод и модалки перестанут ловить мышь.
+    if (!collapsed) {
+      resetIgnoreMouseEvents();
+      return;
+    }
+    // Пока тянется шапка (data.dragging), keep interactive.
+    if (data.dragging === true) {
+      applyIgnoreMouseEvents(false, false);
+      return;
+    }
+    applyIgnoreMouseEvents(wantIgnore, wantForward);
+  }),
   ipcMain.on('set-window-height', (e, t) => {
     if (!t || typeof t != 'object' || typeof t.wfl != 'boolean') return;
     // 0.9.36: banner всегда false (кнопка в футере) — баннер больше не трогает высоту.
