@@ -590,6 +590,7 @@ body {
 /* ===== 0.9.32: нижний футер оверлея с Discord ============================ */
 
 .overlay-footer {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -628,6 +629,108 @@ body {
   border-color: rgba(88, 101, 242, 0.65);
   background: rgba(88, 101, 242, 0.22);
   box-shadow: 0 0 10px rgba(88, 101, 242, 0.25);
+}
+
+/* ===== 0.9.36: обновление — компактная кнопка справа от Discord =====
+   Плашка #updateBanner убрана: она занимала 29 px между шапкой и вкладками.
+   Кнопка стоит в футере (24 px), абсолютно справа; Discord остаётся по центру.
+   Габарит 18 px / текст 9.5 px / иконка 11 px — меньше кнопки Discord. */
+.update-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px 0 7px;
+  border: 1px solid #2d5e35;
+  border-radius: 6px;
+  background: #152a19;
+  color: #8ee896;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.update-btn .update-text {
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+.update-btn svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+  transition: transform 0.4s ease;
+}
+
+/* Красная точка «есть обновление» — только пока кнопка активна. */
+.update-btn::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  background: #ff4d4d;
+  border-radius: 50%;
+  border: 1.5px solid #121318;
+}
+
+.update-btn:hover {
+  color: #fff;
+  border-color: #4caf50;
+  background: #1a3a20;
+  box-shadow: 0 0 8px rgba(76, 175, 80, 0.3);
+}
+
+.update-btn:hover svg {
+  transform: rotate(180deg);
+}
+
+.update-btn:active {
+  background: #0f2313;
+  border-color: #4caf50;
+}
+
+.update-btn:disabled {
+  cursor: default;
+  color: #8ee896;
+  border-color: #2d5e35;
+  background: #152a19;
+}
+
+.update-btn:disabled svg {
+  transform: none;
+  animation: update-spin 1.1s linear infinite;
+}
+
+@keyframes update-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Ошибка: точка гаснет, текст краснеет, кнопка просит повторить. */
+.update-btn.error {
+  color: #fca5a5;
+  border-color: #7f1d1d;
+  background: #2a1414;
+}
+
+.update-btn.error::after,
+.update-btn.done::after {
+  content: none;
+}
+
+.update-btn.done {
+  color: #a1a1aa;
+  border-color: #27272a;
+  background: #18181f;
 }
 
 .chat-input-area input {

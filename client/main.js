@@ -92,6 +92,8 @@ const MIN_OVERLAY_WIDTH = 384;
 const OFFSET_X = 14;
 const OFFSET_Y = 62;
 const COLLAPSED_HEIGHT = 46;
+// 0.9.36: константа оставлена для обратной совместимости тестов/публикаций,
+// но высота окна от неё больше не зависит (плашка обновления удалена).
 const UPDATE_BANNER_HEIGHT = 29;
 const TRACK_INTERVAL_MS = 25;
 const POSITION_EPSILON = 2;
@@ -390,13 +392,14 @@ function isRobloxReady() {
     Number(e.height) >= MIN_GAME_HEIGHT
   );
 }
+// 0.9.36: плашки обновления в потоке больше нет (кнопка живёт в футере),
+// поэтому высота окна от обновлений не зависит. Поле banner в IPC оставлено
+// для совместимости рендера со старым main и игнорируется.
 function autoOverlayHeight() {
   if (wflExpanded) {
-    return WFL_OVERLAY_HEIGHT
-      + (updateBannerVisible ? UPDATE_BANNER_HEIGHT : 0)
-      + (wflThemeHintVisible ? WFL_HINT_HEIGHT : 0);
+    return WFL_OVERLAY_HEIGHT + (wflThemeHintVisible ? WFL_HINT_HEIGHT : 0);
   }
-  if (tradeExpanded) return TRADE_OVERLAY_HEIGHT + (updateBannerVisible ? UPDATE_BANNER_HEIGHT : 0);
+  if (tradeExpanded) return TRADE_OVERLAY_HEIGHT;
   return OVERLAY_HEIGHT;
 }
 function clampOverlayHeight(value) {
@@ -1064,7 +1067,8 @@ const et = app.requestSingleInstanceLock();
   ipcMain.on('overlay:toggle-collapse', () => toggleCollapse()),
   ipcMain.on('set-window-height', (e, t) => {
     if (!t || typeof t != 'object' || typeof t.wfl != 'boolean') return;
-    const bannerChanged = (t.banner === !0) !== updateBannerVisible;
+    // 0.9.36: banner всегда false (кнопка в футере) — баннер больше не трогает высоту.
+    const bannerChanged = updateBannerVisible !== false && t.banner === !0;
     updateBannerVisible = t.banner === !0;
     // 0.9.29: видимость плашки о цвете темы тоже задаёт высоту окна.
     const hintChanged = (t.hint === !0) !== wflThemeHintVisible;

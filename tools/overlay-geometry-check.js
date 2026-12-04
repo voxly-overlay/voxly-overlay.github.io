@@ -127,7 +127,7 @@ async function withCdp(wsUrl, fn) {
   try { return await fn(cdp); } finally { cdp.close(); }
 }
 
-async function measure(cdp, { width, height, collapsed, counts: scCounts }) {
+async function measure(cdp, { width, height, collapsed, counts: scCounts, showUpdate }) {
   const c = scCounts || counts;
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width, height, deviceScaleFactor: 1, mobile: false,
@@ -142,6 +142,8 @@ async function measure(cdp, { width, height, collapsed, counts: scCounts }) {
       if (v) v.textContent = 'v0.9.35';
       const w = document.getElementById('overlay');
       if (w) w.classList.toggle('collapsed', ${collapsed ? 'true' : 'false'});
+      const u = document.getElementById('btnUpdate');
+      if (u) u.hidden = ${showUpdate ? 'false' : 'true'};
       return document.querySelector('.holo-text').textContent.replace(/\\s+/g, ' ').trim();
     })()`,
     returnByValue: true,
@@ -184,6 +186,10 @@ async function measure(cdp, { width, height, collapsed, counts: scCounts }) {
         actions: box('.holo-actions'),
         shop: box('#btnShop'),
         bar: box('.holo-bar'),
+        footer: box('.overlay-footer'),
+        discord: box('#btnDiscord'),
+        updateBtn: box('#btnUpdate'),
+        updateShown: (() => { const b = q('#btnUpdate'); return !!b && b.offsetParent !== null; })(),
         wrap: box('.overlay-header.holo-wrap'),
         overlay: box('#overlay'),
         overflowChain,
@@ -250,6 +256,7 @@ async function main() {
       { name: 'collapsed', width: OVERLAY_WIDTH, height: COLLAPSED_HEIGHT, collapsed: true },
       { name: 'min-width', width: MIN_OVERLAY_WIDTH, height: OVERLAY_HEIGHT, collapsed: false },
       { name: 'two-digit-online', width: OVERLAY_WIDTH, height: OVERLAY_HEIGHT, collapsed: false, counts: { server: 12, online: 99 } },
+      { name: 'update-available', width: OVERLAY_WIDTH, height: OVERLAY_HEIGHT, collapsed: false, showUpdate: true },
     ];
 
     await withCdp(wsUrl, async (cdp) => {
@@ -320,6 +327,12 @@ async function main() {
           ['holo-brand height ' + round(data.brand.height) + ' px >= 18', data.brand.height >= 18],
           ['no .holo-title/.holo-brand ancestor hides vertical overflow', !brandClippedByParent],
           ['holo-wrap bottom ' + round(data.wrap.bottom) + ' <= window ' + sc.height, wrapBottomOk],
+          sc.showUpdate
+            ? ['update button sits right of Discord inside the footer',
+                data.updateShown && data.updateBtn.left >= data.discord.right &&
+                data.updateBtn.right <= data.footer.right + 0.5 &&
+                data.updateBtn.bottom <= data.footer.bottom + 0.5]
+            : ['update button stays hidden while there is no update', !data.updateShown],
           ['overlay fits window',
             data.overlay.bottom <= sc.height + 0.5 && data.overlay.right <= sc.width + 0.5],
           ['no layout errors (ignore init rejects from the missing preload bridge)',
@@ -345,6 +358,8 @@ async function main() {
           const file = path.join(dir, 'header-' + sc.name + '.png');
           await screenshot(cdp, file, sc.width, sc.height);
         }
+        await measure(cdp, { width: OVERLAY_WIDTH, height: OVERLAY_HEIGHT, collapsed: false, showUpdate: true });
+        await screenshot(cdp, path.join(dir, 'footer-update.png'), OVERLAY_WIDTH, OVERLAY_HEIGHT, 2);
         await measure(cdp, { width: OVERLAY_WIDTH, height: 46, collapsed: true });
         await screenshot(cdp, path.join(dir, 'header-zoom.png'), OVERLAY_WIDTH, 46, 4);
         console.log('screenshots: ' + dir);

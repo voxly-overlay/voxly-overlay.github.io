@@ -1541,9 +1541,10 @@ function applyCollapsed(data) {
 
 /* ===== Авто-обновление клиента ============================================ */
 
+// 0.9.36: плашки #updateBanner больше нет — обновление показывается кнопкой
+// в футере (.update-btn), поэтому окно не растёт на UPDATE_BANNER_HEIGHT.
 function updateBannerShown() {
-  const banner = $('updateBanner');
-  return Boolean(banner) && !banner.hidden;
+  return false;
 }
 
 // Main adds UPDATE_BANNER_HEIGHT to the WFL window when the banner is in
@@ -1570,42 +1571,46 @@ const updateBannerState = {
   reason: ''
 };
 
-function renderUpdateBanner() {
-  const banner = $('updateBanner');
+/* 0.9.36: обновление живёт в футере — компактная кнопка справа от Discord.
+   idle скрывает кнопку, остальные состояния меняют подпись, цвет и disabled. */
+function renderUpdateButton() {
+  const button = $('btnUpdate');
   const text = $('updateText');
-  const action = $('updateAction');
-  if (!banner || !text || !action) return;
+  if (!button || !text) return;
 
-  if (updateBannerState.status === 'idle') {
-    banner.hidden = true;
-    syncWindowHeight();
+  const status = updateBannerState.status;
+  button.classList.toggle('error', status === 'error');
+  button.classList.toggle('done', status === 'done');
+
+  if (status === 'idle') {
+    button.hidden = true;
+    button.disabled = false;
+    button.removeAttribute('title');
     return;
   }
 
-  banner.hidden = false;
-  syncWindowHeight();
-  banner.classList.toggle('error', updateBannerState.status === 'error');
+  button.hidden = false;
 
-  if (updateBannerState.status === 'available') {
-    text.textContent = `Доступна версия v${updateBannerState.version}`;
-    action.textContent = 'Обновить';
-    action.disabled = false;
-  } else if (updateBannerState.status === 'downloading') {
-    text.textContent = `Загрузка обновления... ${updateBannerState.percent}%`;
-    action.textContent = 'Загрузка';
-    action.disabled = true;
-  } else if (updateBannerState.status === 'installing') {
-    text.textContent = updateBannerState.reason || 'Установка обновления и перезапуск...';
-    action.textContent = 'Перезапуск';
-    action.disabled = true;
-  } else if (updateBannerState.status === 'done') {
-    text.textContent = 'Обновление скачано — папка загрузки открыта';
-    action.textContent = 'Скрыть';
-    action.disabled = false;
+  if (status === 'available') {
+    text.textContent = 'Обновить';
+    button.disabled = false;
+    button.title = `Доступна версия v${updateBannerState.version} — нажмите, чтобы обновить`;
+  } else if (status === 'downloading') {
+    text.textContent = `${updateBannerState.percent}%`;
+    button.disabled = true;
+    button.title = `Загрузка обновления v${updateBannerState.version}... ${updateBannerState.percent}%`;
+  } else if (status === 'installing') {
+    text.textContent = 'Перезапуск';
+    button.disabled = true;
+    button.title = updateBannerState.reason || 'Установка обновления и перезапуск...';
+  } else if (status === 'done') {
+    text.textContent = 'Готово';
+    button.disabled = false;
+    button.title = 'Обновление скачано — нажмите, чтобы скрыть';
   } else {
-    text.textContent = updateBannerState.reason || 'Не удалось скачать обновление';
-    action.textContent = 'Повторить';
-    action.disabled = false;
+    text.textContent = 'Повторить';
+    button.disabled = false;
+    button.title = updateBannerState.reason || 'Не удалось скачать обновление';
   }
 }
 
@@ -1617,7 +1622,7 @@ function applyUpdateAvailable(data) {
   updateBannerState.version = version;
   updateBannerState.percent = 0;
   updateBannerState.reason = '';
-  renderUpdateBanner();
+  renderUpdateButton();
   wakeOverlay();
 }
 
@@ -1626,7 +1631,7 @@ async function startUpdateDownload() {
   updateBannerState.status = 'downloading';
   updateBannerState.percent = 0;
   updateBannerState.reason = '';
-  renderUpdateBanner();
+  renderUpdateButton();
   wakeOverlay();
 
   try {
@@ -1647,7 +1652,7 @@ async function startUpdateDownload() {
     updateBannerState.status = 'error';
     updateBannerState.reason = `Ошибка обновления: ${err.message}`;
   }
-  renderUpdateBanner();
+  renderUpdateButton();
 }
 
 function bindUpdateBanner() {
@@ -1660,7 +1665,7 @@ function bindUpdateBanner() {
       updateBannerState.status = 'installing';
       updateBannerState.reason = String(data.message);
       updateBannerState.percent = 100;
-      renderUpdateBanner();
+      renderUpdateButton();
       wakeOverlay();
       return;
     }
@@ -1670,21 +1675,23 @@ function bindUpdateBanner() {
     updateBannerState.percent = Number.isFinite(percent)
       ? Math.max(0, Math.min(100, Math.round(percent)))
       : 0;
-    renderUpdateBanner();
+    renderUpdateButton();
     wakeOverlay();
   });
 
   window.chatAPI.onUpdateError((data) => {
     updateBannerState.status = 'error';
     updateBannerState.reason = (data && data.reason) || 'Не удалось скачать обновление.';
-    renderUpdateBanner();
+    renderUpdateButton();
     wakeOverlay();
   });
 
-  $('updateAction').addEventListener('click', () => {
+  const button = $('btnUpdate');
+  if (!button) return;
+  button.addEventListener('click', () => {
     if (updateBannerState.status === 'done') {
       updateBannerState.status = 'idle';
-      renderUpdateBanner();
+      renderUpdateButton();
       return;
     }
     startUpdateDownload();

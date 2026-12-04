@@ -36,7 +36,11 @@ assertMatch(mainJs, /if \(collapsed\) return COLLAPSED_HEIGHT;/, 'collapsed heig
 assertMatch(preloadJs, /setWindowHeight: \(wfl, banner, trade(?:, hint)?\) => ipcRenderer\.send\('set-window-height'/, 'preload must expose setWindowHeight with banner + trade flags');
 assertMatch(appJs, /function syncWindowHeight\(\)/, 'renderer must centralise the window-height IPC');
 assertMatch(appJs, /state\.currentTab === 'wfl',[\s\S]{0,120}updateBannerShown\(\),[\s\S]{0,80}state\.currentTab === 'trade'/, 'tab switch must drive the window height (wfl, banner, trade)');
-assertMatch(mainJs, /UPDATE_BANNER_HEIGHT = 29;/, 'the WFL window must grow by the visible banner');
+// 0.9.36: плашки #updateBanner нет — обновление живёт кнопкой в футере,
+// поэтому высота окна от него больше не зависит.
+assert.ok(!/id="updateBanner"/.test(html), '0.9.36: the in-flow update banner is gone');
+assert.ok(!/id="updateAction"/.test(html), '0.9.36: the banner action button is gone');
+assertMatch(mainJs, /function autoOverlayHeight\(\) \{\s*if \(wflExpanded\) \{\s*return WFL_OVERLAY_HEIGHT \+ \(wflThemeHintVisible \? WFL_HINT_HEIGHT : 0\);/, '0.9.36: the window height no longer grows for updates');
 
 assertMatch(css, /\.wfl-tag-m \{\s*background: linear-gradient\(135deg, #9333ea, #c026d3\);/, 'M badge must be purple');
 assertMatch(css, /\.wfl-tag-n \{\s*background: #65a30d;/, 'N badge must be lime');
@@ -556,5 +560,21 @@ if (process.env.VOXLY_SKIP_GEOMETRY !== '1') {
   console.log('[test] 0.9.35 geometry: ' + report.runs.map((r) =>
     r.scenario + ' gap ' + r.gapTextToActions + 'px / brand ' + r.brandHeight + 'px').join(', '));
 }
+
+// ===== 0.9.36: обновление — компактная кнопка в футере вместо плашки =====
+assertMatch(html, /<div class="overlay-footer" id="overlayFooter">[\s\S]{0,2200}id="btnUpdate"/, '0.9.36: the update button lives in the footer');
+assertMatch(html, /<span class="update-text" id="updateText">Обновить<\/span>/, '0.9.36: the update button keeps its caption');
+assertMatch(html, /id="btnUpdate" hidden/, '0.9.36: the update button starts hidden');
+assertMatch(css, /\.overlay-footer \{[\s\S]{0,120}position: relative;/, '0.9.36: the footer anchors the update button');
+assertMatch(css, /\.update-btn \{[\s\S]{0,160}position: absolute;[\s\S]{0,120}right: 8px;/, '0.9.36: the update button is pinned to the footer right edge');
+assertMatch(css, /\.update-btn \{[\s\S]{0,400}height: 18px;/, '0.9.36: the update button is 18 px (smaller than Discord 20 px)');
+assertMatch(css, /\.update-btn \{[\s\S]{0,500}font-size: 9\.5px;/, '0.9.36: the update caption is 9.5 px');
+assertMatch(css, /\.update-btn::after \{[\s\S]{0,200}background: #ff4d4d;/, '0.9.36: the red availability dot');
+assertMatch(css, /\.update-btn:disabled svg \{[\s\S]{0,120}animation: update-spin/, '0.9.36: the icon spins while downloading');
+assertMatch(css, /\.update-btn\.error \{[\s\S]{0,120}color: #fca5a5;/, '0.9.36: the error state is red');
+assertMatch(appJs, /function renderUpdateButton\(\)/, '0.9.36: the renderer drives the footer button');
+assertMatch(appJs, /button\.hidden = true;/, '0.9.36: idle hides the button');
+assertMatch(appJs, /text\.textContent = `\$\{updateBannerState\.percent\}%`/, '0.9.36: download progress replaces the caption');
+assertMatch(appJs, /\$\('btnUpdate'\)\.addEventListener|const button = \$\('btnUpdate'\)/, '0.9.36: the button handles clicks');
 
 console.log('[test] 0.9.35: текст шапки не наезжает на кнопки, «y» не обрезается, ширина 404/384 OK');
