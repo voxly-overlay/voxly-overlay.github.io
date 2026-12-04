@@ -68,9 +68,9 @@ Discord-сервер переведён в **закрытую витрину** (
 
 С версии **0.9.4**: чат рисует предметы «как в Adopt Me!», а строка WFL-сделки стала чистой. Общий модуль **`client/renderer/item-visuals.js`** (`window.VoxlyItemVisuals`) собирает текст сообщения только из DOM-узлов (`createElement`/`createTextNode`/`textContent`), поэтому пользовательский ввод физически не может стать HTML (`innerHTML` не используется нигде): известные теги `MFR/MR/MF/M/NFR/NR/NF/N/FR/F/R` (по границам слов) превращаются в цветные кружки **13×13 px, `font-size: 8px`** — `M` `#9333ea`, `N` `#16a34a`, `F` `#0284c7`, `R` `#e11d48`; `MFR` — три кружка `M`/`F`/`R`. Известные предметы получают мини-иконку **18×18 px** (`border-radius: 4px; vertical-align: middle; margin-right: 3px`) из того же источника, что VIP-сканер: `https://amvgg.com/items/<Name>.webp` (CSP `img-src` расширен на `https://amvgg.com`). `onerror`-fallback: сначала серверная заглушка зелья `/api/item-icons/<name>.webp` (`server/data/fallback-icons`, маршрут добавлен в `server/server.js`), затем картинка скрывается — битых иконок нет. Тот же рендер используется в списке поиска WFL (`.wfl-result-icon`). `app.js` держит `Map` предметов в кеше `chatLookup()` (строится из `WFLUI.items()`, пересобирается только при смене массива базы). `buildTradeMessage()` пишет `WFL: Отдаю MFR Giraffe → Мне дают Fly Potion` — без квадратных скобок и с стрелкой `→`; `shortPotionName()`/`chatName()` сжимают официальные `Fly-A-Pet Potion`/`Ride-A-Pet Potion` до **`Fly Potion`/`Ride Potion`** и в строке сделки, и в поиске, при этом канон в базе и источники иконок не переименованы (поиск работает по обоим именам через `ruNames`).
 
-С версии **0.9.2**: режим `Baseless` умножает значение Frost на `1.775` (раньше множитель был `1`, и цифры не менялись при переключении); устаревшие дубликаты зелий `Ride Potion` (`0.0158`) и `Fly Potion` (`0.0263`) удалены из базы, их короткие имена записаны алиасами в `ruNames` канонических `Ride-A-Pet Potion` / `Fly-A-Pet Potion`.
+С версии **0.9.41**: `Ride Pot = Baseless × 143` (шаг `0.05`), `Frost = Baseless / 1.8`, `Baseless` — как есть. С версии **0.9.2**: режим `Baseless` умножает значение Frost на `1.775` (раньше множитель был `1`, и цифры не менялись при переключении); устаревшие дубликаты зелий `Ride Potion` (`0.0158`) и `Fly Potion` (`0.0263`) удалены из базы, их короткие имена записаны алиасами в `ruNames` канонических `Ride-A-Pet Potion` / `Fly-A-Pet Potion`.
 
-С версии **0.9.1**: бейдж `TRADER` ещё компактнее — `font-size: 8px`, `height: 12px`, `padding: 0 4px`, `line-height: 1`, `display: inline-flex` с `align-items/justify-content: center`; **0.9.15** — `vertical-align: 2.5px` (положительный px поднимает бейдж на центр cap-height ника; `middle`/`-Npx` опускали его ниже baseline). Расчёт цен WFL приведён к эталону amvgg: `Frost = baseless / 1.775`, `Ride Pot = baseless / 0.007`, Baseless — исходная шкала; `entryValue()` учитывает `qty`; сообщение в трейд-чат короткое (`WFL: Отдаю [...] -> Мне дают [...]`).
+С версии **0.9.1**: бейдж `TRADER` ещё компактнее — `font-size: 8px`, `height: 12px`, `padding: 0 4px`, `line-height: 1`, `display: inline-flex` с `align-items/justify-content: center`; **0.9.15** — `vertical-align: 2.5px` (положительный px поднимает бейдж на центр cap-height ника; `middle`/`-Npx` опускали его ниже baseline). Расчёт цен WFL приведён к эталону amvgg (0.9.41): `Frost = baseless / 1.8`, `Ride Pot = baseless × 143`, Baseless — исходная шкала; `entryValue()` учитывает `qty`; сообщение в трейд-чат короткое (`WFL: Отдаю [...] -> Мне дают [...]`).
 
 С версии **0.9.0**: бейдж `TRADER` рядом с ником VIP — компактный `inline-flex`-пилл (`font-size: 9px`, `padding: 0 4px`, `height: 14px`, `line-height: 1`) с текстом строго по центру обеих осей (раньше текст «съезжал» вниз из-за `padding: 1px 5px` и базовой линии). Поле ввода `#msgInput` меняет `placeholder` по активной вкладке: «Текущий сервер»/`WFL` — `Написать в чат (ссылки и мат запрещены).`, «Общий Трейд-чат» — `Напишите, кого меняете или ищете (только трейды)...` (`INPUT_PLACEHOLDERS` + `updateInputPlaceholder()` в `app.js`, вызывается из `switchTab()` и `init()`).
 
@@ -237,7 +237,7 @@ RobloxChat/
 }
 ```
 
-Значения (0.9.1) хранятся в шкале **Frost**: **Frost Dragon regular FR = 1.0**, все цены — доли Frost Dragon (Turtle FR = 0.0901, Cow FR = 0.1268, Shadow Dragon FR = 2.1352). amvgg отдаёт исходную шкалу **Baseless** (Frost Dragon = 1.775), конвертация — `baselessToFrost()` = `baseless / 1.775`. Внутренние «очки 95» больше не используются.
+Значения (0.9.41) хранятся в шкале **Baseless** — той же, что публикует amvgg.com: **Frost Dragon regular = 1.8 Baseless**, Turtle = 0.165 (No Pot 0.1525), Shadow Dragon = 3.82. `baselessToFrost()` стал тождеством (историческое имя), конверсия в единицы экрана — только на клиенте: `Frost = Baseless / 1.8`, `Ride Pot = Baseless × 143`. Внутренние «очки 95» не используются.
 
 ### 5.2. Источники и fallback
 
@@ -326,23 +326,23 @@ RobloxChat/
 - `buildTradeMessage` получает уже сгруппированные имена, поэтому лимит в 200 символов почти никогда не срабатывает: 18 слотов = максимум 18 коротких токенов.
 - 🔍 Охота за петом и парсер чата матчат названия по Unicode-границам слов, поэтому `Turtle ×2`, `NFR Cow ×3` и `[Crystal Egg ×6]` распознаются без спецкода — закреплено в `client/test-wfl-grouping.js`.
 
-**Единицы ценности (0.8.6, пересмотрено в 0.9.1).** `amvgg.com` публикует значения на шкале **Baseless** — это исходная шкала, а не «Frost × 100». Frost Dragon regular = `1.775` Baseless (заголовок калькулятора amvgg), `Crystal Egg` = `0.0004`, `Ride-A-Pet Potion` = `0.007`. Другие режимы — два фиксированных делителя от Baseless. База `adoptme-values.json` хранит уже **сконвертированные значения Frost**.
+**Единицы ценности (0.8.6, пересмотрено в 0.9.41).** `amvgg.com` публикует значения на шкале **Baseless** — это исходная шкала. Frost Dragon regular = `1.8` Baseless (модуль 5558 бандла amvgg), `Crystal Egg` = `0.0004`, `Ride-A-Pet Potion` = `0.007`, `Fly-A-Pet Potion` = `0.013`. База `adoptme-values.json` хранит **Baseless** без пересчёта; режимы экрана — `Frost = Baseless / 1.8` и `Ride Pot = Baseless × 143`.
 
 | Режим | Формула | Пример (`Turtle` = `0.0901` Frost) |
 |---|---|---|
-| `Frost` (по умолчанию) | `baseless / 1.775` | `0.0901` |
-| `Ride Pot` | `baseless / 0.007` (Ride Pot → ровно `1.00`) | `22.86` |
-| `Baseless` | `value × 1.775` (`BASELESS_PER_FROST`, обратный пересчёт к шкале amvgg) | `0.16` |
+| `Frost` (по умолчанию) | `Baseless / 1.8` (`FROST_DIVISOR`) | `0.0917` |
+| `Ride Pot` | `Baseless × 143` (`RIDE_POT_FACTOR`), шаг `0.05` при `|t| ≥ 0.025` | `20.8` |
+| `Baseless` | как есть (исходная шкала amvgg) | `0.165` |
 
-- Константы: `BASELESS_PER_FROST = 1.775`, `BASELESS_RIDE_POTION = 0.007` (`valuesService.js`), `WFL.BASELESS_PER_FROST`, `DEFAULT_FROST_VALUE = 1.775`, `DEFAULT_RIDE_POTION_VALUE = 0.007` (`wfl-core.js`).
+- Константы (0.9.41): `BASELESS_PER_FROST = 1.8`, `BASELESS_RIDE_POTION = 0.007`, `AMVGG_FROST_DIVISOR = 1.8`, `AMVGG_RIDE_POT_FACTOR = 143`, `CATEGORY_COEFFICIENTS` (49 категорий × 9 ключей) в `valuesService.js`; те же `AMVGG_FROST_DIVISOR` / `AMVGG_RIDE_POT_FACTOR` в `wfl-core.js`.
 - `WFL.modeValue(points, mode, items)` / `formatModeValue(value, mode)` / `normalizeMode(mode)` (неизвестный режим → `frost`) / `modeUnitLabel(mode)`; поиск коэффициентов — `frostValueOf(items)`, `ridePotionValueOf(items)` с фолбэками, поэтому пустая база не даёт `NaN`/`Infinity`.
 - `items` принимает и массив, и `{ values() }` Map-индекс, поэтому работает в рендере и в Node-тестах.
 - **Вердикт не зависит от режима:** `diffPercent = (receive - give) / max(give, receive)` инвариантен к общему делителю, поэтому `BIG WIN / WIN / FAIR / LOSE / BIG LOSE` одинаковы во всех трёх единицах.
 - **Точность (0.9.1):** `round6` вместо `round4` — `Crystal Egg` это `0.000225` Frost и при 4 знаках терял значащие цифры.
 - **Учёт количества (0.9.1):** `WFL.entryValue(entry, index)` = `unit × qty` (`qty`/`count`, по умолчанию `1`). До 0.9.1 `qty` игнорировался, из-за чего `18 × Crystal Egg` считался как одна штука. `groupValue()` считает от единицы, чтобы группа `×N` не умножалось дважды.
 - **Контрольный кейс:** `18 × Crystal Egg → 1 × Ride Potion` даёт **`LOSE`** (`0.0041` Frost / `1.03` Ride Pot против `0.0039` / `1.00`, разница `-0.03 Ride Pot`) — закреплено в `client/test-wfl-grouping.js` и `server/test-values.js` (`testAmvggReference`).
-- **Дубликаты зелий (0.9.2):** таблица `POTION_ALIASES` (`Ride Potion`→`Ride-A-Pet Potion`, `Fly Potion`→`Fly-A-Pet Potion`) в `normalizePotionDuplicates()` выбрасывает устаревшие карточки с завышенными ценами (`0.0158`, `0.0263` Frost), переназначает их id на канон и дописывает короткие алиасы в `ruNames`, чтобы поиск «Fly Potion» находил `Fly-A-Pet Potion` (`0.0073` Frost).
-- **Режим `Baseless` (0.9.2):** `value × BASELESS_PER_FROST` (× `1.775`) — в 0.9.1 множитель был `1`, и режим показывал те же цифры, что `Frost`. Контроль: `18 × Crystal Egg` → `0.0041` Frost / **`0.0072`** Baseless.
+- **Дубликаты зелий (0.9.2):** таблица `POTION_ALIASES` (`Ride Potion`→`Ride-A-Pet Potion`, `Fly Potion`→`Fly-A-Pet Potion`) в `normalizePotionDuplicates()` выбрасывает устаревшие карточки с завышенными ценами (`0.0158`, `0.0263` устар.), переназначает их id на канон и дописывает короткие алиасы в `ruNames`, чтобы поиск «Fly Potion» находил `Fly-A-Pet Potion` (`0.013` Baseless).
+- **Режим `Baseless` (0.9.41):** значение показывается как есть — база уже в Baseless. Контроль: `18 × Crystal Egg` → `0.004` Frost / **`0.0072`** Baseless / `1.05` Ride Pot.
 
 ### 6.2. UI (`client/renderer/wfl-ui.js`)
 

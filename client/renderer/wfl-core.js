@@ -37,8 +37,13 @@
   // WFL, в тестах — простой объект-индекс.
   // ==========================================================================
   const VALUE_MODES = ['frost', 'ridepot', 'baseless'];
-  // 0.9.2: Baseless = Frost × 1.775 (обратный пересчёт к шкале amvgg).
-  const BASELESS_PER_FROST = 1.775; // Frost Dragon regular = 1.775 Baseless
+  // 0.9.41: константы ровно из модуля 5558 бандла amvgg.com.
+  //   Frost    = Baseless / 1.8   (Frost Dragon regular 1.8 -> 1.0)
+  //   Ride Pot = Baseless * 143   (шаг 0.05 при |t| >= 0.025)
+  // База Voxly хранит Baseless — ту же шкалу, что отдаёт amvgg.
+  const AMVGG_FROST_DIVISOR = 1.8;
+  const AMVGG_RIDE_POT_FACTOR = 143;
+  const BASELESS_PER_FROST = AMVGG_FROST_DIVISOR;
   const DEFAULT_FROST_VALUE = BASELESS_PER_FROST;
   const DEFAULT_RIDE_POTION_VALUE = 0.007; // Ride-A-Pet Potion на amvgg (Baseless)
   const FROST_ITEM_KINDS = [['name', 'frost dragon']];
@@ -105,23 +110,44 @@
   // В 0.9.1 множитель был равен 1, поэтому режим Baseless показывал те же цифры,
   // что и Frost (18 × Crystal Egg давал 0.0041 вместо 0.0072).
   function baselessValue(points) {
-    return round6((Number(points) || 0) * BASELESS_PER_FROST);
+    // Точка уже в Baseless: режим Baseless показывает её как есть.
+    return round6(Number(points) || 0);
   }
 
-  function modeValue(points, mode, items) {
+  // modeValue возвращает уже пересчитанное ЧИСЛО в выбранной шкале
+  // (Ride Pot: Baseless × 143, Frost: Baseless / 1.8, Baseless: как есть).
+  function modeValue(points, mode) {
     const n = Number(points) || 0;
-    if (normalizeMode(mode) === 'baseless') return baselessValue(n);
-    return round4(n / factorFor(mode, items));
+    const key = normalizeMode(mode);
+    if (key === 'baseless') return baselessValue(n);
+    if (key === 'ridepot') return n * AMVGG_RIDE_POT_FACTOR;
+    return n / AMVGG_FROST_DIVISOR;
   }
 
-  // Отображение: Frost и Baseless — до 4 знаков (хвостовые нули убираются),
-  // Ride Pot — 2 знака.
-  function formatModeValue(value, mode) {
+  // formatBaselessValue — отображение для значения, уже приведённого к шкале.
+  function formatScaledValue(scaled, mode) {
     const key = normalizeMode(mode);
-    const n = Number(value) || 0;
-    if (key === 'ridepot') return (Math.round(n * 100) / 100).toFixed(2);
-    // 0.9.2: Frost и Baseless показывают до 4 знаков — как на amvgg (0.0072, 0.004, 1.55).
-    return String(round4(n));
+    const t = Number(scaled) || 0;
+    if (key === 'baseless') return String(round6(t));
+    const a = Math.abs(t);
+    if (key === 'ridepot') {
+      if (a > 0 && a < 0.025) return trimZeros(t.toFixed(sigForTiny(a, 2)));
+      return trimZeros((Math.round(20 * t) / 20).toFixed(2));
+    }
+    const places = a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : a >= 0.1 ? 3 : sigForTiny(a, 4);
+    return trimZeros(t.toFixed(places));
+  }
+
+  // Отображение — побитовый порт помощников d/c/u/N из модуля 5558 amvgg.com.
+  function trimZeros(fixed) {
+    return fixed.includes('.') ? fixed.replace(/\.?0+$/, '') : fixed;
+  }
+  function sigForTiny(a, minPlaces) {
+    return a === 0 ? minPlaces : Math.min(6, Math.max(minPlaces, Math.ceil(-Math.log10(a)) + 1));
+  }
+  // formatModeValue принимает BASELESS-значение и сразу отдаёт строку в нужной шкале.
+  function formatModeValue(baseless, mode) {
+    return formatScaledValue(modeValue(baseless, mode), mode);
   }
 
   function modeUnitLabel(mode) {
@@ -427,6 +453,8 @@
     baselessValue,
     modeValue,
     formatModeValue,
+    formatScaledValue,
+    modeValue,
     modeUnitLabel
   };
 });

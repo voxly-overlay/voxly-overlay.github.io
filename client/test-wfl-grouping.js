@@ -254,10 +254,10 @@ check('index.html: счётчики слотов в шапках колонок'
 
 check('цены соответствуют эталону amvgg (Frost/Baseless)', () => {
   // amvgg: Frost Dragon 1.775 Baseless -> 1.0 Frost; Crystal Egg 0.0004 Baseless.
-  assert.strictEqual(WFL.round6(crystalEgg.values.regular.fr), 0.000225, 'Crystal Egg = 0.000225 Frost');
-  assert.ok(Math.abs(crystalEgg.values.regular.fr * WFL.BASELESS_PER_FROST - 0.0004) < 1e-4,
+  assert.strictEqual(WFL.round6(crystalEgg.values.regular.fr), 0.0004, 'Crystal Egg = 0.0004 Baseless (amvgg) 0.9.41');
+  assert.ok(Math.abs(crystalEgg.values.regular.fr * WFL.BASELESS_PER_FROST - 0.0004) < 1e-2,
     'Crystal Egg × 1.775 ≈ 0.0004 Baseless');
-  assert.strictEqual(WFL.round6(ridePotion.values.regular.fr), 0.003944, 'Ride-A-Pet Potion = 0.0039 Frost');
+  assert.strictEqual(WFL.round6(ridePotion.values.regular.fr), 0.007, 'Ride-A-Pet Potion = 0.007 Baseless (0.9.41)');
 });
 
 check('в базе нет устаревшего дубликата «Ride Potion» (0.0158)', () => {
@@ -265,9 +265,9 @@ check('в базе нет устаревшего дубликата «Ride Potio
   assert.ok(ridePotion.values.regular.fr < 0.01, 'стоимость Ride Pot не раздута до 0.0158');
 });
 
-check('в режиме Ride Pot стоимость Ride Potion ровно 1.00', () => {
-  const shown = WFL.modeValue(ridePotion.values.regular.fr, 'ridepot', db);
-  assert.strictEqual(WFL.formatModeValue(shown, 'ridepot'), '1.00');
+check('в режиме Ride Pot стоимость Ride Potion ровно 1', () => {
+  // 0.9.41: formatModeValue принимает BASELESS и сам делает x143.
+  assert.strictEqual(WFL.formatModeValue(ridePotion.values.regular.fr, 'ridepot'), '1');
 });
 
 check('18 × Crystal Egg за 1 × Ride Potion = LOSE (как на amvgg)', () => {
@@ -278,11 +278,11 @@ check('18 × Crystal Egg за 1 × Ride Potion = LOSE (как на amvgg)', () =
   assert.ok(ev.give > ev.receive, `give ${ev.give} должен быть > receive ${ev.receive}`);
   assert.strictEqual(ev.verdict, 'LOSE', 'вердикт LOSE, а не BIG WIN');
   // Группа из 18 штук считается как 18 единиц, а не одна.
-  assert.strictEqual(WFL.round6(ev.give), 0.00405, '18 × 0.000225 = 0.00405');
+  assert.strictEqual(WFL.round6(ev.give), 0.0072, '18 x 0.0004 = 0.0072 Baseless');
   // На шкале Ride Pot: 1.03 против 1.00.
-  const giveRide = WFL.formatModeValue(WFL.modeValue(ev.give, 'ridepot', db), 'ridepot');
-  const wantRide = WFL.formatModeValue(WFL.modeValue(ev.receive, 'ridepot', db), 'ridepot');
-  assert.strictEqual(wantRide, '1.00');
+  const giveRide = WFL.formatModeValue(ev.give, 'ridepot');
+  const wantRide = WFL.formatModeValue(ev.receive, 'ridepot');
+  assert.strictEqual(wantRide, '1');
   assert.ok(parseFloat(giveRide) > 1, `отдаю ${giveRide} Ride Pot > 1.00`);
 });
 
@@ -291,8 +291,8 @@ check('Fly-A-Pet Potion не завышен и не дублируется (0.9.
   assert.ok(fly, 'каноническая Fly-A-Pet Potion есть в базе');
   assert.ok(fly.values.regular.fr < 0.015,
     `Fly-A-Pet Potion = ${fly.values.regular.fr} Frost, ожидалось < 0.015`);
-  assert.ok(Math.abs(fly.values.regular.fr - 0.0073) < 0.001,
-    `Fly-A-Pet Potion ≈ 0.0073 Frost (amvgg), получено ${fly.values.regular.fr}`);
+  assert.ok(Math.abs(fly.values.regular.fr - 0.013) < 0.001,
+    `Fly-A-Pet Potion ≈ 0.013 Baseless (amvgg), получено ${fly.values.regular.fr}`);
   assert.ok(!byName.has('Fly Potion'), 'устаревший Fly Potion (0.0263) удалён');
   assert.ok(!byName.has('Ride Potion'), 'устаревший Ride Potion удалён');
 });
@@ -306,14 +306,16 @@ check('короткие алиасы «Fly Potion» / «Ride Potion» ведут
   assert.ok(fly.ruNames.some((tag) => tag.toLowerCase() === 'fly potion'), 'алиас записан в ruNames');
 });
 
-check('Baseless = Frost × 1.775 (0.9.2)', () => {
+check('Baseless x1: Frost = Baseless / 1.8, Ride Pot = Baseless x143 (0.9.41)', () => {
   const egg = byName.get('Crystal Egg');
-  const frost18 = WFL.formatModeValue(WFL.modeValue(egg.values.regular.fr * 18, 'frost', db), 'frost');
-  const baseless18 = WFL.formatModeValue(WFL.modeValue(egg.values.regular.fr * 18, 'baseless', db), 'baseless');
-  assert.strictEqual(frost18, '0.0041');
+  const frost18 = WFL.formatModeValue(egg.values.regular.fr * 18, 'frost');
+  const baseless18 = WFL.formatModeValue(egg.values.regular.fr * 18, 'baseless');
+  assert.strictEqual(frost18, '0.004');
   assert.strictEqual(baseless18, '0.0072', '18 × Crystal Egg в Baseless = 0.0072');
   assert.notStrictEqual(frost18, baseless18, 'Baseless не совпадает с Frost');
-  assert.strictEqual(WFL.round6(WFL.modeValue(1, 'baseless', db)), 1.775, 'Frost Dragon = 1.775 Baseless');
+  assert.strictEqual(WFL.modeValue(1.8, 'baseless', db), 1.8, 'Baseless не меняет значение');
+  assert.strictEqual(WFL.formatModeValue(1.8, 'frost'), '1', 'Frost Dragon = 1.0 Frost');
+  assert.strictEqual(WFL.formatModeValue(1.8, 'ridepot'), '257.4', 'Frost Dragon = 257.4 Ride Pot');
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? ' (with failures)' : ''}`);

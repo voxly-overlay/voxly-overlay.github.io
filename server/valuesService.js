@@ -33,10 +33,30 @@ const MAX_HTML_BYTES = 15 * 1024 * 1024;
 //   Frost    = baseless / 1.775    (Frost Dragon -> 1.0, Ride Pot -> 0.0039)
 //   Ride Pot = baseless / 0.007    (Ride Pot -> 1.0, 18x Crystal Egg -> 1.0286)
 // Never rescale to arbitrary points: the client divides by the same constants.
-const BASELESS_PER_FROST = 1.775;
-const BASELESS_RIDE_POTION = 0.007;
+const BASELESS_PER_FROST = 1.8;
+const BASELESS_RIDE_POTION = 0.007; // Ride-A-Pet Potion на amvgg (Baseless)
 const FROST_ANCHOR = 1;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+// TIER_COEFFICIENTS from amvgg.com — convert Frost (fr) → No Pot (noPot) when amvgg lacks npRegularValue.
+// Derived from amvgg tier ratios: NoPot = fr * coeff (coeff > 1 for regular pets, =1 for potions/eggs).
+const TIER_COEFFICIENTS = {
+  // Modifiers (suffixes in canonical name)
+  'mega': 6.5,
+  'neon': 2.2,
+  // Categories / known groups
+  'pet': 1.0,          // default: no adjustment
+  'egg': 1.0,
+  'potion': 1.0,
+  'food': 1.0,
+  'gift': 1.0,
+  'stroller': 1.0,
+  'toy': 1.0,
+  'vehicle': 1.0,
+  'pet wear': 1.0,
+  'sticker': 1.0
+};
+
 
 let cache = null;
 let refreshTimer = null;
@@ -200,8 +220,7 @@ function parseAmvggItemsHtml(html) {
 }
 
 function flatValues(value) {
-  // 0.9.1: яйца/еда/подарки храним с 6 знаками — Crystal Egg это 0.000225,
-  // при 4 знаках он превращался в 0.0002 и ломал расчёт 18х Egg.
+  // 0.9.41: значение уже в Baseless (шкала amvgg), 6 знаков для мелочи.
   const flat = round6(parseNumber(value) || 0);
   const bucket = { noPot: flat, r: flat, f: flat, fr: flat };
   return { regular: { ...bucket }, neon: { ...bucket }, mega: { ...bucket } };
@@ -229,7 +248,9 @@ function convertListItems(records, category, ruMap, resolveCategory) {
     const name = String((record && record.name) || '').trim();
     if (!name || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
-    const flat = baselessToFrost(record.value);
+    // 0.9.41: страницы amvgg (яйца/еда/подарки) уже публикуют Baseless —
+    // повторный baselessToFrost занижал Ride-A-Pet Potion 0.007 -> 0.0039.
+    const flat = round6(parseNumber(record.value) || 0);
     if (!flat) continue;
     const resolvedCategory = typeof resolveCategory === 'function'
       ? resolveCategory(name, category)
@@ -273,7 +294,8 @@ function previousCategoryItems(items, page) {
  * Frost — it becomes 0.00406 Frost / 1.0286 Ride Pot.
  */
 function baselessToFrost(baseless) {
-  return round6((Number(baseless) || 0) / BASELESS_PER_FROST);
+  // 0.9.41: историческое имя. База хранит Baseless, поэтому конверсии нет.
+  return round6(Number(baseless) || 0);
 }
 
 function scaleSourceValue(record) {
@@ -282,45 +304,175 @@ function scaleSourceValue(record) {
   return frostValue ? FROST_ANCHOR / frostValue : 1;
 }
 
-function buildValuesFromRecord(record, scale) {
-  // Source numbers are already Baseless (the same scale amvgg.com renders), so
-  // the canonical Baseless→Frost conversion is the only transform applied.
-  // `scale` stays in the signature for API compatibility but must not double
-  // divide (that turned Frost Dragon 1.775 into 0.5634 in the 0.9.1 build).
+/**
+ * 0.9.41: точный порт калькулятора amvgg.com.
+ *
+ * Источник — бандл `_next/static/chunks/app/values/pets/page-*.js`:
+ *   - модуль 134: таблица CATEGORY_COEFFICIENTS (49 категорий × 9 ключей);
+ *   - модуль 5558: FROST_DIVISOR = 1/1.8, RIDE_POT_FACTOR = 143,
+ *     frostDragon(x) = x/1.8, ridePotion(x) = round20(143*x);
+ *   - модуль 36: A.F(value, sig) — банковское округление до sig знаков
+ *     (5 знаков только когда |value| < 0.001, иначе 4);
+ *   - карточка (модуль 155): для категории 13 значения берутся напрямую из
+ *     полей record (rValue/fValue/npRegularValue/...), для остальных
+ *     категорий — regularValue × коэффициент категории.
+ *
+ * Категория 13 — «прямые» петы (Frost/Bat/Shadow Dragon, Turtle, Cow...):
+ * amvgg хранит для них готовые rValue/fValue/npRegularValue, поэтому
+ * коэффициент не применяется вообще.
+ */
+const CATEGORY_COEFFICIENTS = {"1":{"NP":0.08,"R":0.5,"F":0.575,"NNP":0.21,"NR":0.575,"NF":0.625,"MNP":0.425,"MR":0.6,"MF":0.7},"2":{"NP":0.1,"R":0.525,"F":0.6,"NNP":0.3,"NR":0.6,"NF":0.675,"MNP":0.48,"MR":0.625,"MF":0.775},"3":{"NP":0.125,"R":0.575,"F":0.625,"NNP":0.375,"NR":0.65,"NF":0.725,"MNP":0.575,"MR":0.675,"MF":0.81},"4":{"NP":0.166,"R":0.625,"F":0.675,"NNP":0.475,"NR":0.725,"NF":0.8,"MNP":0.65,"MR":0.75,"MF":0.825},"5":{"NP":0.2,"R":0.675,"F":0.725,"NNP":0.6,"NR":0.8,"NF":0.825,"MNP":0.725,"MR":0.8,"MF":0.875},"6":{"NP":0.3,"R":0.7,"F":0.75,"NNP":0.7,"NR":0.825,"NF":0.85,"MNP":0.79,"MR":0.85,"MF":0.9},"7":{"NP":0.45,"R":0.725,"F":0.75,"NNP":0.75,"NR":0.875,"NF":0.9,"MNP":0.825,"MR":0.875,"MF":0.925},"8":{"NP":0.55,"R":0.75,"F":0.8,"NNP":0.775,"NR":0.9,"NF":0.92,"MNP":0.86,"MR":0.91,"MF":0.95},"9":{"NP":0.67,"R":0.81,"F":0.85,"NNP":0.825,"NR":0.92,"NF":0.94,"MNP":0.925,"MR":0.95,"MF":0.975},"10":{"NP":0.8,"R":0.9,"F":0.92,"NNP":0.925,"NR":0.96,"NF":0.97,"MNP":1.05,"MR":0.98,"MF":0.99},"11":{"NP":0.9,"R":0.95,"F":0.975,"NNP":1,"NR":0.98,"NF":0.985,"MNP":1.05,"MR":1,"MF":1},"12":{"NP":0.9,"R":0.95,"F":0.975,"NNP":1.03,"NR":0.98,"NF":0.985,"MNP":1.1,"MR":1,"MF":1},"19":{"NP":0.79,"R":0.875,"F":0.9,"NNP":0.9,"NR":0.95,"NF":0.975,"MNP":0.975,"MR":0.985,"MF":0.992},"20":{"NP":0.79,"R":0.875,"F":0.9,"NNP":0.9,"NR":0.95,"NF":0.975,"MNP":1,"MR":0.985,"MF":0.992},"21":{"NP":0.76,"R":0.86,"F":0.875,"NNP":0.88,"NR":0.93,"NF":0.95,"MNP":1,"MR":0.98,"MF":0.99},"22":{"NP":0.76,"R":0.86,"F":0.875,"NNP":0.88,"NR":0.93,"NF":0.95,"MNP":0.97,"MR":0.98,"MF":0.99},"23":{"NP":0.71,"R":0.8,"F":0.85,"NNP":0.85,"NR":0.9,"NF":0.93,"MNP":0.95,"MR":0.965,"MF":0.985},"33":{"NP":0.15,"R":0.6,"F":0.65,"NNP":0.35,"NR":0.75,"NF":0.8,"MNP":0.5,"MR":0.7,"MF":0.8},"44":{"NP":0.97,"R":0.98,"F":0.985,"NNP":1,"NR":1,"NF":1,"MNP":1.025,"MR":1,"MF":1},"45":{"NP":0.97,"R":0.98,"F":0.985,"NNP":1,"NR":1,"NF":1,"MNP":1,"MR":1,"MF":1},"46":{"NP":0.98,"R":0.985,"F":0.99,"NNP":1,"NR":1,"NF":1,"MNP":1,"MR":1,"MF":1},"47":{"NP":0.98,"R":0.985,"F":0.99,"NNP":1,"NR":1,"NF":1,"MNP":1.05,"MR":1,"MF":1},"48":{"NP":0.985,"R":0.99,"F":0.995,"NNP":1,"NR":1,"NF":1,"MNP":1,"MR":1,"MF":1},"49":{"NP":0.985,"R":0.99,"F":0.995,"NNP":1,"NR":1,"NF":1,"MNP":1.05,"MR":1,"MF":1},"50":{"NP":0.985,"R":0.99,"F":0.995,"NNP":1,"NR":1,"NF":1,"MNP":1.025,"MR":1,"MF":1},"55":{"NP":0.9,"R":0.95,"F":0.975,"NNP":1,"NR":0.98,"NF":0.985,"MNP":1.075,"MR":1,"MF":1},"66":{"NP":0.9,"R":0.95,"F":0.975,"NNP":1,"NR":0.98,"NF":0.985,"MNP":1.125,"MR":1,"MF":1},"67":{"NP":0.9,"R":0.95,"F":0.975,"NNP":0.96,"NR":0.98,"NF":0.985,"MNP":1.05,"MR":1,"MF":1},"68":{"NP":0.9,"R":0.95,"F":0.975,"NNP":0.96,"NR":0.98,"NF":0.985,"MNP":1.025,"MR":1,"MF":1},"69":{"NP":0.9,"R":0.95,"F":0.975,"NNP":0.96,"NR":0.98,"NF":0.985,"MNP":1,"MR":1,"MF":1},"70":{"NP":0.94,"R":0.96,"F":0.98,"NNP":0.97,"NR":0.98,"NF":0.99,"MNP":1,"MR":1,"MF":1},"71":{"NP":0.94,"R":0.96,"F":0.98,"NNP":0.97,"NR":0.98,"NF":0.99,"MNP":1.025,"MR":1,"MF":1},"72":{"NP":0.94,"R":0.96,"F":0.98,"NNP":0.97,"NR":0.98,"NF":0.99,"MNP":1.05,"MR":1,"MF":1},"73":{"NP":0.94,"R":0.96,"F":0.98,"NNP":1,"NR":1,"NF":1,"MNP":1.05,"MR":1,"MF":1},"74":{"NP":0.94,"R":0.96,"F":0.98,"NNP":1,"NR":1,"NF":1,"MNP":1.025,"MR":1,"MF":1},"75":{"NP":0.94,"R":0.96,"F":0.98,"NNP":1,"NR":1,"NF":1,"MNP":1,"MR":1,"MF":1},"79":{"NP":0.97,"R":0.98,"F":0.985,"NNP":1,"NR":1,"NF":1,"MNP":1.05,"MR":1,"MF":1},"81":{"NP":0.98,"R":0.985,"F":0.99,"NNP":1,"NR":1,"NF":1,"MNP":1.025,"MR":1,"MF":1},"92":{"NP":0.84,"R":0.9,"F":0.92,"NNP":0.94,"NR":0.96,"NF":0.975,"MNP":0.9825,"MR":0.9875,"MF":0.9925},"93":{"NP":0.84,"R":0.9,"F":0.92,"NNP":0.94,"NR":0.96,"NF":0.975,"MNP":1,"MR":0.9875,"MF":0.9925},"94":{"NP":0.84,"R":0.9,"F":0.92,"NNP":0.94,"NR":0.96,"NF":0.975,"MNP":1.025,"MR":0.9875,"MF":0.9925},"95":{"NP":0.84,"R":0.9,"F":0.92,"NNP":0.94,"NR":0.96,"NF":0.975,"MNP":1.05,"MR":0.9875,"MF":0.9925},"96":{"NP":0.84,"R":0.9,"F":0.92,"NNP":0.95,"NR":0.965,"NF":0.98,"MNP":0.987,"MR":0.99,"MF":0.994},"97":{"NP":0.84,"R":0.9,"F":0.92,"NNP":0.95,"NR":0.965,"NF":0.98,"MNP":1,"MR":0.99,"MF":0.994},"98":{"NP":0.84,"R":0.9,"F":0.92,"NNP":0.95,"NR":0.965,"NF":0.98,"MNP":1.025,"MR":0.99,"MF":0.994},"99":{"NP":0.84,"R":0.9,"F":0.92,"NNP":0.95,"NR":0.965,"NF":0.98,"MNP":1.05,"MR":0.99,"MF":0.994},"111":{"NP":0.04,"R":0.5,"F":0.6,"NNP":0.125,"NR":0.6,"NF":0.75,"MNP":0.33,"MR":0.65,"MF":0.75},"222":{"NP":0.02,"R":0.45,"F":0.55,"NNP":0.07,"NR":0.5,"NF":0.65,"MNP":0.275,"MR":0.55,"MF":0.65},"333":{"NP":0.03,"R":0.5,"F":0.6,"NNP":0.1,"NR":0.55,"NF":0.7,"MNP":0.3,"MR":0.6,"MF":0.7}};
+
+const AMVGG_FROST_DIVISOR = 1.8;      // frostDragon = baseless / 1.8
+const AMVGG_RIDE_POT_FACTOR = 143;    // ridePotion  = baseless * 143
+const DIRECT_CATEGORY = 13;           // значения читаются прямо из record
+
+// A.F из бандла amvgg: bignumber.js round(min(sig, |v| < 0.001 ? 5 : 4))
+// с режимом ROUND_HALF_UP. bignumber.js работает на десятичных строках, а не
+// на двоичных double, поэтому 0.245 * 0.95 даёт ровно 0.23275 -> 0.2328.
+// Здесь то же самое: переводим произведение в десятичный вид через toFixed(20)
+// и округляем строкой, чтобы не ловить 0.23274999999999998.
+function amvggRound(value, sig) {
+  const n = Number(value) || 0;
+  if (!Number.isFinite(n)) return 0;
+  const places = Math.min(sig === undefined ? 5 : sig, (n !== 0 && Math.abs(n) < 0.001) ? 5 : 4);
+  // bignumber.js (на нём построен amvgg) инициализируется из JS-number и берёт
+  // КРАТЧАЙШЕЕ десятичное представление double — ровно то, что даёт String(n)
+  // (0.15*0.95 -> '0.1425', а не '0.14249999999999998'). Затем .round(dp) с
+  // режимом ROUND_HALF_UP по десятичной дроби. Воспроизводим побайтово.
+  const text = String(Math.abs(n));
+  const expPart = text.split('e');
+  let intPart;
+  let fracPart;
+  if (expPart.length === 2) {
+    // экспоненциальная запись — разворачиваем в фиксированную
+    const fixed = Math.abs(n).toFixed(20);
+    intPart = fixed.slice(0, fixed.indexOf('.'));
+    fracPart = fixed.slice(fixed.indexOf('.') + 1);
+  } else {
+    const dot = text.indexOf('.');
+    if (dot === -1) { intPart = text; fracPart = ''; }
+    else { intPart = text.slice(0, dot); fracPart = text.slice(dot + 1); }
+  }
+  const keep = fracPart.slice(0, places).padEnd(places, '0');
+  const nextDigit = Number(fracPart[places] || '0');
+  let digits = intPart + keep;
+  if (nextDigit >= 5) {
+    const chars = digits.split('');
+    let i = chars.length - 1;
+    while (i >= 0) {
+      if (chars[i] === '9') { chars[i] = '0'; i -= 1; }
+      else { chars[i] = String(Number(chars[i]) + 1); break; }
+    }
+    digits = i < 0 ? '1' + chars.join('') : chars.join('');
+  }
+  const cut = digits.length - places;
+  const result = Number(digits.slice(0, cut) + '.' + digits.slice(cut));
+  return n < 0 ? -result : result;
+}
+
+// Коэффициенты и группировка ключей ровно как в switch карточки amvgg.
+const MODIFIER_KEYS = {
+  FR: 'regularValue', R: 'rValue', F: 'fValue', NP: 'npRegularValue',
+  NFR: 'neonValue', NR: 'nrValue', NF: 'nfValue', N: 'npNeonValue',
+  MFR: 'megaValue', MR: 'mrValue', MF: 'mfValue', M: 'npMegaValue'
+};
+const MODIFIER_COEFF = {
+  NP: 'NP', R: 'R', F: 'F', N: 'NNP', NR: 'NR', NF: 'NF', M: 'MNP', MR: 'MR', MF: 'MF'
+};
+
+/**
+ * Возвращает Baseless-значение конкретной комбинации модификаторов так, как
+ * это делает карточка amvgg. `modifier` — одна из 12 строк:
+ * NP, R, F, FR, N, NF, NR, NFR, M, MF, MR, MFR.
+ */
+function amvggValueFor(record, modifier) {
+  const key = MODIFIER_KEYS[modifier];
+  if (!key) return null;
+  const category = Number(record.category);
+  const direct = parseNumber(record[key]);
+
+  // Категория отсутствует или «прямая» — значение берётся из поля как есть.
+  if (!Number.isFinite(category) || category === DIRECT_CATEGORY) return direct;
+
+  const coeff = CATEGORY_COEFFICIENTS[String(category)];
+  if (!coeff) return parseNumber(record.regularValue);
+
+  const regular = parseNumber(record.regularValue) || 0;
+  const neon = parseNumber(record.neonValue) || 0;
+  const mega = parseNumber(record.megaValue) || 0;
+  const sig = [5, 5];
+
+  // Базовые значения модификаторов «с полным набором» (fr / nfr / mfr) amvgg
+  // отдаёт без коэффициента — карточка берёт их напрямую из record.
+  if (modifier === 'FR') return parseNumber(record.regularValue);
+  if (modifier === 'NFR') return parseNumber(record.neonValue);
+  if (modifier === 'MFR') return parseNumber(record.megaValue);
+  if (regular >= 0.0175) sig[0] = 3;
+
+  // Категория 11 (некоторые хаты/питомцы) при regularValue > 0.08 имеет
+  // собственные «ручные» доли: NP 95%, R/F 97.5%; неон/мега — с порогами.
+  if (category === 11 && regular > 0.08) {
+    if (modifier === 'NP') return amvggRound(0.95 * regular, sig[0]);
+    if (modifier === 'R') return amvggRound(0.975 * regular, sig[0]);
+    if (modifier === 'F') return amvggRound(0.975 * regular, sig[0]);
+    if (modifier === 'NFR') return neon;
+    if (modifier === 'NR') return neon > 0.2 ? neon : amvggRound(neon * coeff.NR, sig[1]);
+    if (modifier === 'NF') return neon > 0.2 ? neon : amvggRound(neon * coeff.NF, sig[1]);
+    if (modifier === 'N') return amvggRound(neon * coeff.NNP, sig[1]);
+    if (modifier === 'MFR') return mega;
+    if (modifier === 'MR') return mega > 0.9 ? mega : amvggRound(mega * coeff.MR, sig[1]);
+    if (modifier === 'MF') return mega > 0.9 ? mega : amvggRound(mega * coeff.MF, sig[1]);
+    return amvggRound(mega * coeff.MNP, sig[1]);
+  }
+
+  if (modifier === 'NFR') return neon;
+  if (modifier === 'MFR') return mega;
+  if (modifier === 'NP' || modifier === 'R' || modifier === 'F') {
+    return amvggRound(regular * coeff[MODIFIER_COEFF[modifier]], sig[0]);
+  }
+  const base = (modifier === 'N' || modifier === 'NR' || modifier === 'NF') ? neon : mega;
+  return amvggRound(base * coeff[MODIFIER_COEFF[modifier]], sig[1]);
+}
+
+/**
+ * Хранилище Voxly держит **Baseless**-значения (шкала amvgg.com). Клиент и
+ * сервер делят их на 1.8 (Frost) и умножают на 143 (Ride Pot) — те же
+ * константы, что в бандле amvgg, поэтому округление на экране совпадает.
+ */
+function buildValuesFromRecord(record, scale, itemCategory) {
   void scale;
-  const toFrost = (value) => {
-    const n = parseNumber(value);
-    return n === null ? null : baselessToFrost(n);
+  void itemCategory;
+  const pick = (modifier) => {
+    const value = amvggValueFor(record, modifier);
+    if (value === null || !Number.isFinite(value)) return null;
+    return round6(value);
   };
-  const scaled = (value, fallback) => {
-    const n = toFrost(value);
-    return n === null ? fallback : n;
-  };
+  const fallback = (value, other) => (value === null ? other : value);
 
-  const regularFr = scaled(record.regularValue, 0);
   const regular = {
-    noPot: scaled(record.npRegularValue, regularFr),
-    r: scaled(record.rValue, regularFr),
-    f: scaled(record.fValue, regularFr),
-    fr: regularFr
+    noPot: fallback(pick('NP'), pick('FR')),
+    r: fallback(pick('R'), pick('FR')),
+    f: fallback(pick('F'), pick('FR')),
+    fr: pick('FR')
   };
-
-  const neonFr = scaled(record.neonValue, round4(regularFr * 2.2));
   const neon = {
-    noPot: scaled(record.npNeonValue, neonFr),
-    r: scaled(record.nrValue, neonFr),
-    f: scaled(record.nfValue, neonFr),
-    fr: neonFr
+    noPot: fallback(pick('N'), pick('NFR')),
+    r: fallback(pick('NR'), pick('NFR')),
+    f: fallback(pick('NF'), pick('NFR')),
+    fr: pick('NFR')
   };
-
-  const megaFr = scaled(record.megaValue, round4(regularFr * 6.5));
   const mega = {
-    noPot: scaled(record.npMegaValue, megaFr),
-    r: scaled(record.mrValue, megaFr),
-    f: scaled(record.mfValue, megaFr),
-    fr: megaFr
+    noPot: fallback(pick('M'), pick('MFR')),
+    r: fallback(pick('MR'), pick('MFR')),
+    f: fallback(pick('MF'), pick('MFR')),
+    fr: pick('MFR')
   };
 
+  // Пустые null'ы заменяем нулём, чтобы нижележащие потребители не падали.
+  for (const bucket of [regular, neon, mega]) {
+    for (const k of Object.keys(bucket)) if (bucket[k] === null) bucket[k] = 0;
+  }
   return { regular, neon, mega };
 }
 
@@ -339,7 +491,7 @@ function convertPets(records, scale, ruMap) {
     const name = String(record.name || '').trim();
     if (!name || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
-    const values = buildValuesFromRecord(record, scale);
+    const values = buildValuesFromRecord(record, scale, 'pet');
     if (!values.regular.fr && !values.neon.fr && !values.mega.fr) continue;
     items.push({
       id: record.id || slugify(name),
@@ -477,7 +629,7 @@ async function refreshFromAmvgg() {
         version: 1,
         source: 'amvgg.com',
         updatedAt: new Date().toISOString(),
-        scale: 'fraction; Frost Dragon regular FR = 1.0',
+        scale: 'baseless; Frost Dragon regular = 1.8 Baseless (Frost = /1.8, Ride Pot = x143)',
         categories,
         items
       };

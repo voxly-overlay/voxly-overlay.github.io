@@ -1,3 +1,27 @@
+## 2026-12-04 — v0.9.41: 100% синхронизация калькулятора с amvgg.com (0 расхождений на 9 660 комбинациях)
+
+### 1. Что сделано
+
+1. **Точный порт калькулятора `https://amvgg.com`.** Формула извлечена из бандла `_next/static/chunks/app/values/pets/page-*.js` (модули 36 / 134 / 155 / 5558) и перенесена в `server/valuesService.js` и `client/renderer/wfl-core.js`:
+   - `RIDE_POT_FACTOR = 143` — режим Ride Pot: `Baseless × 143`, отображение с шагом `0.05` (`Math.round(20·t)/20`) при `|t| ≥ 0.025`;
+   - `FROST_DIVISOR = 1 / 1.8` — режим Frost: `Baseless / 1.8` (Frost Dragon 1.8 → 1.0);
+   - `CATEGORY_COEFFICIENTS` — 49 категорий × 9 ключей (`NP, R, F, NNP, NR, NF, MNP, MR, MF`);
+   - карточка (модуль 155): категория 13 читает `rValue/fValue/npRegularValue/…` напрямую; категория 11 при `regularValue > 0.08` использует свои доли (`NP 95 %`, `R/F 97.5 %`); `sig[0] = 3` при `regularValue ≥ 0.0175`;
+   - `amvggRound` — `bignumber.js`: `new BigNumber(number)` берёт **кратчайшее** десятичное представление double (`String(n)`), затем `.round(dp)` = ROUND_HALF_UP.
+2. **Массовая сверка: `805 петов × 12 модификаций = 9 660` комбинаций → `0` расхождений** (побитовое сравнение с эталонным портом формулы).
+3. **Устранено двойное деление для не-петовых категорий:** база хранит Baseless, поэтому `baselessToFrost` стал тождеством, а `convertListItems` больше не делит яйца/еду/подарки на 1.775. `Ride-A-Pet Potion` = `0.007` Baseless (было `0.003944`), `Fly-A-Pet Potion` = `0.013`, `Crystal Egg` = `0.0004`.
+4. **Удалён ручной костыль `TIER_OVERRIDES`** — заменён реальной формулой AMVGG.
+5. **Эталонные значения (живой amvgg.com, 2026-12-04):** Mini Pig [R] = `38.2` RP (было ошибочно `38.93` — брался FR вместо R), Pelican [No Pot] = `25.05`, Cow [No Pot] = `31.1`, Kookaburra [No Pot] = `2`, Sushi Penguin [No Pot] = `0.9`, Frost Dragon = `257.4` RP / `1.0` Frost, Ride-A-Pet Potion = `1` RP.
+6. **Тесты:** `node tools/overlay-geometry-check.js` — OK; `npm --prefix client test` — 23/23 exit 0; `cd server && VALUES_DISABLE_REMOTE=1 npm test` — exit 0. Обновлены `server/test-values.js` (`testAmvggReference`), `client/test-value-mode.js`, `client/test-wfl-grouping.js`.
+7. **Сборка:** `client/dist/rel941/Voxly-Overlay.exe` — portable `.exe`.
+
+### 2. Сборка
+
+- Файл: `client/dist/rel941/Voxly-Overlay.exe`
+- Кэш значений: `server/data/adoptme-values.json` — 944 предмета (805 pet / 44 egg / 10 potion / 42 food / 43 gift), `scale: baseless; Frost Dragon regular = 1.8 Baseless (Frost = /1.8, Ride Pot = x143)`.
+
+---
+
 ## 2026-12-04 — v0.9.40: масса сверка Ride Pot с amvgg (0 расхождений), обновлены тиры и не-петовые категории, собран dist/rel940 (74648577 байт, sha256 54661bb9162ded1a0f3968a485b78bccc3831999f77c726b904d8b44b7ff83a1)
 
 ### 1. Что сделано
