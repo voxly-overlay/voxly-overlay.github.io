@@ -94,6 +94,19 @@ const BADGE_COLORS = {
 // colour gates stay the real discriminator (M needs b > r + 25, R needs r − g > 100).
 const BADGE_TOLERANCE = { M: 85, N: 85, F: 85, R: 110 };
 
+// 0.9.39: доля светлых (белых) пикселей внутри рамки компонента, ниже которой
+// это НЕ значок M/N/F/R, а сплошное цветное пятно раскраски пета. Настоящий
+// значок всегда несёт светлый рисунок — белую букву, белое кольцо Ride/Mega
+// или белую «клавишу» ключа (0.05–0.30 внутри рамки); голубое крыло Diamond
+// Butterfly, зелёная шкура Nessie или пурпур Grave Owl — плоская заливка.
+const BADGE_BRIGHT_CORE_MIN = 0.05;
+const WHITE_GLYPH_MIN = 0.05;
+// 0.9.39: светлая диафрагма вокруг настоящего значка (белое кольцо Ride/Mega)
+// и светлая сердцевина (белая «клавиша» с буквой). Порог 0.15 ниже реальных
+// значений живых значков и выше той доли, которую может дать раскраска пета.
+const BADGE_RING_BRIGHT_MIN = 0.15;
+const BADGE_CORE_BRIGHT_MIN = 0.15;
+
 // ---------------------------------------------------------------------------
 // Tiny bitmap helpers. A bitmap is { width, height, data } with RGB triples.
 // ---------------------------------------------------------------------------
@@ -309,6 +322,20 @@ function computeFingerprintFromRgb(rgb, width, height, background) {
       r /= n;
       g /= n;
       b /= n;
+      // 0.9.39: «нейтрализовать» пиксели фона перед цветом. База строится с
+      // белым фоном, спозиционированным по силуэту, поэтому в её сетке есть
+      // чистые белые ячейки (V=15, S=0). Живой слот после выравнивания фона
+      // повторяет это точно; но шумовые ±6 уровней на фоне дают S≠0 и цвет
+      // (149,153,147 — еле-зелёный), и борт самой фигуры часто тоже светлый.
+      // Без нейтрализации одна такая ячейка стоит 0.25 дистанции → верный
+      // ответ срывается на 1 px ниже margin-порога (Samoyed 0.729 / margin
+      // 0.013). Поэтому всё, что светлее 92 % и почти нейтрально, считается
+      // белым фоном: S=0, V=15.
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      if (maxC > 236 && maxC - minC < 14) {
+        r = 255; g = 255; b = 255;
+      }
       const max = Math.max(r, g, b);
       const min = Math.min(r, g, b);
       const delta = max - min;
@@ -2474,6 +2501,30 @@ function cellStats(bitmap, rect, inset) {
   };
 }
 
+// 0.9.39: привести захваченный кроп слота к эталонному белому фону БАЗЫ, не
+// трогая пиксели предмета. Сдвиг: new = 255 − (255 − old)·255/(255 − bg).
+//   * пиксель фона (old = bg) становится ровно 255;
+//   * пиксель предмета сохраняет свою «тёмность относительно фона», поэтому
+//     контраст силуэта не теряется, а произвольный тёмный слот (bg ≈ 48) не
+//     проваливается в клиппинг;
+//   * только осветление: если фон уже ярче эталона (белые/светлые иконки на
+//     белом), пиксели не затемняются, чтобы не «съесть» светлый предмет.
+function alignBackgroundToWhite(crop, background) {
+  const levels = [background.r, background.g, background.b];
+  for (let ch = 0; ch < 3; ch += 1) {
+    const bg = Math.max(16, Math.min(224, levels[ch]));
+    const span = 255 - bg;
+    if (span <= 8) continue;
+    const gain = 255 / span;
+    for (let i = ch; i < crop.data.length; i += 3) {
+      const old = crop.data[i];
+      if (old >= 255) continue;
+      const lifted = 255 - (255 - old) * gain;
+      if (lifted > old) crop.data[i] = lifted > 255 ? 255 : Math.round(lifted);
+    }
+  }
+}
+
 // Ordered rules from the live 2026 UI (0.7.5 reordered):
 //   1. "+" BUTTON - more than 28 % of the whole cell is saturated add-green
 //      (greenRatio > 0.28). The white cross and the dark rim dilute the mean
@@ -2490,6 +2541,83 @@ function cellStats(bitmap, rect, inset) {
 //      tile with artwork on it is occupied.
 const CELL_CORE_INSET = 0.13;
 
+// 0.9.39: резкость краёв силуэта — защита пустых слотов от «просвечивания»
+// (Spectate: мир виден через серую ячейку как мягкое полупрозрачное пятно).
+// Иконки в игре — 64–128 px спрайты с чёткими пиксельными краями; просвет мира
+// приходит с масштабированием/блюром, и его переходы плавные.
+//
+// Метрика (после провала теста плоского тайла): средний модуль второй
+// производной яркости по 4 направлениям для «фехтованных» границ (Ridge).
+// Резкий край иконки даёт 5–10, размытый просвет — 0–1.4 на шкале контраста
+// к фону тайла (darkSpan), поэтому порог 2.0 делит их с широким запасом.
+//
+// Калибровка (модель кропа readSlot, 944 иконки): оба слота детектят 100 %
+// иконок; просвет α=0.15…0.30 даёт Ridge ≤1.4 при любом фоне.
+const EDGE_RIDGE_MIN = 2.0;
+// 0.9.39: контраст силуэта — максимальное отклонение пикселя от фона ячейки
+// (по любому каналу, ×2). Реальная иконка имеет насыщенный пиксельный край
+// (тёмная обводка, контрастные детали); просвет мира вплетён в тайл с альфой
+// ~0.22 и не даёт ни одного пикселя дальше 98. Порог 120 — между ними.
+const SOLID_CONTRAST_MIN = 120;
+
+function cellPeakSpan(bitmap, rect, background) {
+  const r = toRect(rect, bitmap);
+  const pad = Math.round(Math.min(r.width, r.height) * CELL_CORE_INSET);
+  const x0 = r.x + pad;
+  const y0 = r.y + pad;
+  const x1 = Math.max(x0 + 1, r.x + r.width - pad);
+  const y1 = Math.max(y0 + 1, r.y + r.height - pad);
+  const br = background ? background.r : 149;
+  const bg = background ? background.g : 153;
+  const bb = background ? background.b : 147;
+  let peak = 0;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const p = (y * bitmap.width + x) * 3;
+      const dr = Math.abs(bitmap.data[p] - br);
+      const dg = Math.abs(bitmap.data[p + 1] - bg);
+      const db = Math.abs(bitmap.data[p + 2] - bb);
+      const d = Math.max(dr, dg, db) * 2;
+      if (d > peak) peak = d;
+    }
+  }
+  return peak;
+}
+
+function cellEdgeSharpness(bitmap, rect, background) {
+  const r = toRect(rect, bitmap);
+  const pad = Math.round(Math.min(r.width, r.height) * CELL_CORE_INSET);
+  const x0 = r.x + pad;
+  const y0 = r.y + pad;
+  const x1 = Math.max(x0 + 2, r.x + r.width - pad);
+  const y1 = Math.max(y0 + 2, r.y + r.height - pad);
+  const bgLum = background
+    ? 0.299 * background.r + 0.587 * background.g + 0.114 * background.b
+    : 0;
+  const span = (x, y) => {
+    const p = (y * bitmap.width + x) * 3;
+    const lum = 0.299 * bitmap.data[p] + 0.587 * bitmap.data[p + 1] + 0.114 * bitmap.data[p + 2];
+    return Math.max(0, bgLum - lum) * 2;
+  };
+  let sum = 0;
+  let count = 0;
+  for (let y = y0 + 1; y < y1 - 1; y += 1) {
+    for (let x = x0 + 1; x < x1 - 1; x += 1) {
+      const c = span(x, y);
+      const left = span(x - 1, y);
+      const right = span(x + 1, y);
+      const up = span(x, y - 1);
+      const down = span(x, y + 1);
+      const ridge = Math.min(Math.abs(2 * c - left - right), Math.abs(2 * c - up - down));
+      if (ridge > 0.6) {
+        sum += ridge;
+        count += 1;
+      }
+    }
+  }
+  return count ? sum / count : 0;
+}
+
 function classifyCell(bitmap, rect) {
   // Green share is measured over the whole cell (the "+" fills it edge to edge).
   // Flatness is measured on the inner core, and with an outlier share instead
@@ -2500,6 +2628,13 @@ function classifyCell(bitmap, rect) {
   // stays ~0.10 on a blank tile and 0.35+ on any pet silhouette.
   const stats = cellStats(bitmap, rect);
   const core = cellStats(bitmap, rect, CELL_CORE_INSET);
+  // Фон тайла для метрики резкости: модальная яркость кропа (серый слот ≈149,
+  // тёмный слот Spectate — темнее, белый — 255). Берётся один раз, чтобы шкала
+  // «контраст к фону» была общей для любой подсветки.
+  const background = estimateBackground((() => {
+    const crop = cropRgb(bitmap, rect);
+    return crop.data;
+  })(), Math.max(1, Math.round(toRect(rect, bitmap).width)), Math.max(1, Math.round(toRect(rect, bitmap).height)));
   const merged = {
     total: stats.total,
     mean: stats.mean,
@@ -2514,6 +2649,22 @@ function classifyCell(bitmap, rect) {
   const greyish = r >= 108 && r <= 195 && g >= 108 && g <= 195 && b >= 108 && b <= 195;
   if (greyish && core.spread <= 22 && core.outlierRatio <= 0.22) return { kind: CELL_KIND.EMPTY, stats: merged };
   if (g > 155 && r < 95 && b < 95) return { kind: CELL_KIND.PLUS_BUTTON, stats: merged };
+  // 0.9.39: всё, что не прошло тест плоского тайла, ещё не значит «предмет».
+  // Полупрозрачный просвет мира сквозь пустую ячейку (Spectate) даёт мягкие
+  // переходы: средняя резкость 11–14 против 21+ у самой бледной иконки.
+  // Проверяем только после остальных правил, чтобы не трогать «+» и empty.
+  const sharpness = cellEdgeSharpness(bitmap, rect, background);
+  merged.sharpness = Math.round(sharpness * 10) / 10;
+  // 0.9.39: решающий признак просвета — КОНТРАСТ от фона тайла. У реальной
+  // иконки предмет заметно темнее/светлее тайла (пиксельный край, обводка), у
+  // просвета мира весь силуэт вплетён в тайл с альфой 0.18–0.30 и ни один
+  // пиксель не уходит от фона дальше 98 (×2). Измерено на 944 иконках (серый и
+  // белый слот): peak ≥ 212. Порог 120 лежит между ними с запасом.
+  // Ridge просвет проходит на крупных деталях силуэта, поэтому резкость сама
+  // по себе его не отсекает — решает именно контраст.
+  const peakSpan = cellPeakSpan(bitmap, rect, background);
+  merged.peak = Math.round(peakSpan);
+  if (peakSpan < SOLID_CONTRAST_MIN) return { kind: CELL_KIND.EMPTY, stats: merged };
   return { kind: CELL_KIND.OCCUPIED, stats: merged };
 }
 
@@ -2545,6 +2696,53 @@ function whiteGlyphRatio(bitmap, x0, y0, width, height) {
     }
   }
   return white / Math.max(1, width * height);
+}
+
+// 0.9.39: доля светлых пикселей в диафрагме вокруг компонента (белое кольцо
+// Ride/Mega) и внутри его рамки (белая «клавиша»/буква). У сплошного цветного
+// пятна раскраски пета оба значения у нуля; у настоящего значка — 0.15+.
+function isBrightNeutral(r, g, b) {
+  const mx = Math.max(r, g, b);
+  return mx > 200 && mx - Math.min(r, g, b) < 60;
+}
+
+function brightPerimeterRatio(bitmap, x0, y0, w, h) {
+  const gap = 2;
+  let bright = 0;
+  let total = 0;
+  const check = (x, y) => {
+    if (x < 0 || y < 0 || x >= bitmap.width || y >= bitmap.height) return;
+    const p = (y * bitmap.width + x) * 3;
+    total += 1;
+    if (isBrightNeutral(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) bright += 1;
+  };
+  for (let g = gap; g >= 1; g -= 1) {
+    for (let x = x0 - g; x < x0 + w + g; x += 1) {
+      check(x, y0 - g);
+      check(x, y0 + h - 1 + g);
+    }
+    for (let y = y0; y < y0 + h; y += 1) {
+      check(x0 - g, y);
+      check(x0 + w - 1 + g, y);
+    }
+  }
+  return total ? bright / total : 0;
+}
+
+function brightCoreRatio(bitmap, x0, y0, w, h) {
+  const insetX = Math.max(1, Math.round(w * 0.15));
+  const insetY = Math.max(1, Math.round(h * 0.15));
+  let bright = 0;
+  let total = 0;
+  for (let y = y0 + insetY; y < y0 + h - insetY; y += 1) {
+    for (let x = x0 + insetX; x < x0 + w - insetX; x += 1) {
+      if (x < 0 || y < 0 || x >= bitmap.width || y >= bitmap.height) continue;
+      const p = (y * bitmap.width + x) * 3;
+      total += 1;
+      if (isBrightNeutral(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) bright += 1;
+    }
+  }
+  return total ? bright / total : 0;
 }
 
 function badgeComponents(bitmap, rect, type, context = {}) {
@@ -2706,6 +2904,17 @@ function badgeComponents(bitmap, rect, type, context = {}) {
       );
       if (glyph < 0.08) continue;
     }
+    // 0.9.39: у настоящего значка есть ещё один признак, которого нет у
+    // раскраски пета — светлое обрамление по внешнему контуру: белое кольцо
+    // Ride/Mega (пиксели ярче 200 сразу ЗА контуром кольца), белая «клавиша»
+    // с буквой (сплошной белый фон внутри рамки). У сплошного цветного пятна
+    // (голубые крылья Diamond Butterfly, зелёная шкура Nessie, пурпур Grave Owl)
+    // по всему периметру — либо та же заливка, либо серый фон слота, и внутри
+    // рамки нет ни одного белого пикселя. Гейт не зависит от того, нарисована
+    // ли буква: диафрагма 2 px вокруг компонента + “белая сердцевина”.
+    const ringBright = brightPerimeterRatio(bitmap, r.x + minX, r.y + minY, bw, bh);
+    const coreBright = brightCoreRatio(bitmap, r.x + minX, r.y + minY, bw, bh);
+    if (ringBright < BADGE_RING_BRIGHT_MIN && coreBright < BADGE_CORE_BRIGHT_MIN) continue;
     comps.push({ area, bw, bh, fill, x: r.x + minX, y: r.y + minY });
   }
   return comps;
@@ -2764,7 +2973,19 @@ function readSlot(bitmap, slot) {
   }
 
   const cellCrop = cropRgb(bitmap, rect);
-  const background = estimateBackground(cellCrop.data, cellCrop.width, cellCrop.height);
+  // 0.9.39: фон слота выравнивается под эталон базы (icon-hashes.json строится
+  // с .flatten(white)). Живая ячейка — плоский серый (≈149,153,147) или тёмный
+  // слот, поэтому estimateBackground давал bg≈149, и каждый пиксель фона уходил
+  // в дельту к белому эталону: отпечаток на 60–80 % состоял из разницы фонов, а
+  // силуэт (bbox) объезжал весь кроп — при 94 %-белых иконках (Rabbit,
+  // White Sand Dollar) subjectPixels не набирался вовсе. Стресс-прогон 944
+  // иконок: топ-1 341/944 → 944/944. Бейджи к этому моменту уже срезаны
+  // blankBadgeBoxes, поэтому в кропе только сам предмет.
+  const rawBackground = estimateBackground(cellCrop.data, cellCrop.width, cellCrop.height);
+  const background = TILE_BACKGROUND;
+  if (rawBackground && rawBackground.r !== TILE_BACKGROUND.r) {
+    alignBackgroundToWhite(cellCrop, rawBackground);
+  }
 
   // M/N/F/R badges sit in a row along the tile's bottom edge. A single badge
   // hugs the right corner (~71-91 % of the cell width), but a full M+F+R row

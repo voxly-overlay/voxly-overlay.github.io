@@ -305,6 +305,16 @@ function computeFingerprintFromRgb(rgb, width, height, background) {
       r /= n;
       g /= n;
       b /= n;
+      // 0.9.39: та же нормализация белого фона, что в client/tradeScanner.js —
+      // иначе сетка клиента и базы разойдётся на одну серую ячейку (parity
+      // ломается, test-icon-index.js падает). Оба файла обязаны совпадать
+      // байт-в-байт: клиент строит опечаток живого слота с выровненным белым
+      // фоном, сервер — эталонные записи с .flatten(white).
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      if (maxC > 236 && maxC - minC < 14) {
+        r = 255; g = 255; b = 255;
+      }
       const max = Math.max(r, g, b);
       const min = Math.min(r, g, b);
       const delta = max - min;
