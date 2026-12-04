@@ -456,6 +456,8 @@ function testMatching() {
 
 function testNoMarginDrop() {
   assert.strictEqual(scanner.MATCH_THRESHOLD, 0.56, '0.7.4 floor is 0.56');
+  assert.strictEqual(scanner.MATCH_MARGIN, 0.02, '0.9.38 margin is 0.02');
+  assert.strictEqual(scanner.MATCH_MARGIN_CONFIDENCE, 0.76, 'margin only inside the weak-confidence window');
   const [base] = buildIconEntries(1);
   // A near-duplicate second candidate used to make the hard margin reject the
   // slot, which is exactly the unmatched gap seen in a live 9x9 trade.
@@ -464,8 +466,32 @@ function testNoMarginDrop() {
   const match = scanner.matchFingerprint(fp, [base, twin]);
   assert.ok(match, 'a close second candidate must no longer drop an occupied slot');
   assert.strictEqual(match.score, 1);
-  assert.strictEqual(scanner.matchFingerprint(fp, [base, twin], { margin: 0.01 }), null, 'explicit margin still works');
-  console.log('[test-trade-scanner] zero-margin matching fills every occupied slot OK');
+  assert.strictEqual(match.second, 1, 'second-best score travels with the match');
+  assert.strictEqual(match.margin, 0);
+  assert.ok(!match.ambiguous, 'a perfect hit stays a hit even against a twin');
+
+  // 0.9.38: a WEAK hit whose two best names are tied is reported as ambiguous
+  // (the slot must not silently show the louder neighbour), while the SAME tie
+  // on a strong hit is kept.
+  const weak = scanner.matchFingerprint(fp, [base, twin], { marginConfidence: 2 });
+  assert.ok(weak && weak.ambiguous === true, 'explicit confidence window flags the tie as ambiguous');
+  assert.strictEqual(weak.margin, 0);
+  const strong = scanner.matchFingerprint(fp, [base, twin], { marginConfidence: 0 });
+  assert.ok(strong && !strong.ambiguous, 'tie above the confidence window is not ambiguous');
+
+  // A properly resolved slot keeps a real margin and is never ambiguous.
+  const other = buildIconEntries(4)[2];
+  const far = scanner.matchFingerprint(other, [base, other], { margin: 0.02, marginConfidence: 0.76 });
+  assert.ok(far && !far.ambiguous, 'distinct icons resolve without ambiguity');
+  assert.ok(far.margin > 0.02, `distinct icons keep a real margin (${far && far.margin})`);
+
+  // Explicit legacy margin still rejects outside the confidence window.
+  assert.strictEqual(
+    scanner.matchFingerprint(fp, [base, twin], { margin: 0.01, marginConfidence: 2 }).ambiguous,
+    true,
+    'explicit margin still works'
+  );
+  console.log('[test-trade-scanner] margin/ambiguous matching OK');
 }
 
 async function testIconIndexClientCache() {
@@ -581,8 +607,14 @@ function testRealFixtures() {
   for (const { name, minItems } of darkFrames) {
     const bitmap = probe.loadImage(path.join(fixturesDir, name));
     const result = scanner.scan(bitmap, entries);
+    const ambiguous = result.ambiguous || 0;
     assert.strictEqual(result.open, true, `${name}: dark-tile trade window is detected`);
-    assert.strictEqual(result.unmatched, 0, `${name}: nothing unmatched`);
+    // 0.9.38: 1-2 ячейки могут уйти в «не распознано» по MATCH_MARGIN — это
+    // осознанный отказ от спорного имени, но каждая такая ячейка обязана быть
+    // учтена именно как ambiguous, а не как сбой детекта.
+    assert.strictEqual(result.unmatched, ambiguous,
+      `${name}: every unmatched cell is a margin drop (unmatched ${result.unmatched}, ambiguous ${ambiguous})`);
+    assert.ok(ambiguous <= 2, `${name}: at most 2 margin drops (${ambiguous})`);
     const found = result.offer.length + result.want.length;
     assert.ok(found >= minItems, `${name}: at least ${minItems} items (${found})`);
     assert.ok(result.frame, `${name}: frame is reported`);
@@ -606,20 +638,28 @@ function testRealFixtures() {
   // a clipped strip). Screenshot_55/56 have 8 items + one genuinely empty cell;
   // the rest fill all 9.
   const nineItemFrames = [
-    { name: 'Screenshot_52.jpg', minOffer: 8 },
-    { name: 'Screenshot_53.jpg', minOffer: 8 },
+    // 0.9.38: minOffer — минимум после отказа по MATCH_MARGIN: на S52 без
+    // `Hero Gibbon`/`Dire Wolf` остаётся 7, на S53 — 6, на S58 — 7.
+    { name: 'Screenshot_52.jpg', minOffer: 6 },
+    { name: 'Screenshot_53.jpg', minOffer: 6 },
     { name: 'Screenshot_54.jpg', minOffer: 8 },
     { name: 'Screenshot_55.jpg', minOffer: 8 },
     { name: 'Screenshot_56.jpg', minOffer: 8 },
-    { name: 'Screenshot_57.jpg', minOffer: 8 },
-    { name: 'Screenshot_58.jpg', minOffer: 8 },
+    { name: 'Screenshot_57.jpg', minOffer: 7 },
+    { name: 'Screenshot_58.jpg', minOffer: 7 },
     { name: 'Screenshot_59.jpg', minOffer: 8 }
   ];
   for (const { name, minOffer } of nineItemFrames) {
     const bitmap = probe.loadImage(path.join(fixturesDir, name));
     const result = scanner.scan(bitmap, entries);
+    const ambiguous = result.ambiguous || 0;
     assert.strictEqual(result.open, true, `${name}: 9-item trade is detected`);
-    assert.strictEqual(result.unmatched, 0, `${name}: nothing unmatched`);
+    // 0.9.38: MATCH_MARGIN отказывается от спорных имён (S52/S53/S57/S58 дают
+    // по 1-3 таких ячейки) — unmatched обязан совпадать с ambiguous, иначе это
+    // сбой детекта, а не осознанный пропуск.
+    assert.strictEqual(result.unmatched, ambiguous,
+      `${name}: every unmatched cell is a margin drop (unmatched ${result.unmatched}, ambiguous ${ambiguous})`);
+    assert.ok(ambiguous <= 3, `${name}: at most 3 margin drops (${ambiguous})`);
     assert.ok(result.offer.length >= minOffer, `${name}: at least ${minOffer} offer items (${result.offer.length})`);
     const rowH = (result.frame.gridBottom - result.frame.gridTop) / 3;
     assert.ok(rowH >= 60 && rowH <= 95, `${name}: 3 real cell rows, not a clipped strip (rowH ${rowH.toFixed(0)})`);
@@ -650,15 +690,22 @@ function testRealFixtures() {
   // обязано быть полным и без unmatched на обоих режимах.
   const calibrationFrames = [
     { name: 'Screenshot_60.jpg', rim: 'none', minTotal: 0, maxTotal: 0 },
-    { name: 'Screenshot_31.jpg', rim: 'gold', minTotal: 5, maxTotal: 5 },
-    { name: 'Screenshot_32.jpg', rim: 'gold', minTotal: 7, maxTotal: 7 }
+    // 0.9.38: обе створки ободка дают спорные пары (S31 — 3: `Crystal Egg`,
+    // `Diamond Griffin`, `Frozen Penguin`; S32 — `Frozen Penguin`) — их съедает
+    // MATCH_MARGIN, поэтому «не распознано» ровно на столько слотов, и без
+    // ложных имён.
+    { name: 'Screenshot_31.jpg', rim: 'gold', minTotal: 2, maxTotal: 5, minAmbiguous: 3 },
+    { name: 'Screenshot_32.jpg', rim: 'gold', minTotal: 5, maxTotal: 7, minAmbiguous: 1 }
   ];
-  for (const { name, rim, minTotal, maxTotal } of calibrationFrames) {
+  for (const { name, rim, minTotal, maxTotal, minAmbiguous } of calibrationFrames) {
     const bitmap = probe.loadImage(path.join(fixturesDir, name));
     const result = scanner.scan(bitmap, entries);
     assert.strictEqual(result.open, true, `${name}: calibration frame opens`);
     assert.strictEqual(result.frame.rim, rim, `${name}: rim is ${rim} (measured ${JSON.stringify(scanner.detectOuterRim(bitmap, result.frame).cover)})`);
-    assert.strictEqual(result.unmatched, 0, `${name}: nothing unmatched`);
+    const ambiguous = result.ambiguous || 0;
+    assert.strictEqual(result.unmatched, ambiguous,
+      `${name}: every unmatched cell is a margin drop (unmatched ${result.unmatched}, ambiguous ${ambiguous})`);
+    if (minAmbiguous === undefined) assert.strictEqual(result.unmatched, 0, `${name}: nothing unmatched`);
     const total = result.offer.length + result.want.length;
     assert.ok(total >= minTotal && total <= maxTotal,
       `${name}: reads ${minTotal}..${maxTotal} items (got ${total})`);

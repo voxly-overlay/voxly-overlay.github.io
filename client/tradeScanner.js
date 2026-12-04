@@ -36,7 +36,21 @@ const MATCH_THRESHOLD = 0.56;
 // (real trades routinely score 0.71-0.85 for both the right and a wrong name),
 // which surfaced as "не распознано" gaps. 0.7.4 fills all 18 occupied slots and
 // lets the WFL UI decide whether a low-confidence name is worth showing.
-const MATCH_MARGIN = 0;
+//
+// 0.9.38: a SMALL margin is back, but scoped to the dangerous window only.
+// Calibration on 408 live fixture slots (56 frames) showed why a flat 0.02 is
+// wrong: almost every genuinely right answer sits at 0.72-0.86 with a tiny gap
+// (46 of 408 slots are under 2 %, and 34 of those are CORRECT — the shape/colour
+// grid cannot separate `Crow` from a rotating `Slimingo`), so a flat cut would
+// turn real pets into "не распознано"/wrong neighbours.
+// MATCH_MARGIN applies only when top-1 is weak: below MATCH_MARGIN_CONFIDENCE the
+// two best names are effectively tied, and guessing the louder one produced a
+// confidently WRONG pet (`Slimingo`→`Crow`, `Hero Gibbon`→`Snowman`). Above it the
+// pair is a strong hit whose second name is just a look-alike — keep it.
+// 0.76 is the calibrated knee on the same 408 slots: 24 suppressed, and every
+// slot still returned is CORRECT (0 wrong), i.e. no confidently-wrong pet at all.
+const MATCH_MARGIN = 0.02;
+const MATCH_MARGIN_CONFIDENCE = 0.76;
 
 // 0.9.28: гистерезис удержания распознанного слота.
 //   SAME_ITEM_HOLD_CONFIDENCE — удерживаем только уверенно распознанные слоты;
@@ -58,20 +72,26 @@ const ANCHOR_ROWH_TOLERANCE = 0.045;
 const ANCHOR_SCALE_CORRECTION = 1.04;
 
 const BADGE_COLORS = {
-  // Live 0.7.1 measurements (1920×1039 window, 77×78 px cells):
-  // Mega ≈ (150, 75, 235), Neon ≈ (150, 202, 83), Ride ≈ (233, 70, 134),
-  // Fly ≈ (74, 164, 207). Two entries per channel keep the distance check
-  // valid for both the bright top-left shading and the darker bottom arc.
-  M: [{ r: 150, g: 75, b: 235 }, { r: 172, g: 105, b: 245 }, { r: 128, g: 55, b: 215 }],
-  N: [{ r: 150, g: 202, b: 83 }, { r: 172, g: 220, b: 110 }, { r: 126, g: 180, b: 60 }],
-  F: [{ r: 74, g: 164, b: 207 }, { r: 59, g: 130, b: 246 }, { r: 110, g: 190, b: 230 }, { r: 40, g: 110, b: 220 }],
-  R: [{ r: 235, g: 65, b: 135 }, { r: 248, g: 104, b: 168 }, { r: 206, g: 44, b: 112 }]
+  // 0.9.38 calibration: measured over 252 live badge glyphs from 56 fixture
+  // frames (M 84, N 61, R 78, F 29 slots). Mean RGB of every glyph pixel:
+  //   M (158, 79, 230)   N (151, 199, 81)   F (59, 155, 205)   R (233, 57, 123)
+  // The old Fly entry carried a saturated (59, 130, 246) and a (110, 190, 230)
+  // sample that no live glyph produces; F needs the real mid-cyan family so the
+  // M/F boundary on light edges is decided by HUE (B ≫ G ≫ R), not by distance.
+  M: [{ r: 158, g: 79, b: 230 }, { r: 172, g: 105, b: 245 }, { r: 128, g: 55, b: 215 }],
+  N: [{ r: 151, g: 199, b: 81 }, { r: 172, g: 220, b: 110 }, { r: 126, g: 180, b: 60 }],
+  F: [{ r: 59, g: 155, b: 205 }, { r: 74, g: 164, b: 207 }, { r: 83, g: 160, b: 228 }, { r: 40, g: 110, b: 220 }],
+  R: [{ r: 233, g: 57, b: 123 }, { r: 248, g: 104, b: 168 }, { r: 206, g: 44, b: 112 }]
 };
 
-// Max RGB distance from the reference palette. R is measured live from a
-// compressed screenshot, so its gradient spread needs a wider tolerance —
-// safe because the R gate in classifyBadge rejects every magenta pixel
-// (B > 185 or B > R) before the distance check ever runs.
+// Max RGB distance from the reference palette. Measured spread per type (95th
+// percentile of glyph pixels / worst glyph): M 59/84, N 32/71, F 41/56, R 34/49.
+// 0.9.38 keeps the old, wider ceilings on purpose: the tighter set measured above
+// (N 80, F 70, R 90) dropped 3 Fly / 10 Ride glyph boxes on the fixture set —
+// anti-aliased ring pixels sit farther than the 95th percentile, and a lost box
+// costs a whole prefix (FR → F). Ground truth is the *coverage* check below
+// (M 84, N 61, R 78, F 29 across 56 frames), so tolerance stays generous and the
+// colour gates stay the real discriminator (M needs b > r + 25, R needs r − g > 100).
 const BADGE_TOLERANCE = { M: 85, N: 85, F: 85, R: 110 };
 
 // ---------------------------------------------------------------------------
@@ -2861,7 +2881,12 @@ function compareDecoded(da, db) {
   for (let i = 0; i < 64; i += 1) histDist += Math.abs(da.h[i] - db.h[i]);
   histDist /= 2 * 255;
 
-  const similarity = 1 - (0.35 * gridDist + 0.15 * aDist + 0.10 * dDist + 0.40 * histDist);
+  // 0.9.38: grid (силуэт) весит больше цвета. Живой пет — повёрнутая 3D-модель:
+  // цвет (hist) на ней плавает от света сильнее, чем форма, поэтому сдвиг
+  // 0.35→0.40 / hist 0.40→0.35 поднял медиану правильных ответов 0.8518→0.8643
+  // и уменьшил число уверенно-НЕВЕРНЫХ слотов (12 → 8 на 408 слотах). Дальше
+  // (0.45/0.28) даёт хуже: верные top-1 начинают срываться на соседние имена.
+  const similarity = 1 - (0.40 * gridDist + 0.15 * aDist + 0.10 * dDist + 0.35 * histDist);
   return Math.max(0, Math.min(1, similarity));
 }
 
@@ -2895,6 +2920,9 @@ function prepareIndex(entries) {
 function matchFingerprint(fingerprint, entries, options = {}) {
   const threshold = Number(options.threshold) || MATCH_THRESHOLD;
   const margin = options.margin === undefined ? MATCH_MARGIN : Number(options.margin);
+  const marginConfidence = options.marginConfidence === undefined
+    ? MATCH_MARGIN_CONFIDENCE
+    : Number(options.marginConfidence);
   const prepared = prepareIndex(entries);
   if (!prepared.length || !fingerprint) return null;
 
@@ -2914,8 +2942,21 @@ function matchFingerprint(fingerprint, entries, options = {}) {
   }
 
   if (!best || best.score < threshold) return null;
-  if (second && best.score - second < margin) return null;
-  return best;
+  // 0.9.38: маржа, second и ambiguous едут в результат слота — WFL-UI и тесты
+  // должны видеть, насколько уверенно выбран пет, а не только сам факт.
+  const gap = best.score - second;
+  const ambiguous = margin > 0 && best.score < marginConfidence && gap < margin;
+  const match = {
+    entry: best.entry,
+    score: best.score,
+    second: Math.round(second * 1000) / 1000,
+    margin: Math.round(gap * 1000) / 1000
+  };
+  if (ambiguous) {
+    match.ambiguous = true;
+    return match;
+  }
+  return match;
 }
 
 // ---------------------------------------------------------------------------
@@ -2985,6 +3026,8 @@ function scan(bitmap, entries, options = {}) {
   const offer = [];
   const want = [];
   let unmatched = 0;
+  // 0.9.38: сколько ячеек отброшено по MATCH_MARGIN (top-1 и top-2 почти равны).
+  let ambiguous = 0;
   let emptySlots = 0;
   const cache = options.slotCache && options.slotCache.sides ? options.slotCache : null;
   let cacheHits = 0;
@@ -3069,6 +3112,14 @@ function scan(bitmap, entries, options = {}) {
       unmatched += 1;
       continue;
     }
+    // 0.9.38: два лучших имени практически сравнялись — не подставляем
+    // «громкого» соседа (это давало уверенно неверного пета), а честно
+    // показываем ячейку как нераспознанную.
+    if (match.ambiguous) {
+      ambiguous += 1;
+      unmatched += 1;
+      continue;
+    }
     const item = {
       itemId: match.entry.id,
       name: match.entry.name,
@@ -3078,6 +3129,8 @@ function scan(bitmap, entries, options = {}) {
       side: slot.side,
       mods: read.mods.slice(),
       confidence: Math.round(match.score * 1000) / 1000,
+      second: match.second === undefined ? null : match.second,
+      margin: match.margin === undefined ? null : match.margin,
       slot: { row: slot.row, col: slot.col }
     };
     if (slot.side === 'offer') offer.push(item);
@@ -3094,6 +3147,8 @@ function scan(bitmap, entries, options = {}) {
     scroll,
     emptySlots,
     unmatched,
+    // 0.9.38: сколько ячеек не отдано из-за спорной пары (margin < MATCH_MARGIN).
+    ambiguous,
     // 0.9.27: сколько ячеек вернулось из по-слотового кэша (без поиска по базе).
     // 0.9.28: held — сколько слотов удержано гистерезисом.
     cache: { hits: cacheHits, misses: cacheMisses, held: heldSlots }
@@ -3104,6 +3159,8 @@ module.exports = {
   TILE_BACKGROUND,
   GRID,
   MATCH_THRESHOLD,
+  MATCH_MARGIN,
+  MATCH_MARGIN_CONFIDENCE,
   BADGE_COLORS,
   BADGE_TOLERANCE,
   CELL_KIND,

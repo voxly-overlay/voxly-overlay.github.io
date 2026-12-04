@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const { iconUrlCandidates } = require('./iconIndexService');
 
 const AMVGG_ICON_BASE = 'https://amvgg.com/items/';
 const CACHE_DIR = path.join(__dirname, 'data', 'item-icons-cache');
@@ -72,8 +73,11 @@ function looksLikeImageBuffer(buffer) {
 const TUNA_SKIP_HEADER = 'tuna-skip-browser-warning';
 
 function downloadIcon(name) {
-  return new Promise((resolve, reject) => {
-    const url = `${AMVGG_ICON_BASE}${encodeURIComponent(name)}.webp`;
+  // 0.9.38: apostrophes (`S'mores Raccoon`) 404 on the raw form — amvgg stores
+  // that icon as `Smores Raccoon.webp`. Reuse the indexer's candidate list.
+  const candidates = iconUrlCandidates(name);
+  const attempt = (idx) => new Promise((resolve, reject) => {
+    const url = candidates[idx];
     const request = https.get(url, {
       headers: {
         'User-Agent': USER_AGENT,
@@ -124,6 +128,10 @@ function downloadIcon(name) {
     request.on('timeout', () => request.destroy(new Error('timeout')));
     request.on('error', reject);
   });
+  const attemptInOrder = (i) => attempt(i).catch((err) => (
+    i < candidates.length ? attemptInOrder(i + 1) : Promise.reject(err)
+  ));
+  return attemptInOrder(0);
 }
 
 function pruneCache() {
