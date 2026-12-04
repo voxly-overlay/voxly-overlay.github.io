@@ -83,7 +83,10 @@ function Get-GameWindow($p) {
     [Win32]::GetClientRect($h, [ref]$r) | Out-Null
     $w = $r.Right - $r.Left
     $ht = $r.Bottom - $r.Top
-    if ($w -lt $minW -or $ht -lt $minH) { continue }
+    # 0.9.33: свёрнутое окно (IsIconic) отдаёт ClientRect 0x0, но это тот же
+    # игровой hwnd — иначе авто-сворачивание в трей никогда не срабатывает.
+    $iconic = [Win32]::IsIconic($h)
+    if (-not $iconic -and ($w -lt $minW -or $ht -lt $minH)) { continue }
     $score = 0
     if ([Win32]::IsWindowVisible($h)) { $score += 100000000 }
     if ($minTool -contains $candidate) { $score += 1000000 }

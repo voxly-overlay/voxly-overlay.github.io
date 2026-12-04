@@ -62,43 +62,60 @@ body {
   display: none !important;
 }
 
-/* Шапка */
-.overlay-header {
-  position: relative;
-  display: flex;
-  flex-wrap: nowrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  height: 38px;
-  background: #12121a;
-  border-radius: 12px 12px 0 0;
-  font-size: 12px;
-  flex-shrink: 0;
-  overflow: hidden;
-  -webkit-app-region: drag;
-}
+/* ===== 0.9.33: Holo-капсула шапки — 1:1 по эталону (Voxly/шапка .html) =====
+   Обводка — не ::before, а полноценная обёртка .holo-wrap с padding: 1px и
+   градиентом на собственном фоне; внутри — плата .holo-bar 13 px. */
 
-/* Тонкая анимированная градиентная обводка шапки (Holo) */
-.overlay-header::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
+.overlay-header.holo-wrap {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  margin: 4px 6px 0;
   padding: 1px;
+  border-radius: 14px;
   background: linear-gradient(135deg, #a3e635, #22d3ee, #a855f7, #a3e635);
   background-size: 300% 300%;
-  animation: holo-border 8s linear infinite;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
+  animation: holo-border 6s linear infinite;
+  -webkit-app-region: drag;
 }
 
 @keyframes holo-border {
   0% { background-position: 0% 50%; }
-  100% { background-position: 300% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.overlay-header .holo-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  padding: 0 6px 0 10px;
+  background: #12121a;
+  border-radius: 13px;
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.overlay-header .status-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+}
+
+.overlay-header .holo-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: #d4d4d8;
+  line-height: 1;
 }
 
 .overlay-header,
@@ -109,76 +126,17 @@ body {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
 
-.overlay-window.collapsed .overlay-header {
-  border-bottom: none;
-  border-radius: 12px;
-}
-
-/* Плашка авто-обновления: появляется только когда на сервере новая версия */
-.update-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  min-height: 26px;
-  padding: 4px 10px;
-  background: linear-gradient(90deg, rgba(245, 158, 11, 0.28), rgba(239, 68, 68, 0.28));
-  border-bottom: 1px solid rgba(251, 191, 36, 0.4);
-  font-size: 10.5px;
-  color: #fde68a;
-}
-
-.update-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-
-.update-banner.error .update-text {
-  color: #fecaca;
-}
-
-.update-action {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 5px;
-  background: rgba(0, 0, 0, 0.35);
-  color: #fff7ed;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.update-action:hover:not(:disabled) {
-  background: rgba(0, 0, 0, 0.55);
-}
-
-.update-action:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-/* ===== Holo-шапка: бренд, счётчики, кнопки ============================== */
-
-.holo-brand {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  min-width: 0;
+.overlay-window.collapsed .overlay-header.holo-wrap {
+  margin: 4px 6px;
 }
 
 /* Пульсирующий индикатор статуса */
 .orb {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: #a3e635;
-  box-shadow: 0 0 6px #a3e635;
+  box-shadow: 0 0 8px #a3e635, 0 0 16px rgba(163, 230, 53, 0.6);
   flex-shrink: 0;
   animation: orb-pulse 2s ease-in-out infinite;
 }
@@ -190,16 +148,16 @@ body {
 }
 
 @keyframes orb-pulse {
-  0%, 100% { box-shadow: 0 0 4px #a3e635; opacity: 1; }
-  50% { box-shadow: 0 0 10px #a3e635, 0 0 16px rgba(163, 230, 53, 0.45); opacity: 0.72; }
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.75); opacity: 0.6; }
 }
 
 .holo-title {
   font-size: 13px;
   font-weight: 800;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   line-height: 1;
-  background: linear-gradient(135deg, #a3e635, #22d3ee, #a855f7);
+  background: linear-gradient(90deg, #a3e635, #22d3ee);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -208,34 +166,28 @@ body {
 }
 
 .holo-ver {
-  color: #71717a;
+  color: #52525b;
+  font-family: Consolas, 'Courier New', monospace;
   font-size: 9.5px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
 }
 
-.holo-counters {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-}
-
+/* Тонкие вертикальные разделители 1 × 18 px #27272a */
 .holo-sep {
   width: 1px;
-  height: 12px;
+  height: 16px;
+  min-height: 16px;
   background: #27272a;
   flex-shrink: 0;
+  align-self: center;
 }
 
 .holo-count {
-  color: #a1a1aa;
+  color: #71717a;
   font-size: 9.5px;
   line-height: 1;
-  letter-spacing: -0.1px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -249,10 +201,12 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
+  margin-left: 4px;
   flex-shrink: 0;
   -webkit-app-region: no-drag;
 }
 
+/* Кнопки капсулы — 30×30 (эталон 36 px на десктопе, тут окно 380 px) */
 .holo-btn {
   width: 30px;
   height: 30px;
@@ -262,56 +216,80 @@ body {
   align-items: center;
   justify-content: center;
   border-radius: 9px;
-  background: #18181f;
   border: 1px solid #27272a;
-  color: #a1a1aa;
+  background: #18181f;
+  color: #71717a;
   cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  position: relative;
+  overflow: hidden;
+  transition: all 0.2s ease;
   -webkit-app-region: no-drag;
 }
 
 .holo-btn svg {
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   display: block;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  position: relative;
+  z-index: 1;
 }
 
-.holo-shop:hover {
+.holo-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.holo-btn:hover {
+  color: #fff;
+  border-color: #a3e635;
+  transform: translateY(-2px);
+}
+
+.holo-btn.shop:hover {
+  border-color: #22d3ee;
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.4);
+}
+
+.holo-btn.shop:hover::before {
+  opacity: 1;
+  background: radial-gradient(circle at center, rgba(34, 211, 238, 0.15), transparent 70%);
+}
+
+/* Магазин: подсветка также, пока открыто окно подписки */
+.holo-btn.shop.active,
+.holo-btn.shop[aria-expanded="true"],
+.holo-btn.shop.is-open {
   color: #22d3ee;
-  border-color: rgba(34, 211, 238, 0.55);
-  background: rgba(34, 211, 238, 0.12);
-  box-shadow: 0 0 10px rgba(34, 211, 238, 0.28);
+  border-color: #22d3ee;
 }
 
-/* Магазин активен, когда у пользователя есть VIP */
-.holo-shop.active {
-  color: #22d3ee;
-  border-color: rgba(34, 211, 238, 0.45);
-  box-shadow: 0 0 8px rgba(34, 211, 238, 0.22) inset;
+.holo-btn.settings:hover {
+  border-color: #a855f7;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.4);
+  transform: translateY(-2px) rotate(30deg);
 }
 
-.holo-settings:hover {
+.holo-btn.settings:hover::before {
+  opacity: 1;
+  background: radial-gradient(circle at center, rgba(168, 85, 247, 0.15), transparent 70%);
+}
+
+.holo-btn.settings.active,
+.holo-btn.settings.is-open {
   color: #a855f7;
-  border-color: rgba(168, 85, 247, 0.55);
-  background: rgba(168, 85, 247, 0.12);
-  box-shadow: 0 0 10px rgba(168, 85, 247, 0.28);
-  transform: rotate(35deg);
+  border-color: #a855f7;
 }
 
-.holo-settings {
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease,
-    box-shadow 0.15s ease, transform 0.35s ease;
-}
-
-.holo-collapse:hover {
-  color: #a3e635;
-  border-color: rgba(163, 230, 53, 0.5);
-  background: rgba(163, 230, 53, 0.1);
+.holo-btn.holo-collapse:hover {
+  border-color: #a3e635;
 }
 
 .holo-collapse svg {
@@ -348,6 +326,13 @@ body {
   gap: 6px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
+  /* 0.9.33: шапка — капсула с боковыми отступами 6 px, табы выравниваем по ней */
+  margin: 0 6px;
+}
+
+/* 0.9.33: баннер повторяет боковые отступы капсулы шапки */
+.update-banner {
+  margin: 0 6px;
 }
 
 .tab {
@@ -568,7 +553,7 @@ body {
 .overlay-footer {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 6px;
   height: 24px;
   padding: 0 8px 4px;

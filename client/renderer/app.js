@@ -1373,6 +1373,8 @@ function openTraderModal() {
     setTimeout(openTraderModal, 160);
     return;
   }
+  // 0.9.33: подсветка кнопки «Магазин» загорается на время открытого окна.
+  $('btnShop').classList.add('is-open');
 
   setTraderHint('', false);
   renderTraderModal();
@@ -1406,6 +1408,7 @@ function openDiscordInvite() {
 
 function closeTraderModal() {
   $('traderModal').classList.remove('open');
+  $('btnShop').classList.remove('is-open');
 }
 
 /* ===== Настройки профиля (⚙️) =========================================== */
@@ -1427,10 +1430,13 @@ function openSettingsModal() {
   setFrameHint('', false);
   syncSettingsModal();
   $('settingsModal').classList.add('open');
+  // 0.9.33: фиолетовая подсветка шестерёнки, пока окно настроек открыто.
+  $('btnSettings').classList.add('is-open');
 }
 
 function closeSettingsModal() {
   $('settingsModal').classList.remove('open');
+  $('btnSettings').classList.remove('is-open');
 }
 
 // Синхронизирует переключатели и пикер с текущим состоянием (VIP, звук).

@@ -116,9 +116,10 @@ let iconClient = null;
 let logState = null;
 let robloxState = { found: false };
 let overlayVisible = false;
-// 0.9.32: пока окно Roblox свёрнуто в панель задач (IsIconic), оверлей уходит в
-// трей. Состояние (соединение, чат, вкладки) не теряется — окно просто скрыто.
-let robloxMinimizedHidden = false;
+// 0.9.33: авто-сворачивание в трей. true — оверлей спрятал САМ main из-за
+// свёрнутого окна Roblox (IsIconic). Ручное скрытие пользователем этот флаг не
+// ставит, поэтому разворот игры не «воскресит» оверлей, который закрыли руками.
+let hiddenByRobloxMinimize = false;
 let overlayAllowed = false;
 let collapsed = false;
 let wflExpanded = false;
@@ -647,34 +648,55 @@ function toggleCollapse() {
 }
 function updateOverlayVisibility() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  // 0.9.33: состояние окна Roblox. `minimized` приходит из WinAPI IsIconic в
+  // windowTracker (свёрнуто в панель задач). Пока игра не найдена, состояние
+  // считаем неизменным — иначе alt-tab в момент перезапуска прятал бы оверлей.
+  const robloxFound = !!(robloxState && robloxState.found);
+  const robloxMinimized = !!(robloxFound && robloxState.minimized);
+  if (robloxMinimized) {
+    // Спрятать надо ровно один раз: дальше флаг держит состояние, а ручное
+    // восстановление из трея не отбирается авто-логикой.
+    if (!hiddenByRobloxMinimize) {
+      hiddenByRobloxMinimize = true;
+      console.log('[overlay] окно Roblox свёрнуто (IsIconic) — оверлей в трей');
+      if (overlayVisible) {
+        overlayVisible = false;
+        overlayAllowed = false;
+        mainWindow.hide();
+        send('overlay:visible', {
+          visible: false,
+          adoptMe: isAdoptMeActive(),
+          hiddenByRobloxMinimize: true,
+        });
+      }
+      updateTrayMenu();
+    }
+    return;
+  }
+  // Игра развернулась. Возвращаем ТОЛЬКО то, что спрятали сами: если оверлей
+  // скрыт вручную (флага нет), он остаётся скрытым до клика в трее.
+  if (hiddenByRobloxMinimize) {
+    hiddenByRobloxMinimize = false;
+    console.log('[overlay] окно Roblox восстановлено — возвращаю оверлей');
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      reassertOverlayTopMost();
+      const restored = computeOverlayPosition();
+      restored && setOverlayPosition(restored.x, restored.y);
+      overlayVisible = true;
+      overlayAllowed = true;
+      mainWindow.showInactive();
+      sendCollapsedState();
+      send('overlay:visible', { visible: true, adoptMe: isAdoptMeActive(), restored: true });
+      updateTrayMenu();
+    }
+  }
   const e = isAdoptMeActive(),
     t = isRobloxReady(),
     o = mainWindow.isFocused(),
     // 0.9.26: свёрнутое окно Roblox (IsIconic) убирает оверлей с экрана, даже
     // если он сам в фокусе — иначе висящая панель над рабочим столом.
-    s = t && !robloxState.minimized &&
-      !!(IGNORE_FOCUS_FOR_TESTS || robloxState.focused || o || robloxState.helperForeground);
-  // 0.9.32: авто-сворачивание в трей — окно Roblox свёрнуто (IsIconic), оверлей
-  // прячем и помечаем, что сделали это автоматически. Вернули окно игры —
-  // снимаем пометку и показываем оверлей снова (позицию пересчитаем ниже).
-  const robloxMinimized = !!(t && robloxState.minimized);
-  if (robloxMinimized) {
-    if (!robloxMinimizedHidden) {
-      robloxMinimizedHidden = true;
-      overlayAllowed = false;
-      console.log('[overlay] окно Roblox свёрнуто — оверлей в трей');
-      if (overlayVisible) {
-        overlayVisible = false;
-        mainWindow.hide();
-        send('overlay:visible', { visible: false, adoptMe: e, trayMinimized: true });
-      }
-      updateTrayMenu();
-      return;
-    }
-  } else if (robloxMinimizedHidden) {
-    robloxMinimizedHidden = false;
-    console.log('[overlay] окно Roblox восстановлено — возвращаю оверлей');
-  }
+    s = t && !!(
+      IGNORE_FOCUS_FOR_TESTS || robloxState.focused || o || robloxState.helperForeground);
   if (((overlayAllowed = e && t), overlayAllowed && s)) {
     const i = computeOverlayPosition();
     (i && setOverlayPosition(i.x, i.y),
@@ -738,14 +760,14 @@ function handleLogSessionChange(previous, next) {
   return restoreOverlayForSession();
 }
 /**
- * 0.9.32: ручное восстановление оверлея из трея (клик по иконке / «Показать
- * оверлей»). Работает и когда Roblox свёрнут: авто-сворачивание уже отработало
- * один раз (robloxMinimizedHidden = true), повторного hide не будет, пока окно
- * игры не развернут и не свернут снова. Подсказка в трее остаётся описанием
- * скрытого окна, чтобы статус не расходился с картинкой.
+ * 0.9.33: ручное восстановление оверлея из трея (клик по иконке / «Показать
+ * оверлей»). Снимаем `hiddenByRobloxMinimize`, чтобы авто-логика не считала
+ * этот показ «своим»: если игрок затем свернёт и развернёт Roblox, оверлей
+ * вернётся как обычно; если окно уже развёрнуто — ничего не мигает.
  */
 function restoreOverlayFromTray() {
   if (!mainWindow || mainWindow.isDestroyed()) return !1;
+  hiddenByRobloxMinimize = false;
   if (!mainWindow.isVisible()) {
     reassertOverlayTopMost();
     const pos = computeOverlayPosition();
@@ -819,16 +841,13 @@ function updateTrayMenu() {
   let o = 'Adopt Me! не запущен';
   e && overlayVisible
     ? (o = 'Adopt Me! — оверлей на экране')
-    : robloxMinimizedHidden
+    : hiddenByRobloxMinimize
       ? (o = 'Оверлей в трее — окно Roblox свёрнуто')
       : e && t
         ? (o = 'Adopt Me! — ожидание фокуса Roblox')
         : e && (o = 'Adopt Me! — окно Roblox не найдено');
-  // 0.9.32: ручное восстановление из трея при свёрнутом Roblox. Авто-сворачивание
-  // не отбирает это окно обратно: пока игра остаётся свёрнутой, повторного hide
-  // не будет (флаг robloxMinimizedHidden уже стоит), оверлей висит до
-  // следующего сворачивания/разворота окна Roblox.
-  const manualRestore = robloxMinimizedHidden;
+  // 0.9.33: ручное восстановление из трея доступно всегда, когда оверлей скрыт.
+  const manualRestore = hiddenByRobloxMinimize;
   const s = t
       ? `Roblox client: ${robloxState.width}×${robloxState.height} @ ${robloxState.left},${robloxState.top}`
       : 'Roblox: не найден или свернут',

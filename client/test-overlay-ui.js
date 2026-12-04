@@ -60,19 +60,19 @@ assertMatch(appJs, /await window\.chatAPI\.getConfig\(\)[\s\S]{0,160}state\.vers
 assertMatch(appJs, /if \(server\) server\.textContent = String\(roomCount\)/, 'Holo header must render the server counter');
 assertMatch(appJs, /if \(online\) online\.textContent = String\(totalOnline\)/, 'Holo header must render the online counter');
 assertMatch(appJs, /if \(version\) version\.textContent = state\.connected \? `v\$\{state\.version\}`/, 'Holo header must render the version');
-assertMatch(css, /\.overlay-header \{[^}]*flex-wrap: nowrap;/, 'the header must never wrap');
-assertMatch(css, /\.overlay-header \{[^}]*background: #12121a;/, '0.9.32: the Holo header keeps the #12121a plate');
-assertMatch(css, /\.overlay-header \{[^}]*flex-wrap: nowrap;[\s\S]{0,400}?-webkit-app-region: drag;/, 'the Holo header plate stays draggable');
+assertMatch(css, /\.overlay-header \.holo-bar \{[\s\S]{0,160}flex-wrap: nowrap;/, 'the header bar must never wrap');
+assertMatch(css, /\.overlay-header \.holo-bar \{[\s\S]{0,320}background: #12121a;/, '0.9.33: the Holo bar keeps the #12121a plate');
+assertMatch(css, /\.overlay-header\.holo-wrap \{[\s\S]{0,500}?-webkit-app-region: drag;/, 'the Holo wrapper stays draggable');
 assertMatch(css, /\.holo-actions \{[^}]*gap: 4px;[\s\S]{0,120}-webkit-app-region: no-drag;/, 'header buttons must opt out of dragging');
-assertMatch(css, /\.overlay-header::before \{[\s\S]{0,260}linear-gradient\(135deg, #a3e635, #22d3ee, #a855f7, #a3e635\)/, '0.9.32: the header carries the animated holo gradient border');
+assertMatch(css, /\.overlay-header\.holo-wrap \{[\s\S]{0,500}linear-gradient\(135deg, #a3e635, #22d3ee, #a855f7, #a3e635\)/, '0.9.33: the wrapper carries the animated holo gradient');
 
 // 0.8.1 / 0.9.32: ⚙️-кнопка стала SVG-иконкой в Holo-стиле, модалка та же.
 assertMatch(html, /id="btnSettings"[^>]*title="Настройки рамки ника и звука"/, 'header must carry the ⚙️ settings button');
-assertMatch(html, /id="btnSettings" class="holo-btn holo-settings"/, '0.9.32: the settings button uses the holo-btn style');
+assertMatch(html, /id="btnSettings" class="holo-btn holo-settings settings"/, '0.9.32: the settings button uses the holo-btn style');
 assertMatch(css, /\.holo-btn \{[^}]*width: 30px;[^}]*height: 30px;/, '0.9.32: holo buttons are 30×30 px');
-assertMatch(css, /\.holo-btn \{[^}]*border-radius: 9px;[^}]*background: #18181f;[^}]*border: 1px solid #27272a;/, '0.9.32: holo buttons keep the approved plate/border spec');
+assertMatch(css, /\.holo-btn \{[\s\S]{0,240}border-radius: 9px;[\s\S]{0,160}border: 1px solid #27272a;[\s\S]{0,120}background: #18181f;/, '0.9.33: holo buttons keep the approved plate/border spec');
 assertMatch(html, /id="btnCollapse" class="holo-btn holo-collapse"/, '0.9.32: the collapse arrow uses the holo-btn style');
-assertMatch(html, /id="btnCollapseIcon" d="M6 15l6-6 6 6"/, '0.9.32: the collapse arrow is an SVG chevron');
+assertMatch(html, /id="btnCollapseIcon" d="M6 15l6-6 6 6"/, '0.9.33: the collapse arrow is an SVG chevron');
 assertMatch(appJs, /icon\.setAttribute\('d', isCollapsed \? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'\)/, '0.9.32: the arrow flips between ▲ and ▼ on collapse');
 assertMatch(css, /\.holo-collapse svg \{[^}]*transition: transform 0\.25s ease;/, '0.9.32: the arrow direction change is animated');
 assertMatch(html, /id="settingsModal"/, 'renderer must ship the ⚙️ settings modal');
@@ -236,8 +236,8 @@ assertMatch(
 );
 assertMatch(
   mainJs,
-  /s = t && !robloxState\.minimized &&[\s\S]{0,120}robloxState\.focused \|\| o \|\| robloxState\.helperForeground/,
-  '0.9.26: unfocused-but-not-minimized Roblox keeps the overlay (clicks on the overlay itself)'
+  /s = t && !!\([\s\S]{0,120}robloxState\.focused \|\| o \|\| robloxState\.helperForeground\)/,
+  '0.9.33: unfocused-but-not-minimized Roblox keeps the overlay (minimized is handled before the gate)'
 );
 // 0.9.27: плашка «Точность: XX%» и кнопка «Перенести в WFL-калькулятор» убраны
 // из разметки, логики и стилей — скан сразу заполняет слоты калькулятора.
@@ -391,15 +391,15 @@ console.log('[test] 0.9.30: limit /9, dynamic theme hint and a fully visible WFL
 
 // ===== 0.9.32: Holo-шапка, Магазин, Discord-футер, охота за петом, трей =====
 // 1) Шапка: кнопки Магазин/Настройки/Свернуть, старых кнопок нет.
-assertMatch(html, /id="btnShop" class="holo-btn holo-shop"/, '0.9.32: the shop button lives in the header');
+assertMatch(html, /id="btnShop" class="holo-btn holo-shop shop"/, '0.9.32: the shop button lives in the header');
 assertMatch(html, /id="btnShop"[\s\S]{0,400}M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z/, '0.9.32: the shop button uses the shopping-bag icon');
 assertMatch(html, /Данные|btnTrader|VIP ✓/, '0.9.32: the old VIP ✓ header button is gone', { negate: true });
-assertMatch(html, /class="dot"|class="server-badge"/, '0.9.32: the old header badge/brand blocks are gone', { negate: true });
+assertMatch(html, /class="dot"|class="server-badge"/, '0.9.33: the old header badge/brand blocks are gone', { negate: true });
 assertMatch(html, /class="header-controls"/, '0.9.32: old header-controls block is gone', { negate: true });
-assertMatch(css, /\.holo-shop:hover \{[\s\S]{0,160}color: #22d3ee;/, '0.9.32: the shop hover highlight is cyan');
-assertMatch(css, /\.holo-settings:hover \{[\s\S]{0,200}color: #a855f7;[\s\S]{0,160}transform: rotate\(35deg\);/, '0.9.32: the gear highlight is violet and it rotates on hover');
-assertMatch(css, /\.orb \{[^}]*animation: orb-pulse 2s/, '0.9.32: the status dot pulses');
-assertMatch(css, /\.holo-sep \{[^}]*background: #27272a;/, '0.9.32: counters are split by 1 px #27272a separators');
+assertMatch(css, /\.holo-btn\.shop:hover \{[\s\S]{0,160}border-color: #22d3ee;/, '0.9.33: the shop hover highlight is cyan');
+assertMatch(css, /\.holo-btn\.settings:hover \{[\s\S]{0,300}rotate\(30deg\);/, '0.9.33: the gear highlight is violet and it rotates on hover');
+assertMatch(css, /\.orb \{[\s\S]{0,240}animation: orb-pulse 2s/, '0.9.33: the status dot pulses');
+assertMatch(css, /\.holo-sep \{[\s\S]{0,200}background: #27272a;/, '0.9.33: counters are split by 1 px #27272a separators');
 assertMatch(css, /\.holo-title \{[\s\S]{0,200}-webkit-background-clip: text;/, '0.9.32: the Voxly wordmark is a gradient');
 assertMatch(appJs, /\$\('btnShop'\)\.addEventListener\('click', openTraderModal\)/, '0.9.32: the shop button opens the subscription/VIP modal');
 assertMatch(appJs, /function updateTraderButton\(\) \{[\s\S]{0,300}\$\('btnShop'\)/, '0.9.32: VIP status is mirrored onto the shop button');
@@ -428,12 +428,76 @@ assert.match(petHuntUiJs, /img\.addEventListener\('error', \(\) => \{ img\.hidde
 assert.match(css, /\.pet-hunt-result-icon \{[^}]*width: 18px;/, '0.9.32: the mini icon is 18×18 px');
 
 // 4) Свёрнутое окно Roblox -> оверлей в трей, разворот -> обратно.
-assert.match(mainJs, /let robloxMinimizedHidden = false;/, '0.9.32: main tracks the auto-tray state');
-assert.match(mainJs, /const robloxMinimized = !!\(t && robloxState\.minimized\);/, '0.9.32: a minimized Roblox (IsIconic) drives the tray hide');
-assert.match(mainJs, /robloxMinimizedHidden = true;[\s\S]{0,240}mainWindow\.hide\(\);/, '0.9.32: the overlay hides to the tray while Roblox is minimized');
-assert.match(mainJs, /else if \(robloxMinimizedHidden\) \{\s*robloxMinimizedHidden = false;/, '0.9.32: restoring the game window re-arms the overlay');
+assert.match(mainJs, /let hiddenByRobloxMinimize = false;/, '0.9.33: main tracks the auto-tray state');
+assert.match(mainJs, /const robloxMinimized = !!\(robloxFound && robloxState\.minimized\);/, '0.9.33: a minimized Roblox (IsIconic) drives the tray hide');
+assert.match(mainJs, /hiddenByRobloxMinimize = true;[\s\S]{0,320}mainWindow\.hide\(\);/, '0.9.33: the overlay hides to the tray while Roblox is minimized');
+assert.match(mainJs, /if \(hiddenByRobloxMinimize\) \{\s*hiddenByRobloxMinimize = false;/, '0.9.33: restoring the game window re-arms the overlay');
+assert.match(mainJs, /hiddenByRobloxMinimize = false;[\s\S]{0,120}if \(!mainWindow\.isVisible\(\)\)/, '0.9.33: a manual tray restore clears the auto-hide flag');
 assert.match(mainJs, /function restoreOverlayFromTray\(\)/, '0.9.32: main exposes manual restore from the tray');
 assert.match(mainJs, /tray\.on\('click', \(\) => restoreOverlayFromTray\(\)\)/, '0.9.32: a tray click restores the overlay');
 assert.match(mainJs, /label: 'Показать оверлей'/, '0.9.32: the tray menu carries «Показать оверлей»');
 
 console.log('[test] 0.9.32: Holo header, shop button, Discord footer, pet-hunt icons and tray auto-hide OK');
+
+// ===== 0.9.33: Holo-капсула 1:1 по эталону (Voxly/шапка .html) ============
+// 1) Обводка — полноценная обёртка .holo-wrap (padding 1px, градиент на фоне),
+//    а не ::before; внутри плата .holo-bar с радиусом 13 px.
+assert.match(css, /\.overlay-header\.holo-wrap \{[\s\S]{0,400}?padding: 1px;[\s\S]{0,200}border-radius: 14px;/,
+  '0.9.33: the ring is a real wrapper (1 px padding, radius 14)');
+assert.match(css, /\.overlay-header\.holo-wrap \{[\s\S]{0,500}background: linear-gradient\(135deg, #a3e635, #22d3ee, #a855f7, #a3e635\);/,
+  '0.9.33: the wrapper carries the эталон gradient');
+assert.match(css, /@keyframes holo-border \{[\s\S]{0,260}100% \{ background-position: 0% 50%; \}/,
+  '0.9.33: the ring animation loops 0→100→0 as in the mock');
+assert.ok(!/\.overlay-header\.holo-wrap \{[\s\S]{0,600}?-webkit-mask-composite: xor;/.test(css.split('.holo-btn {')[0]),
+  '0.9.33: no mask-based ::before ring for the header wrapper');
+assert.match(css, /\.overlay-header \.holo-bar \{[\s\S]{0,300}background: #12121a;[\s\S]{0,160}border-radius: 13px;/,
+  '0.9.33: the inner plate is #12121a with radius 13');
+assert.match(html, /<div class="overlay-header holo-wrap">[\s\S]{0,200}<div class="holo-bar">/,
+  '0.9.33: the markup uses the wrapper + bar structure');
+assert.ok(!/\.overlay-header\.holo-wrap \{[^}]*height: 3[0-9]px;/.test(css),
+  '0.9.33: the wrapper must not pin its own height (the bar does)');
+assert.match(css, /\.overlay-header \.holo-bar \{[^}]*height: 36px;/, '0.9.33: the bar is 36 px tall');
+
+// 2) Логотип — контрастный двухцветный градиент.
+assert.match(css, /\.holo-title \{[\s\S]{0,220}background: linear-gradient\(90deg, #a3e635, #22d3ee\);/, '0.9.33: wordmark 90deg lime→cyan');
+assert.match(css, /\.holo-title \{[\s\S]{0,400}-webkit-background-clip: text;[\s\S]{0,120}-webkit-text-fill-color: transparent;/, '0.9.33: wordmark gradient clipped to text');
+assert.match(css, /\.holo-title \{[\s\S]{0,120}font-weight: 800;/, '0.9.33: wordmark 800 weight');
+
+// 3) Орб — 10 px с двойным свечением и scale-пульсом.
+assert.match(css, /\.orb \{[\s\S]{0,200}width: 10px;[\s\S]{0,160}box-shadow: 0 0 8px #a3e635, 0 0 16px rgba\(163, 230, 53, 0\.6\);/,
+  '0.9.33: the orb is 10 px with the double glow');
+assert.match(css, /@keyframes orb-pulse \{[\s\S]{0,220}transform: scale\(0\.75\); opacity: 0\.6;/,
+  '0.9.33: the pulse scales the orb like the mock');
+
+// 4) Разделители 1 px, версия Consolas, счётчики #71717a / b #e4e4e7.
+assert.match(css, /\.holo-sep \{[\s\S]{0,200}width: 1px;[\s\S]{0,120}background: #27272a;/, '0.9.33: 1 px #27272a separators');
+assert.ok((html.match(/class="holo-sep"/g) || []).length === 2, '0.9.33: exactly two separators inside the text row');
+assert.match(css, /\.holo-ver \{[\s\S]{0,240}font-family: Consolas, 'Courier New', monospace;/, '0.9.33: the version uses the mono face');
+assert.match(css, /\.holo-count \{[\s\S]{0,200}color: #71717a;/, '0.9.33: counters are #71717a');
+assert.match(css, /\.holo-count b \{[\s\S]{0,160}color: #e4e4e7;/, '0.9.33: counter values are #e4e4e7 bold');
+
+// 5) Кнопки: 30×30 (окно 380 px), радиус 9, #18181f/#27272a, эталонные hover-эффекты.
+assert.match(css, /\.holo-btn \{[\s\S]{0,240}border-radius: 9px;[\s\S]{0,160}border: 1px solid #27272a;[\s\S]{0,120}background: #18181f;/,
+  '0.9.33: holo buttons keep the эталон plate');
+assert.match(css, /\.holo-btn svg \{[\s\S]{0,200}width: 17px;/, '0.9.33: icons are 17 px');
+assert.match(css, /\.holo-btn::before \{[\s\S]{0,200}opacity: 0;/, '0.9.33: the radial glow layer starts hidden');
+assert.match(css, /\.holo-btn\.shop:hover::before \{[\s\S]{0,300}radial-gradient\(circle at center, rgba\(34, 211, 238, 0\.15\), transparent 70%\)/,
+  '0.9.33: shop hover paints the cyan radial glow');
+assert.match(css, /\.holo-btn\.settings:hover \{[\s\S]{0,260}transform: translateY\(-2px\) rotate\(30deg\);/, '0.9.33: gear lifts and rotates 30 deg');
+assert.match(css, /\.holo-btn\.shop\.is-open \{[\s\S]{0,120}border-color: #22d3ee;/, '0.9.33: an open shop stays cyan-lit');
+assert.match(appJs, /\$\('btnShop'\)\.classList\.add\('is-open'\)/, '0.9.33: opening the shop lights the button');
+assert.match(appJs, /\$\('btnSettings'\)\.classList\.add\('is-open'\)/, '0.9.33: opening settings lights the gear');
+
+// 6) Discord строго по центру футера.
+assert.match(css, /\.overlay-footer \{[^}]*justify-content: center;/, '0.9.33: the Discord button is centred in the footer');
+assert.ok(!/\.overlay-footer \{[^}]*justify-content: flex-end;/.test(css), '0.9.33: the footer is no longer right-aligned');
+
+// 7) Трекер: свёрнутое окно (IsIconic) не отбрасывается по размеру.
+const trackerJs = fs.readFileSync(path.join(__dirname, 'windowTracker.js'), 'utf8');
+assert.match(trackerJs, /\[Win32\]::IsIconic\(\$h\)/, '0.9.33: the tracker polls IsIconic for the game hwnd');
+assert.match(trackerJs, /\$iconic = \[Win32\]::IsIconic\(\$h\)\s*\r?\n\s*if \(-not \$iconic -and/, '0.9.33: an iconic window is kept despite its 0×0 client rect');
+assert.match(trackerJs, /minimized = \$minimized/, '0.9.33: the minimized flag is still emitted');
+assert.match(mainJs, /hiddenByRobloxMinimize: true,/, '0.9.33: the renderer is told why the overlay hid');
+assert.match(mainJs, /const robloxFound = !!\(robloxState && robloxState\.found\);/, '0.9.33: an unknown game state never triggers a hide');
+
+console.log('[test] 0.9.33: эталонная Holo-капсула, яркий Voxly, разделители, нейтральные кнопки, центр футера, IsIconic-трекер OK');

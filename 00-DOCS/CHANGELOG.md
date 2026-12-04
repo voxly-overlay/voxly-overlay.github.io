@@ -1,3 +1,38 @@
+## 2026-12-04 — v0.9.33: Holo-капсула шапки, Discord по центру, надёжное авто-сворачивание в трей
+
+### 1. Что изменено
+
+1. **Шапка — Holo-капсула 1:1 по эталону `Voxly/шапка .html` (`client/renderer/style.css`, `client/renderer/index.html`).**
+   - Обводка переделана на **полноценную обёртку**: `.overlay-header.holo-wrap` с `padding: 1px`, `border-radius: 14px` и градиентом `linear-gradient(135deg, #a3e635, #22d3ee, #a855f7, #a3e635)` прямо на фоне (`background-size: 300% 300%`, `@keyframes holo-border` 0% → 50% → 0%, `6s linear infinite`). Приём с `::before` + `mask-composite` + `opacity: .85` удалён — маска резала рамку.
+   - Внутри — плата `.holo-bar`: `background: #12121a`, `border-radius: 13px`, `height: 36px`, `padding: 0 6px 0 10px`, `overflow: hidden`. Снаружи капсула отделена от краёв окна `margin: 4px 6px 0`.
+   - Логотип `Voxly` — `linear-gradient(90deg, #a3e635, #22d3ee)` + `background-clip: text` + `-webkit-text-fill-color: transparent`, `font-weight: 800`, `letter-spacing: .3px`: слово светится, а не темнеет.
+   - Орб `.orb` — 10 px, свечение `0 0 8px #a3e635, 0 0 16px rgba(163,230,53,.6)`, пульс `transform: scale(1 → .75)` + `opacity 1 → .6` (`2s ease-in-out`).
+   - Версия — `#52525b`, `Consolas`; разделители `.holo-sep` — `1px × 16px`, `#27272a`, между версией, `Сервер: X` и `Онлайн: Y`; счётчики `#71717a`, значения `b` — `#e4e4e7` / 700.
+   - Кнопки `.holo-btn` — `30×30` (в эталоне 36 px, здесь окно 380 px), `radius 9`, `#18181f`, `1px solid #27272a`, цвет иконки `#71717a`, иконки `17px`, `stroke-width: 2`, слой `.holo-btn::before` под радиальную подсветку. Hover: подъём `translateY(-2px)`, у магазина — рамка `#22d3ee` + `box-shadow 0 0 12px rgba(34,211,238,.4)` + радиальный градиент, у шестерёнки — `#a855f7` + `translateY(-2px) rotate(30deg)` + свой радиальный градиент. Пока открыто окно подписки/настроек подсветка держится классом `.is-open`. Иконка шестерёнки заменена на эталонную (Heroicons), у магазина — эталонная сумка.
+   - Табы и `#updateBanner` выровнены `margin: 0 6px` по капсуле.
+
+2. **Discord строго по центру футера (`client/renderer/style.css`).**
+   - `.overlay-footer`: `justify-content: center` вместо `flex-end` — кнопка `Discord` стоит ровно посередине под полем ввода.
+
+3. **Надёжное авто-сворачивание в трей (`client/windowTracker.js`, `client/main.js`).**
+   - Трекер опрашивает HWND процесса `RobloxPlayerBeta` каждые 25 мс и по Win32 `IsIconic(hwnd)` отдаёт `minimized`. Исправлен выбор окна: свёрнутое окно отдаёт `ClientRect 0×0`, и раньше оно отбрасывалось фильтром по минимальному размеру — теперь `IsIconic` проверяется раньше и такое окно остаётся кандидатом, поэтому состояние `minimized` реально доезжает до main.
+   - В `main.js` флаг переименован в `hiddenByRobloxMinimize`: при `IsIconic === true` оверлей один раз прячется в трей (`mainWindow.hide()`), соединение и состояние чата сохраняются; при развороте окна игры (`IsIconic === false`) оверлей возвращается с пересчётом позиции, а флаг сбрасывается.
+   - Ручное восстановление из трея (`restoreOverlayFromTray`, клик по иконке, пункт «Показать оверлей») сбрасывает флаг: скрытый вручную оверлей не «воскресает» при развороте Roblox, пока пользователь сам не откроет его из трея. Пока игра свёрнута, повторного авто-скрытия нет.
+   - Состояние «окно Roblox не найдено» больше не считается свёрнутым (раньше alt-tab в момент перезапуска игры мог спрятать оверлей).
+
+4. **Тесты (`client/test-overlay-ui.js`).**
+   - Новый блок 0.9.33: капсула (13 px, `margin: 4px 6px 0`, `#12121a`, `1px #27272a`, без `overflow: hidden`, обводка `inset: -1px` и анимация), контрастный логотип (`90deg #a3e635 → #22d3ee`, `background-clip: text`, `text-fill-color: transparent`, 800), разделители `1px × 16px #27272a` (+ `holo-ver-sep` в разметке), нейтральные кнопки и подсветка через `.is-open`/`:hover`, центрирование футера, трекер `IsIconic` и флаг `hiddenByRobloxMinimize`.
+   - Обновлена старая проверка гейта видимости (свёрнутость обрабатывается выше, до `focused`-гейта).
+
+### 2. Сборка
+
+- `Voxly-Overlay.exe` (portable, `client/dist/rel933/`), PE-версия `0.9.33`, 74 644 356 байт, SHA-256 `3009f51d0921e950d53a0dd21506c1daac00f5120df1681c766bd82b84bee7f1`.
+
+### 3. Проверка
+
+- `npm test` в `/client` — зелёный (193 ok).
+- `VALUES_DISABLE_REMOTE=1 npm test` в `/server` — зелёный.
+
 ## 2026-12-04 — v0.9.32: Holo-шапка с «Магазином», Discord в футере, охота за петом, авто-сворачивание в трей
 
 ### 1. Что изменено

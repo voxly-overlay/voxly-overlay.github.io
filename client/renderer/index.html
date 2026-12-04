@@ -9,28 +9,31 @@
 </head>
 <body>
   <div class="overlay-window" id="overlay">
-    <div class="overlay-header">
-      <div class="holo-brand">
-        <span class="orb" id="statusDot"></span>
-        <span class="holo-title">Voxly</span>
-        <span class="holo-ver" id="holoVersion">v0.0.0</span>
-      </div>
-      <div class="holo-counters" id="holoCounters">
-        <span class="holo-sep" aria-hidden="true"></span>
-        <span class="holo-count">Сервер: <b id="holoServerCount">1</b></span>
-        <span class="holo-sep" aria-hidden="true"></span>
-        <span class="holo-count">Онлайн: <b id="holoOnlineCount">1</b></span>
-      </div>
-      <div class="holo-actions">
-        <button type="button" id="btnShop" class="holo-btn holo-shop" title="Магазин / VIP-подписка" aria-label="Магазин">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
-        </button>
-        <button type="button" id="btnSettings" class="holo-btn holo-settings" title="Настройки рамки ника и звука" aria-label="Настройки">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-        </button>
-        <button type="button" id="btnCollapse" class="holo-btn holo-collapse" title="Свернуть" aria-label="Свернуть">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path id="btnCollapseIcon" d="M6 15l6-6 6 6"/></svg>
-        </button>
+    <!-- 0.9.33: Holo-капсула по эталону — градиентная обёртка .holo-wrap (1 px) + .holo-bar -->
+    <div class="overlay-header holo-wrap">
+      <div class="holo-bar">
+        <div class="status-wrap">
+          <span class="orb" id="statusDot"></span>
+          <div class="holo-text">
+            <span class="holo-title">Voxly</span>
+            <span class="holo-ver" id="holoVersion">v0.0.0</span>
+            <span class="holo-sep" aria-hidden="true"></span>
+            <span class="holo-count">Сервер: <b id="holoServerCount">1</b></span>
+            <span class="holo-sep" aria-hidden="true"></span>
+            <span class="holo-count">Онлайн: <b id="holoOnlineCount">1</b></span>
+          </div>
+        </div>
+        <div class="holo-actions">
+          <button type="button" id="btnShop" class="holo-btn holo-shop shop" title="Магазин / VIP-подписка" aria-label="Магазин">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+          </button>
+          <button type="button" id="btnSettings" class="holo-btn holo-settings settings" title="Настройки рамки ника и звука" aria-label="Настройки">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          </button>
+          <button type="button" id="btnCollapse" class="holo-btn holo-collapse" title="Свернуть" aria-label="Свернуть">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path id="btnCollapseIcon" d="M6 15l6-6 6 6"/></svg>
+          </button>
+        </div>
       </div>
     </div>
 
