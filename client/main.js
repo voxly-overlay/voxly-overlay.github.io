@@ -198,17 +198,11 @@ function hardenWebPreferences(e, t) {
       }
     : e;
 }
-function resolvePortableTarget() {
-  const e = process.env.PORTABLE_EXECUTABLE_FILE;
-  if (!e) return null;
-  try {
-    return fs.existsSync(e) ? e : null;
-  } catch {
-    return null;
-  }
+function resolveInstallTarget() {
+  return updater.resolveInstallTarget({ env: process.env, execPath: process.execPath });
 }
 function canSelfInstall() {
-  return app.isPackaged && !!resolvePortableTarget();
+  return app.isPackaged && resolveInstallTarget().ok;
 }
 function getUpdateState() {
   return {
@@ -320,25 +314,48 @@ async function installUpdate() {
         i
       );
     }
-    if (!canSelfInstall())
+    // 0.9.42: раньше любая неудача здесь уходила в тихий `fallback` —
+    // файл скачивался, папка открывалась, версия оставалась старой, и
+    // пользователь видел «Готово». Теперь причина называется вслух, а
+    // замена выполняется по пути, который выбрал resolveInstallTarget()
+    // (portable-лаунчер ИЛИ сам .exe вне временной папки).
+    const installTarget = resolveInstallTarget();
+    if (!installTarget.ok) {
+      updater.removeFileQuietly(r.path);
+      try {
+        fs.rmSync(t, {
+          recursive: !0,
+          force: !0,
+        });
+      } catch {}
+      const fail = {
+        ok: !1,
+        code: installTarget.code,
+        reason: installTarget.reason,
+      };
+      console.error(`[updater] самоустановка невозможна (${fail.code}): ${fail.reason}`);
       return (
-        shell.showItemInFolder(r.path),
-        console.log('[updater] обновление скачано, папка открыта (fallback).'),
-        {
-          ok: !0,
-          fallback: !0,
-          path: r.path,
-          dir: t,
+        send('update_error', {
           version: e,
-        }
+          reason: fail.reason,
+          code: fail.code,
+        }),
+        fail
       );
+    }
     const f = updater.launchUpdateScript({
       downloadedPath: r.path,
-      targetPath: resolvePortableTarget(),
+      targetPath: installTarget.targetPath,
       pid: process.pid,
+      // 0.9.42: добивать по имени процесса можно только когда целью является
+      // собственный .exe (распакованная/копийная сборка). Для portable-лаунчера
+      // имя лаунчера не совпадает с именем дочернего процесса — `/T` довольно.
+      imageKill: installTarget.mode === 'exec',
     });
     return f.ok
-      ? (console.log(`[updater] установка через ${f.scriptPath} (скрытая обёртка ${f.vbsPath})`),
+      ? (console.log(
+          `[updater] установка через ${f.scriptPath} (скрытая обёртка ${f.vbsPath}), цель ${installTarget.mode}: ${installTarget.targetPath}`,
+        ),
         send('update_progress', {
           version: e,
           percent: 100,

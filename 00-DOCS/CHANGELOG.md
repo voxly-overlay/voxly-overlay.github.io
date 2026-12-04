@@ -1,3 +1,19 @@
+## 2026-12-04 — v0.9.42: автообновление больше не «проваливается» молча (распакованная сборка + завершение дерева процессов)
+
+### 1. Что сделано
+
+1. **Причина бага (подтверждена на живом ПК).** Оверлей запускался из `Desktop\Voxly\Voxly-Overlay.exe`, но его дети жили в `%LOCALAPPDATA%\TempN1Djo…\Roblox RU Chat Overlay.exe` — это распакованный `win-unpacked` из `dist/rel941`, а не Portable-лаунчер. У такого процесса нет `PORTABLE_EXECUTABLE_FILE`, поэтому `canSelfInstall()` был `false`, и `installUpdate()` уходил в ветку `if (!canSelfInstall())` → `shell.showItemInFolder(r.path)` + `{ ok: true, fallback: true }`. Файл скачивался, папка открывалась, версия оставалась старой, а перезапуск подхватывал ту же распакованную копию. `latest.json` / `/api/version` / GitHub release при этом были актуальны — серверная часть не участвовала.
+2. **`client/updater.js::resolveInstallTarget()`** — единая точка решения, куда ставить обновление, с четырьмя исходами: `portable` (путь `PORTABLE_EXECUTABLE_FILE`), `PORTABLE_FILE_MISSING` (переменная есть, файла нет), `exec` (сам `process.execPath` вне временной папки), `TRANSIENT_INSTALL_DIR` (запуск из `Temp`/`%LOCALAPPDATA%\Temp`/`os.tmpdir()`). Помощник `isTransientInstallDir()` сравнивает пути по границе каталога, поэтому `TempExtra` не считается `Temp`.
+3. **`client/main.js`**: `canSelfInstall()` теперь вызывает `resolveInstallTarget()`; тихий `fallback` заменён на явный `update_error` с понятным текстом («Voxly запущен из временной папки… скачайте portable»). В лог пишется выбранный режим и путь.
+4. **`.bat`-замена стала надёжнее:** `force_kill` использует `taskkill /T /F /PID` (дети GPU/utility/renderer больше не переживают родителя и не держат файл). Добивание по имени образа (`/F /T /IM "%TARGET_EXE%"`) включается флагом `KILL_IMAGE=1` только в режиме `exec`, чтобы не убить чужой процесс с тем же именем.
+5. **Тесты:** новый `client/test-update-install-target.js` (24 проверки: три ветки `resolveInstallTarget()`, границы `isTransientInstallDir()`, `/T` и защищённый image-kill в `.bat`) добавлен в `npm test`. Обновлён `server/test-updater.js` — прежняя проверка `/F /PID` заменена на `/T /F /PID` и защиту `KILL_IMAGE`.
+
+### 2. Сборка
+
+- Файл: `client/dist/rel942/Voxly-Overlay.exe`
+
+---
+
 ## 2026-12-04 — v0.9.41: 100% синхронизация калькулятора с amvgg.com (0 расхождений на 9 660 комбинациях)
 
 ### 1. Что сделано

@@ -157,7 +157,16 @@ function testBatchScript() {
   assert.ok(script.includes('if exist "%DST%\\*" goto copy_retry'), 'a directory at the target path is not accepted as a copy');
   assert.ok(script.includes('if exist "%DST%" goto copied'), 'the copy is verified with if exist as a separate statement');
   assert.ok(script.includes('start "" /D "%TARGET_DIR%" "%TARGET_EXE%"'), 'new build starts from its own folder');
-  assert.ok(script.includes('"%SYS%\\taskkill.exe" /F /PID %PID%'), 'a hung Portable wrapper is force-killed');
+  // 0.9.42: force-kill must take the whole tree (/T). GPU/utility/renderer
+  // children of the same .exe outlive the parent and keep the file locked,
+  // so a plain `/F /PID` left `copy /Y` returning Access denied.
+  assert.ok(script.includes('"%SYS%\\taskkill.exe" /T /F /PID %PID%'), 'a hung Portable wrapper is force-killed with its process tree');
+  assert.ok(!script.includes('"%SYS%\\taskkill.exe" /F /PID %PID%'), 'the tree-less kill is gone');
+  assert.ok(script.includes('set "KILL_IMAGE=0"'), 'image-name kill is off unless the caller asks for it');
+  assert.ok(
+    script.includes('if "%KILL_IMAGE%"=="1" "%SYS%\\taskkill.exe" /F /T /IM "%TARGET_EXE%"'),
+    'image-name kill is guarded by KILL_IMAGE (never kills a foreign process)'
+  );
   assert.ok(script.includes(`set "VBS=${vbsPathForScript}"`), 'the .vbs path is embedded');
   assert.ok(script.includes('del /F /Q "%VBS%"'), 'the .vbs wrapper is deleted');
   assert.ok(script.includes('GEQ 3'), 'wait timeout comes from waitSeconds');

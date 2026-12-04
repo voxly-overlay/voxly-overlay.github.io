@@ -317,6 +317,104 @@ function normalizeUpdateFileName(fileName) {
   return base;
 }
 
+/**
+ * Каталоги, из которых авто-обновление НЕ может подменить бинарник:
+ *  - `%TEMP%` / `%TMP%` / `%LOCALAPPDATA%\Temp` и любые их подкаталоги
+ *    (Portable-лаунчер распаковывает сборку в `Temp\<random>\`);
+ *  - сама папка `voxly-update-*` (туда скачивается новая версия).
+ * Такой процесс живёт одноразово: `copy /Y` вернёт `Access is denied`
+ * и следующая замена уйдёт в `:run_from_temp`, то есть в никуда.
+ */
+function isTransientInstallDir(dir, env = process.env) {
+  if (typeof dir !== 'string' || !dir.trim()) return false;
+  let resolved;
+  try {
+    resolved = path.resolve(dir);
+  } catch (_) {
+    return false;
+  }
+  const lower = resolved.toLowerCase();
+  const candidates = [env.TEMP, env.TMP, os.tmpdir()].filter((v) => typeof v === 'string' && v.trim());
+  if (os.platform() === 'win32') {
+    const localAppData = env.LOCALAPPDATA;
+    if (typeof localAppData === 'string' && localAppData.trim()) {
+      candidates.push(path.join(localAppData, 'Temp'));
+    }
+  }
+  for (const candidate of candidates) {
+    let base;
+    try {
+      base = path.resolve(candidate).toLowerCase();
+    } catch (_) {
+      continue;
+    }
+    if (lower === base || lower.startsWith(`${base}${path.sep}`)) return true;
+  }
+  return /voxly-update-[^\/]+$/i.test(lower);
+}
+
+/**
+ * Решает, КУДА и КАК ставить обновление. Вынесено из main.js, чтобы все три
+ * ветки (portable-лаунчер, обычный каталог, транзиентный Temp) проверялись
+ * unit-тестом без Electron.
+ *
+ *  1. `PORTABLE_EXECUTABLE_FILE` задан и существует → путь лаунчера, `portable`.
+ *  2. Он задан, но файла нет → явная ошибка `PORTABLE_FILE_MISSING`.
+ *  3. Не задан, `execPath` вне Temp → сам `execPath`, `exec`.
+ *  4. Не задан, `execPath` в Temp → ошибка `TRANSIENT_INSTALL_DIR` (не тихий
+ *     `fallback`: пользователь должен узнать, что сборка не обновляема).
+ */
+function resolveInstallTarget(options = {}) {
+  const env = options.env || process.env;
+  const execPath = typeof options.execPath === 'string' ? options.execPath : process.execPath;
+  const fsImpl = options.fs || fs;
+  const portable = typeof env.PORTABLE_EXECUTABLE_FILE === 'string' ? env.PORTABLE_EXECUTABLE_FILE.trim() : '';
+
+  if (portable) {
+    let exists = false;
+    try {
+      exists = !!fsImpl.existsSync(portable) && fsImpl.statSync(portable).isFile();
+    } catch (_) {
+      exists = false;
+    }
+    if (!exists) {
+      return {
+        ok: false,
+        code: 'PORTABLE_FILE_MISSING',
+        mode: 'portable',
+        targetPath: null,
+        reason: `Portable-лаунчер не найден: ${portable}. Перезапустите Voxly-Overlay.exe вручную.`
+      };
+    }
+    return { ok: true, mode: 'portable', targetPath: portable };
+  }
+
+  if (typeof execPath !== 'string' || !execPath.trim()) {
+    return {
+      ok: false,
+      code: 'NO_EXEC_PATH',
+      mode: null,
+      targetPath: null,
+      reason: 'Не удалось определить путь запущенного .exe.'
+    };
+  }
+
+  const execDir = path.dirname(execPath);
+  if (isTransientInstallDir(execDir, env)) {
+    return {
+      ok: false,
+      code: 'TRANSIENT_INSTALL_DIR',
+      mode: 'transient',
+      targetPath: null,
+      reason:
+        'Voxly запущен из временной папки (распакованная сборка), такую копию нельзя обновить на месте. ' +
+        'Скачайте Voxly-Overlay.exe по ссылке из релиза и запускайте его с рабочего стола.'
+    };
+  }
+
+  return { ok: true, mode: 'exec', targetPath: execPath };
+}
+
 function prepareDownloadDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'voxly-update-'));
 }
@@ -611,7 +709,8 @@ function buildUpdateScript({
   vbsPath = null,
   waitSeconds = 10,
   killAfterSeconds = 5,
-  copyAttempts = 5
+  copyAttempts = 5,
+  imageKill = false
 }) {
   const src = escapeBatchValue(downloadedPath);
   const dst = escapeBatchValue(targetPath);
@@ -643,6 +742,10 @@ function buildUpdateScript({
     '  set "TARGET_EXE_FULL=%%~fI"',
     ')',
     'if "%TARGET_DIR:~-1%"=="\\" set "TARGET_DIR=%TARGET_DIR:~0,-1%"',
+    // 0.9.42: флаг приходит из launchUpdateScript() — он знает путь живого
+    // процесса, поэтому добивание по имени безопасно только для СВОЕГО .exe.
+    // Иначе ручной запуск второй копии с тем же именем был бы убит зря.
+    `set "KILL_IMAGE=${imageKill ? '1' : '0'}"`,
     // Старая копия: рядом с целевым файлом, имя + .old (не трогаем до копии).
     'set "OLD=%TARGET_EXE_FULL%.old"',
     'set /a WAITED=0',
@@ -658,7 +761,12 @@ function buildUpdateScript({
     'goto wait_loop',
     '',
     ':force_kill',
-    '"%SYS%\\taskkill.exe" /F /PID %PID% >nul 2>&1',
+    // 0.9.42: `/T` добивает дерево. Portable-лаунчер и распакованная копия
+    // держат GPU/utility/renderer-дети того же .exe: без `/T` они переживают
+    // родителя, держат файл открытым, и `copy /Y` возвращает Access denied.
+    '"%SYS%\\taskkill.exe" /T /F /PID %PID% >nul 2>&1',
+    // Страховка по образу процесса — только когда меняем собственный .exe.
+    'if "%KILL_IMAGE%"=="1" "%SYS%\\taskkill.exe" /F /T /IM "%TARGET_EXE%" >nul 2>&1',
     '>nul "%SYS%\\ping.exe" -n 2 127.0.0.1',
     '',
     ':settle_loop',
@@ -734,13 +842,22 @@ function writeUpdateScript({
   pid = process.pid,
   logPath,
   waitSeconds = 10,
+  imageKill = false,
   dir = os.tmpdir()
 }) {
   fs.mkdirSync(dir, { recursive: true });
   const base = path.join(dir, `voxly-update-${pid}-${Date.now()}`);
   const scriptPath = `${base}.bat`;
   const vbsPath = `${base}.vbs`;
-  const script = buildUpdateScript({ downloadedPath, targetPath, pid, logPath, waitSeconds, vbsPath });
+  const script = buildUpdateScript({
+    downloadedPath,
+    targetPath,
+    pid,
+    logPath,
+    waitSeconds,
+    vbsPath,
+    imageKill
+  });
   // CRLF обязателен: с LF-переводами cmd.exe путает метки `:label` и `goto`
   // (скрипт перескакивал ветки и запускал целевой файл из чужой папки).
   fs.writeFileSync(scriptPath, script.replace(/\r?\n/g, '\r\n'), { encoding: 'utf8' });
@@ -759,6 +876,7 @@ function launchUpdateScript({
   pid = process.pid,
   logPath = null,
   waitSeconds = 10,
+  imageKill = false,
   dir = os.tmpdir(),
   spawnFn = spawn
 }) {
@@ -776,6 +894,7 @@ function launchUpdateScript({
       pid,
       logPath: log,
       waitSeconds,
+      imageKill,
       dir
     });
     const child = spawnFn('wscript.exe', [vbsPath, scriptPath], {
@@ -807,6 +926,8 @@ module.exports = {
   defaultFileName,
   normalizeUpdateFileName,
   prepareDownloadDir,
+  isTransientInstallDir,
+  resolveInstallTarget,
   cleanupStaleUpdates,
   computeFileSha256,
   verifyDownloadedFile,
