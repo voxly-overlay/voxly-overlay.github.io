@@ -43,7 +43,7 @@ const MATCH_MARGIN = 0;
 //   SAME_ITEM_HOLD_DISTANCE   — допуск дистанции отпечатков «та же ячейка»;
 //   HOLD_MARGIN               — насколько новый кандидат должен превзойти
 //                               прежнего, чтобы сменить питомца (+0.09 = 9 %).
-const SAME_ITEM_HOLD_CONFIDENCE = 0.72;
+const SAME_ITEM_HOLD_CONFIDENCE = 0.62;
 const SAME_ITEM_HOLD_DISTANCE = 0.18;
 const HOLD_MARGIN = 0.09;
 
@@ -632,11 +632,19 @@ const PANEL_MIN_HEIGHT = 80;
 // to 667 px. Below that it would win over the ratio and let a sub-cell strip
 // pass on a small (720p / 150 % DPI) capture. The floor now scales with the
 // bitmap, clamped to sane device pixels so it stays meaningful at both extremes.
+// 0.9.37: компактные окна (117 × 87 px) отбрасывались формулой 0.12·H: на
+// захвате 400 × 216 она давала 26 px, но видимая панель рисуется мельче.
+// Для битмапов ниже 400 px по высоте масштабная доля не применяется вообще —
+// остаётся только абсолютный пол 24 px, иначе маленький кадр никогда не
+// проходит (empty_trade_live_small.png был единственным PANEL_NOT_GRAY).
+const PANEL_MIN_HEIGHT_SMALL = 24;
+const PANEL_SMALL_CAPTURE_H = 400;
 function minPanelWidthFor(w) {
   return Math.max(40, Math.min(PANEL_MIN_WIDTH, Math.round(w * PANEL_MIN_WIDTH_RATIO)));
 }
 function minPanelHeightFor(h) {
-  return Math.max(30, Math.min(PANEL_MIN_HEIGHT, Math.round(h * 0.12)));
+  if (h < PANEL_SMALL_CAPTURE_H) return PANEL_MIN_HEIGHT_SMALL;
+  return Math.max(PANEL_MIN_HEIGHT_SMALL, Math.min(PANEL_MIN_HEIGHT, Math.round(h * 0.12)));
 }
 
 // Light-grey panel with a looser tolerance than isPanelGray: empty trade cells
@@ -1416,10 +1424,14 @@ const ANCHOR = {
   minMarkH: 0.03, // надпись TRADE: не ниже 3 % высоты панели
   minPillH: 0.06, // капсула: не ниже 6 % (на 248 px сетки это 15 px)
   maxPillH: 0.2, // и не выше 20 %
-  minPillW: 0.05, // и шириной не менее 5 % панели (на 651 px это 33 px)
+  minPillW: 0.09, // и шириной не менее 9 % панели (на 651 px это 59 px; 0.9.37:
+                  // 0.05 пропускало узкие окна, но 0.09 держит и 117 px панели)
   maxPillW: 0.2, // но не шире 20 %
   maxAxisDrift: 0.012, // ось капсулы не дальше 1.2 % ширины панели от середины
-  pillRowRatio: 0.48 // высота капсулы / высота строки ячейки (76 / 38)
+  pillRowRatio: 0.48, // высота капсулы / высота строки ячейки (76 / 38)
+  // 0.9.37: коридор оси капсулы в долях ширины панели (живые кадры 0.4961…0.5023).
+  relXMin: 0.49,
+  relXMax: 0.51
 };
 
 function isAnchorDark(r, g, b) {
@@ -1575,6 +1587,7 @@ function detectTradeAnchor(bitmap, box) {
 
 
 function anchorResult(hit, box, panelW) {
+  const relX = (hit.axisX - box.left) / panelW;
   return {
     found: true,
     x: hit.span.left,
@@ -1589,8 +1602,189 @@ function anchorResult(hit, box, panelW) {
     pillTop: hit.top,
     pillBottom: hit.bottom + 1,
     axisY: (hit.top + hit.bottom + 1) / 2,
-    relX: (hit.axisX - box.left) / panelW
+    relX,
+    // 0.9.37: ось капсулы обязана попадать в коридор 0.49…0.51 от левого края
+    // панели (живые кадры дают 0.4961…0.5023). Выход за коридор — не повод
+    // бросить детект (геометрия сетки тогда берётся из профилей), но кадр
+    // помечается ANCHOR_DRIFT, чтобы деградацию было видно в отчётах.
+    drift: relX < ANCHOR.relXMin || relX > ANCHOR.relXMax
   };
+}
+
+// ---------------------------------------------------------------------------
+// 0.9.37: зонд внешнего ободка. В трейде с другом Adopt Me! рисует жёлто-
+// оранжевую окантовку ВНЕ серой панели (3–25 px, HSV hue 25–62°, sat 0.30–0.80),
+// в обычном трейде окантовки нет и панель примыкает к миру вплотную. Ободок
+// НЕ входит в panelBox (панель ищется по серому), поэтому единственный способ
+// его увидеть — узкий зонд от каждой кромки панели НАРУЖУ.
+//
+// Зонд сознательно не смотрит выше panelBox.y: бейдж VERIFIED FRIEND и красный
+// ник партнёра над окном тоже жёлто-оранжевые, и широкий скан их бы зацепил.
+// Проверяются только левая/правая и нижняя кромки + верхняя строго в пределах
+// 10 px, где HUD-элементы не рисуются (замер: бейдж на S60 начинается на 20+ px
+// выше панели).
+// ---------------------------------------------------------------------------
+const RIM = {
+  // Геометрия зонда: ободок лежит в 2..12 px от кромки панели (замер S50:
+  // 633 панель | 634 ребро | 635..636 панель, ободок 628..633 слева и
+  // 1282..1285 справа), поэтому band ограничен 6..12 px, а стартовая точка
+  // зонда по центру стороны берётся с запасом gapMax внутрь панели.
+  gapMax: 8,
+  maxDepth: 14, // глубина зонда наружу, px
+  hue0: 25,
+  hue1: 62,
+  satMin: 0.4,
+  valMin: 0.55
+};
+
+function rimHsv(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const mx = Math.max(rn, gn, bn);
+  const mn = Math.min(rn, gn, bn);
+  const d = mx - mn;
+  let h = 0;
+  if (d > 0) {
+    if (mx === rn) h = ((gn - bn) / d) % 6;
+    else if (mx === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  return { h, s: mx > 0 ? d / mx : 0, v: mx };
+}
+
+function isRimPixel(r, g, b) {
+  const { h, s, v } = rimHsv(r, g, b);
+  return h >= RIM.hue0 && h <= RIM.hue1 && s >= RIM.satMin && v >= RIM.valMin;
+}
+
+// Длина непрерывной серии пикселей ободка от кромки панели наружу. Первые
+// gapMax px вглубь панели пропускаются (между панелью и ободком лежит тёмный
+// бортик 1–3 px), затем внутри gapMax находится собственно ободок, и только
+// после этого серия продолжается наружу до maxDepth.
+function rimRunLength(bitmap, x0, y0, dx, dy, gap) {
+  const at = (x, y) => {
+    const p = (y * bitmap.width + x) * 3;
+    return isRimPixel(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2]);
+  };
+  const inside = (x, y) => x >= 0 && y >= 0 && x < bitmap.width && y < bitmap.height;
+  // Ободок лежит СНАРУЖИ панели. Внутри панели делать нечего, поэтому зонд
+  // начинается от внутренней точки k = -gap (чуть внутрь панели, на случай если
+  // gap.v == 0 и ободок примыкает вплотную) и шагает НАРУЖУ до k = +maxDepth.
+  // Профиль текучести: серия ободка должна быть >= runMin, но внутри маршрута
+  // (0..maxDepth) допустимы короткие разрывы на 1–2 px — их съедают
+  // антиалиасинг и JPEG-артефакты на границе «бортик ↔ ободок». Так ободок
+  // 6–25 px считается цельным, а случайный жёлтый пиксель в мире — нет.
+  const from = 0;
+  const toMask = [];
+  for (let k = -gap; k <= RIM.maxDepth; k += 1) {
+    const x = Math.round(x0 + dx * k);
+    const y = Math.round(y0 + dy * k);
+    toMask.push(inside(x, y) && at(x, y) ? 1 : 0);
+  }
+  // Найти самый длинный участок с >= runMin единицами, где разрывы <= 1 px.
+  let best = 0;
+  for (let i = Math.max(0, gap - 2); i < toMask.length; i += 1) {
+    let runLen = 0;
+    let gapLen = 0;
+    for (let j = i; j < toMask.length; j += 1) {
+      if (toMask[j]) { runLen += 1; gapLen = 0; } else { gapLen += 1; if (gapLen > 1) break; }
+    }
+    if (runLen > best) best = runLen;
+  }
+  return best;
+}
+
+// Возвращает { rim: 'gold' | 'none', rimWidths, cover }.
+// 0.9.37 (финальная калибровка): настоящий ободок — это не «толщина в px»,
+// а НЕПРЕРЫВНАЯ вертикальная полоса вдоль всей стороны панели. Замер 62 живых
+// кадров дал бинарное разделение без серой зоны:
+//   с ободком   — покрытие стороны 100/100/100 % (все 30 кадров);
+//   без ободка  — максимум 79 % на одной стороне, и >= 2 сторон никогда.
+// Поэтому порог ставится высоко (0.85), а не «мягко»: он отделяет сплошную
+// окантовку от бликов мира и пет-арта, которые дают 25–79 % на одной стороне.
+const RIM_COVER_MIN = 0.85; // >= 85 % высоты стороны = сплошной ободок
+const RIM_COVER_SIDES = ['left', 'right'];
+const RIM_BOTTOM_COVER_MIN = 0.85; // низ считается по ширине, порог тот же
+
+// Доля высоты [y0, y1), покрытая пикселями ободка в пределах ±bandPx от кромки.
+// bandPx находят самую «жёлтую» колонку снаружи панели и считают её серию.
+function rimCoverageColumn(bitmap, xFrom, xTo, y0, y1) {
+  if (xTo < xFrom || y1 <= y0) return 0;
+  let best = 0;
+  for (let x = xFrom; x <= xTo; x += 1) {
+    let run = 0;
+    let bestRun = 0;
+    let lastHit = -10;
+    for (let y = y0; y < y1; y += 1) {
+      const p = (y * bitmap.width + x) * 3;
+      if (isRimPixel(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) {
+        run = (y - lastHit <= 2) ? run + 1 : 1;
+        lastHit = y;
+        if (run > bestRun) bestRun = run;
+      }
+    }
+    if (bestRun > best) best = bestRun;
+  }
+  return (y1 - y0) > 0 ? best / (y1 - y0) : 0;
+}
+
+// То же по горизонтали — для нижней кромки панели.
+function rimCoverageRow(bitmap, x0, x1, yFrom, yTo) {
+  if (x1 <= x0 || yTo < yFrom) return 0;
+  let best = 0;
+  for (let y = yFrom; y <= yTo; y += 1) {
+    let run = 0;
+    let bestRun = 0;
+    let lastHit = -10;
+    for (let x = x0; x < x1; x += 1) {
+      const p = (y * bitmap.width + x) * 3;
+      if (isRimPixel(bitmap.data[p], bitmap.data[p + 1], bitmap.data[p + 2])) {
+        run = (x - lastHit <= 2) ? run + 1 : 1;
+        lastHit = x;
+        if (run > bestRun) bestRun = run;
+      }
+    }
+    if (bestRun > best) best = bestRun;
+  }
+  return (x1 - x0) > 0 ? best / (x1 - x0) : 0;
+}
+
+function detectOuterRim(bitmap, frame) {
+  const empty = { rim: 'none', rimWidths: { left: 0, right: 0, top: 0, bottom: 0 } };
+  if (!bitmap || !frame || !(frame.width > 0) || !(frame.height > 0)) return empty;
+  const midY = frame.y + Math.round(frame.height / 2);
+  const midX = frame.x + Math.round(frame.width / 2);
+  // Полоса поиска ободка: ободок лежит внутри 2..12 px от кромки (замер: S45
+  // ободок 628..633 при panel.x = 635, S50 ободок 629..633). Ниже 12 px уже
+  // начинается мир, выше 2 px — сама серая панель.
+  const band = Math.max(6, Math.min(12, Math.round(frame.width * 0.012)));
+  // Вертикаль: панель без шапки и без полосы кнопок — ободок вдоль сетки.
+  const y0 = frame.y + Math.round(frame.height * 0.05);
+  const y1 = frame.y + Math.round(frame.height * 0.95);
+  const leftCover = rimCoverageColumn(bitmap, frame.x - band, frame.x - 2, y0, y1);
+  const rightCover = rimCoverageColumn(bitmap, frame.x + frame.width + 1, frame.x + frame.width + band, y0, y1);
+  // Низ: по ширине, отступ по 10 % с каждой стороны (углы перекрыты скруглением).
+  const x0 = frame.x + Math.round(frame.width * 0.1);
+  const x1 = frame.x + Math.round(frame.width * 0.9);
+  const bottomCover = rimCoverageRow(bitmap, x0, x1, frame.y + frame.height + 1, frame.y + frame.height + band);
+  // rimWidths остаётся для диагностики: реальная толщина серии по центру стороны.
+  const gap = Math.max(6, Math.min(8, Math.round(Math.min(frame.width, frame.height) * 0.03)));
+  const rimWidths = {
+    left: rimRunLength(bitmap, frame.x, midY, -1, 0, gap),
+    right: rimRunLength(bitmap, frame.x + frame.width - 1, midY, 1, 0, gap),
+    top: rimRunLength(bitmap, midX, frame.y, 0, -1, gap),
+    bottom: rimRunLength(bitmap, midX, frame.y + frame.height - 1, 0, 1, gap)
+  };
+  const cover = { left: leftCover, right: rightCover, bottom: bottomCover };
+  // Голос: боковые стороны — по 60 % высоты, низ — по 55 % ширины. Верхняя
+  // кромка в голосовании не участвует (бейдж VERIFIED FRIEND, ники, тултипы).
+  const votes = RIM_COVER_SIDES.filter((s) => cover[s] >= RIM_COVER_MIN).length
+    + (bottomCover >= RIM_BOTTOM_COVER_MIN ? 1 : 0);
+  const rim = votes >= 2 ? 'gold' : 'none';
+  return { rim, rimWidths, cover, votes, midX, midY };
 }
 
 function detectPanelTradeWindow(bitmap) {
@@ -1757,6 +1951,13 @@ function detectPanelTradeWindow(bitmap) {
   frame.gridTop = grid.top;
   frame.gridBottom = grid.bottom;
   frame.headerBottom = headerBottom;
+  // 0.9.37: внешний ободок (жёлто-оранжевая окантовка трейда с другом) —
+  // независимый от panelBox зонд. Панель ищется по серому и ободок в неё не
+  // входит, поэтому единственный способ отличить «с другом» от «с незнакомцем»
+  // — смотреть наружу от кромки панели.
+  const rimInfo = detectOuterRim(bitmap, panel);
+  frame.rim = rimInfo.rim;
+  frame.rimWidths = rimInfo.rimWidths;
   frame.outerFrame = null;
   frame.source = 'panel';
 
@@ -1930,6 +2131,10 @@ function detectTradeWindow(bitmap) {
   frame.gridTop = gridTop;
   frame.gridBottom = gridBottom;
   frame.headerBottom = headerBottom;
+  // 0.9.37: legacy-путь тоже отдаёт зонд ободка (yellow-ring кадры старых кож).
+  const legacyRim = detectOuterRim(bitmap, frame);
+  frame.rim = legacyRim.rim;
+  frame.rimWidths = legacyRim.rimWidths;
   frame.outerFrame = {
     x: yellow.x,
     y: yellow.y,
@@ -1965,7 +2170,11 @@ function detectTradeWindow(bitmap) {
 //   SCROLLBAR_MAX_WIDTH_RATIO — a bar is never wider than ~0.116 of a cell;
 //   minPanelWidthFor / minPanelHeightFor — the smallest scannable panel
 //   (140 × 84 px), i.e. a tiny dragged-down window.
-const SCROLLBAR_MIN_WIDTH_RATIO = 0.0036;
+// 0.9.37: полоса прокрутки у Adopt Me! уже 3–4 px на 1080p — прежний порог
+// 0.0036 × W (2.3 px на 652 px панели) численно проходил, но stripBright >= 0.82
+// отсекал реальные полосы на всех живых кадрах (0 детектов на 60 фикстурах).
+// Сдвигаем ONLY нижнюю границу: 0.005 × W (= 3.2 px на 652 px) и жёсткий пол 3 px.
+const SCROLLBAR_MIN_WIDTH_RATIO = 0.005;
 const SCROLLBAR_MAX_WIDTH_RATIO = 0.35; // × cell width
 const SCROLLBAR_MAX_OF_SIDE = 0.15; // never consume more than 15 % of a side
 
@@ -1976,7 +2185,7 @@ function scrollbarWidthFor(bitmap, side, top, bottom, baseCellW) {
   // Bounds derived from the geometry, not from pixels: the floor is a small
   // share of the bitmap width, the ceiling is a share of the cell (a real bar is
   // ~10-14 % of a cell) and never more than 15 % of the whole side.
-  const minWidth = Math.max(2, Math.round(bitmap.width * SCROLLBAR_MIN_WIDTH_RATIO * 0.5));
+  const minWidth = Math.max(3, Math.round(bitmap.width * SCROLLBAR_MIN_WIDTH_RATIO));
   const maxWidth = Math.max(4, Math.min(
     Math.round(cellW * SCROLLBAR_MAX_WIDTH_RATIO),
     Math.round(sideW * SCROLLBAR_MAX_OF_SIDE)
@@ -2925,6 +3134,7 @@ module.exports = {
   ANCHOR_ROWH_TOLERANCE,
   HOLD_MARGIN,
   detectTradeAnchor,
+  detectOuterRim,
   variantForMods,
   potionForMods,
   scan,

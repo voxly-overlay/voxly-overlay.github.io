@@ -643,6 +643,27 @@ function testRealFixtures() {
     assert.strictEqual(result.offer.length + result.want.length, 0, `${name}: no items on an unsupported theme`);
   }
 
+  // 4f. 0.9.37 calibration snapshots. S60 — обычный трейд БЕЗ жёлтого ободка
+  // (бейдж VERIFIED FRIEND над окном, пустая панель со стороны партнёра).
+  // S31/S32 — трейды С ободком (gold) и одновременно кадры с самым низким
+  // confidence (0.645 и 0.651) — сторож порога MATCH_THRESHOLD 0.56: чтение
+  // обязано быть полным и без unmatched на обоих режимах.
+  const calibrationFrames = [
+    { name: 'Screenshot_60.jpg', rim: 'none', minTotal: 0, maxTotal: 0 },
+    { name: 'Screenshot_31.jpg', rim: 'gold', minTotal: 5, maxTotal: 5 },
+    { name: 'Screenshot_32.jpg', rim: 'gold', minTotal: 7, maxTotal: 7 }
+  ];
+  for (const { name, rim, minTotal, maxTotal } of calibrationFrames) {
+    const bitmap = probe.loadImage(path.join(fixturesDir, name));
+    const result = scanner.scan(bitmap, entries);
+    assert.strictEqual(result.open, true, `${name}: calibration frame opens`);
+    assert.strictEqual(result.frame.rim, rim, `${name}: rim is ${rim} (measured ${JSON.stringify(scanner.detectOuterRim(bitmap, result.frame).cover)})`);
+    assert.strictEqual(result.unmatched, 0, `${name}: nothing unmatched`);
+    const total = result.offer.length + result.want.length;
+    assert.ok(total >= minTotal && total <= maxTotal,
+      `${name}: reads ${minTotal}..${maxTotal} items (got ${total})`);
+  }
+
   // 5. Negative case: a frame with no trade window at all must stay closed.
   const screen = fixtures.makeBitmap(900, 560);
   fixtures.fillRect(screen, { x: 0, y: 0, width: 900, height: 560 }, fixtures.COLORS.screen);
@@ -762,6 +783,52 @@ function testSlotCache() {
   const otherRect = shot.slots.find((s) => s.side === 'want').rect;
   assert.strictEqual(typeof scanner.slotHash(shot.bitmap, otherRect), 'string', 'slotHash works for any cell');
   console.log('[test-trade-scanner] 0.9.27 per-slot cache: hits/misses/reset OK');
+}
+
+function testOuterRim() {
+  // 0.9.37: внешний жёлто-оранжевый ободок — признак трейда с другом. Панель
+  // ищется по серому и ободок в panelBox НЕ входит, поэтому detectOuterRim
+  // смотрит наружу от кромки панели и считает долю высоты стороны, покрытую
+  // непрерывной жёлтой полосой.
+  const probe = require('./scripts/scan-probe.js');
+  const fixturesDir = path.join(__dirname, 'test', 'fixtures');
+
+  // 1. Трейд БЕЗ ободка: S60 (пустая панель, бейдж VERIFIED FRIEND над окном),
+  //    S5 и S18 (день/ночь без окантовки), loft-пустое окно 336×188.
+  //    Верхняя кромка даёт короткие жёлтые серии от бейджа и ника, поэтому она
+  //    не голосует — эти кадры и есть регресс-тест на ложное срабатывание.
+  for (const name of ['Screenshot_60.jpg', 'Screenshot_5.jpg', 'Screenshot_18.jpg', 'empty_trade_live.png']) {
+    const bitmap = probe.loadImage(path.join(fixturesDir, name));
+    const detection = scanner.detectTradeWindow(bitmap);
+    assert.strictEqual(detection.open, true, `rim: ${name} opens`);
+    assert.strictEqual(detection.frame.rim, 'none', `rim: ${name} has no golden rim`);
+    const info = scanner.detectOuterRim(bitmap, detection.frame);
+    assert.strictEqual(info.rim, 'none', `rim: ${name} detectOuterRim agrees`);
+    assert.ok(info.cover.left < 0.85 && info.cover.right < 0.85,
+      `rim: ${name} side coverage stays below the 85 % threshold (${info.cover.left.toFixed(2)}/${info.cover.right.toFixed(2)})`);
+  }
+
+  // 2. Трейд С ободком: сплошная окантовка по всей высоте панели.
+  for (const name of ['Screenshot_45.jpg', 'Screenshot_59.jpg', 'Screenshot_50.jpg', 'Screenshot_58.jpg']) {
+    const bitmap = probe.loadImage(path.join(fixturesDir, name));
+    const detection = scanner.detectTradeWindow(bitmap);
+    assert.strictEqual(detection.open, true, `rim: ${name} opens`);
+    assert.strictEqual(detection.frame.rim, 'gold', `rim: ${name} is a friend trade (golden rim)`);
+    const info = scanner.detectOuterRim(bitmap, detection.frame);
+    assert.ok(info.cover.left >= 0.85, `rim: ${name} left side is fully covered (${info.cover.left.toFixed(2)})`);
+    assert.ok(info.votes >= 2, `rim: ${name} has at least two voting sides (${info.votes})`);
+  }
+
+  // 3. Ободок не участвует в детекте окна: с ним и без него окно открыто.
+  const withRim = scanner.detectTradeWindow(probe.loadImage(path.join(fixturesDir, 'Screenshot_45.jpg')));
+  const noRim = scanner.detectTradeWindow(probe.loadImage(path.join(fixturesDir, 'Screenshot_60.jpg')));
+  assert.strictEqual(withRim.reason, 'TRADE_OPEN');
+  assert.strictEqual(noRim.reason, 'TRADE_OPEN');
+  // 4. Защита от пустого входа (фолбэк, а не исключение).
+  assert.strictEqual(scanner.detectOuterRim(null, null).rim, 'none');
+  assert.strictEqual(scanner.detectOuterRim({ width: 10, height: 10, data: new Uint8Array(300) }, null).rim, 'none');
+
+  console.log('[test-trade-scanner] 0.9.37 outer rim probe (gold vs none) OK');
 }
 
 function testTradeAnchor() {
@@ -996,7 +1063,10 @@ function testSlotHysteresis() {
   assert.strictEqual(third.cache.held, 0, 'hysteresis: a cache reset clears the held count');
 
   // Константы гистерезиса экспортируются для настройки и тестов.
-  assert.strictEqual(scanner.SAME_ITEM_HOLD_CONFIDENCE, 0.72, 'hysteresis: hold threshold is 0.72');
+  // 0.9.37: порог опущен 0.72 -> 0.62: на пограничных живых кадрах (S31 min
+  // confidence 0.645, S32 — 0.651) слот с уверенным чтением выпадал из
+  // удержания и начинал мерцать между соседними видами того же пета.
+  assert.strictEqual(scanner.SAME_ITEM_HOLD_CONFIDENCE, 0.62, 'hysteresis: hold threshold is 0.62');
   assert.strictEqual(scanner.HOLD_MARGIN, 0.09, 'hysteresis: hold margin is +0.09');
   console.log('[test-trade-scanner] 0.9.28 slot hysteresis: held slot keeps its pet on a fingerprint shimmer OK');
 }
@@ -1019,6 +1089,7 @@ function testSlotHysteresis() {
     testRealFixtures();
     testSlotCache();
     testTradeAnchor();
+    testOuterRim();
     testSlotHysteresis();
     await testIconIndexClientCache();
     console.log('[test-trade-scanner] ALL TESTS PASSED');
