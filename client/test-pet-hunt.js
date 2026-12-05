@@ -54,6 +54,40 @@ assert.deepStrictEqual(hits('cow', []), []);
 
 // Лимит 3 наблюдения учитывается в matchMessage и sanitizeWatches.
 assert.strictEqual(Hunt.MAX_WATCHES, 3);
+
+/* 0.9.50: динамический лимит слотов охоты.
+   База — 3; купленное улучшение «+2 слота Охоты за петом» (hunt_slots_2)
+   поднимает лимит до 5 через setMaxSlots. matchMessage/sanitizeWatches
+   обязаны уважать переданный watches.maxSlots. */
+assert.strictEqual(Hunt.MAX_WATCHES, 3, 'базовый лимит 3 слота');
+assert.strictEqual(Hunt.MAX_WATCHES_WITH_UPGRADE, 5, 'с улучшением — 5 слотов');
+
+const five = [
+  { id: 'a', name: 'Cow' },
+  { id: 'b', name: 'Egg' },
+  { id: 'c', name: 'Shadow Dragon' },
+  { id: 'd', name: 'Bat' },
+  { id: 'e', name: 'Cat' }
+];
+assert.strictEqual(Hunt.sanitizeWatches(five).length, 3, 'без улучшения режем до 3');
+assert.strictEqual(Hunt.sanitizeWatches(Object.assign(five.slice(), { maxSlots: 5 })).length, 5,
+  'с maxSlots=5 сохраняем все 5');
+assert.strictEqual(Hunt.sanitizeWatches(Object.assign(five.slice(), { maxSlots: 99 })).length, 5,
+  'maxSlots выше 5 клампится до 5');
+// 5-й предмет должен матчиться только с расширенным лимитом.
+const text = 'selling cat';
+assert.deepStrictEqual(Hunt.matchMessage(text, five).found.map((f) => f.name), [],
+  '5-й предмет вне базового лимита');
+assert.deepStrictEqual(Hunt.matchMessage(text, Object.assign(five.slice(), { maxSlots: 5 })).found.map((f) => f.name),
+  ['Cat'], '5-й предмет виден с maxSlots=5');
+
+// UI: setMaxSlots меняет лимит и подпись пустого состояния.
+const uiSrc = read('renderer/pet-hunt-ui.js');
+assert.ok(uiSrc.includes('function setMaxSlots(value)'), 'UI setMaxSlots отсутствует');
+assert.ok(uiSrc.includes('setMaxSlots: setMaxSlots'), 'setMaxSlots не экспортирован');
+assert.ok(/state.watches.length >= maxWatches/.test(uiSrc), 'addWatch должен сверяться с maxWatches');
+assert.ok(!/const MAX_WATCHES = 3;/.test(uiSrc), 'жёсткий const MAX_WATCHES в UI должен быть снят');
+console.log('[test:pet-hunt] динамический лимит слотов (3 → 5) OK');
 const many = Hunt.sanitizeWatches([
   { name: 'Cow' }, { name: 'Egg' }, { name: 'Bat' }, { name: 'Dog' }
 ]);

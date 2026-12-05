@@ -10,7 +10,8 @@
   const $ = (id) => document.getElementById(id);
   const STORAGE_KEY = 'voxly:pet-hunt:v1';
   const SOUND_KEY = 'voxly:pet-hunt:sound';
-  const MAX_WATCHES = 3;
+  // 0.9.50: 3 слота по умолчанию, 5 с купленным «+2 слота Охоты за петом».
+  let maxWatches = 3;
   const VIP_LOCK_TEXT = '🔒 Доступно со статусом TRADER (VIP)';
 
   const state = {
@@ -140,6 +141,13 @@
     if (node) node.textContent = text || '';
   }
 
+  /** 0.9.50: лимит слотов приходит из профиля сервера (3 или 5). */
+  function setMaxSlots(value) {
+    const n = Number(value);
+    maxWatches = Number.isFinite(n) ? Math.min(Math.max(Math.floor(n), 1), 5) : 3;
+    renderChips();
+  }
+
   function setVip(isVip) {
     state.isVip = isVip === true;
     const vipTag = $('petHuntVip');
@@ -218,7 +226,7 @@
       const empty = document.createElement('span');
       empty.className = 'pet-hunt-empty';
       empty.textContent = state.isVip
-        ? 'Добавьте до 3 петов — сообщения с ними подсветятся'
+        ? `Добавьте до ${maxWatches} петов — сообщения с ними подсветятся`
         : VIP_LOCK_TEXT;
       box.appendChild(empty);
     }
@@ -229,8 +237,8 @@
     const name = String(item && (item.name || item)).trim();
     if (!name) return false;
     if (state.watches.some((w) => normalize(w.name) === normalize(name))) return false;
-    if (state.watches.length >= MAX_WATCHES) {
-      setStatus(`Максимум ${MAX_WATCHES} предмета слежения`);
+    if (state.watches.length >= maxWatches) {
+      setStatus(`Максимум ${maxWatches} предметов слежения`);
       return false;
     }
     state.watches.push({
@@ -438,6 +446,8 @@
     requestAdd: openSearch,
     notifyLocked,
     isVip: () => state.isVip === true,
+    setMaxSlots: setMaxSlots,
+    maxSlots: () => maxWatches,
     VIP_LOCK_TEXT,
     // Общий переключатель звука: панель «Охота» и окно настроек ⚙️ работают синхронно.
     getSoundEnabled: () => state.soundEnabled === true,

@@ -37,6 +37,11 @@
       </div>
     </div>
 
+    <!-- 0.9.50: анонс входа владельца «Выделения трейда». Живёт НИЖЕ шапки
+         (шапка — жёсткие 380 px), position:absolute поверх .overlay-window, поэтому
+         не влияет на COLLAPSED_HEIGHT=46 и не участвует в drag-зоне. -->
+    <div class="chat-enter-banner" id="chatEnterBanner" hidden></div>
+
     <div class="tabs" id="tabs">
       <button type="button" class="tab active" data-tab="server">Текущий сервер</button>
       <button type="button" class="tab" data-tab="trade">Общий Трейд-чат</button>

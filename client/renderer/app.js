@@ -55,7 +55,10 @@ const state = {
   trader: { isTrader: false, expiresAt: null, daysLeft: 0, key: null },
   frameStyle: 'default',
   referral: null,
-  playSecondsSent: 0
+  playSecondsSent: 0,
+  // 0.9.50: купленные улучшения Магазина (серверный профиль VoxCoin).
+  shopUpgrades: {},
+  shopBalanceVc: 0
 };
 
 // App version for the overlay header. The packaged user agent carries it
@@ -243,6 +246,16 @@ function renderMessages() {
       const frameStyle = FRAME_STYLES.find((style) => style.id === frame);
       const bubble = Boolean(frameStyle && frameStyle.bubble && message.frameBubble !== false && frame !== 'default');
       if (bubble) row.classList.add('frame-bubble');
+
+      // 0.9.50: «Выделение трейда» — яркий золотисто-голографический фон.
+      // Флаг ставит сервер (channel === 'trade' + купленное улучшение).
+      if (message.tradeHighlight === true) {
+        row.classList.add('msg-trade-hl');
+        const hlChip = document.createElement('span');
+        hlChip.className = 'msg-trade-hl-chip';
+        hlChip.textContent = 'Трейд';
+        row.appendChild(hlChip);
+      }
 
       // «Охота за петом»: подсветка сообщений с отслеживаемым предметом.
       // 0.9.19: результат «Охоты» посчитан в addMessage (petHuntHit).
@@ -1076,8 +1089,16 @@ const FRAME_STYLES = [
   { id: 'vip_gold', label: 'Королевское золото', vip: true, bubble: true },
   { id: 'vip_neon', label: 'Неоновый лайм', vip: true, bubble: true },
   { id: 'vip_mega', label: 'Мега-перелив', vip: true, bubble: true },
-  { id: 'vip_diamond', label: 'Алмазное сияние', vip: true, bubble: true }
+  { id: 'vip_diamond', label: 'Алмазное сияние', vip: true, bubble: true },
+  // 0.9.50: эксклюзивный набор (покупка в Магазине за VC, не VIP).
+  { id: 'x_aurora', label: 'Северное сияние', vip: false, exclusive: true, bubble: true },
+  { id: 'x_prism', label: 'Призма', vip: false, exclusive: true, bubble: true },
+  { id: 'x_royal', label: 'Королевский', vip: false, exclusive: true, bubble: true },
+  { id: 'x_plasma', label: 'Плазма', vip: false, exclusive: true, bubble: true }
 ];
+
+// 0.9.50: купленные улучшения из профиля Магазина (upgrades с сервера).
+state.shopUpgrades = {};
 
 // Стиль хранится локально: он должен переживать перезапуск клиента, переключение
 // вкладок и потерю соединения с сервером.
@@ -1117,6 +1138,10 @@ function applyFrameStyle(id, quiet) {
   const found = FRAME_STYLES.find((style) => style.id === next);
   if (found && found.vip && !state.trader.isTrader) {
     if (!quiet) setFrameHint('VIP-стиль доступен только со статусом TRADER.', true);
+    return false;
+  }
+  if (found && found.exclusive && state.shopUpgrades.exclusive_nick_styles !== true) {
+    if (!quiet) setFrameHint('Стиль доступен после покупки «Эксклюзивные стили ника» (790 VC).', true);
     return false;
   }
   state.frameStyle = next;
@@ -1174,29 +1199,37 @@ function renderFramePicker() {
 
   grid.textContent = '';
   for (const style of FRAME_STYLES) {
-    const locked = style.vip && !state.trader.isTrader;
+    // 0.9.50: VIP-стили требуют TRADER, эксклюзивные — купленный набор.
+    const locked = style.exclusive
+      ? state.shopUpgrades.exclusive_nick_styles !== true
+      : (style.vip && !state.trader.isTrader);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'frame-option';
     if (style.id === state.frameStyle) button.classList.add('active');
     if (locked) button.classList.add('locked');
     if (style.vip) button.classList.add('frame-option--vip');
+    if (style.exclusive) button.classList.add('frame-option--vip');
     if (style.id !== 'default') button.classList.add(`frame-${style.id}`);
-    button.title = locked ? `${style.label} — только TRADER (VIP)` : style.label;
+    button.title = locked
+      ? (style.exclusive ? `${style.label} — купите «Эксклюзивные стили ника» (790 VC)` : `${style.label} — только TRADER (VIP)`)
+      : style.label;
     const name = document.createElement('span');
     name.className = 'frame-option__name';
     if (style.id !== 'default') name.classList.add('author-styled');
     name.textContent = locked ? `🔒 ${style.label}` : style.label;
     button.appendChild(name);
-    if (style.vip) {
+    if (style.vip || style.exclusive) {
       const tag = document.createElement('span');
       tag.className = 'frame-option__tag';
-      tag.textContent = 'VIP';
+      tag.textContent = style.exclusive ? 'EX' : 'VIP';
       button.appendChild(tag);
     }
     button.addEventListener('click', () => {
       if (locked) {
-        setFrameHint(`${style.label}: доступно со статусом TRADER (VIP).`, true);
+        setFrameHint(style.exclusive
+          ? `${style.label}: купите «Эксклюзивные стили ника» в Магазине (790 VC).`
+          : `${style.label}: доступно со статусом TRADER (VIP).`, true);
         return;
       }
       applyFrameStyle(style.id);
@@ -1370,6 +1403,69 @@ function applyTraderStatus(status) {
   syncSettingsModal();
   // 0.9.46: окно магазина подписано на изменения статуса отдельно.
   syncShopWindow();
+}
+
+/* ===== 0.9.50: VoxCoin — профиль, стили, анонс входа ===================== */
+
+let enterBannerTimer = null;
+
+/**
+ * Профиль Магазина с сервера: баланс и купленные улучшения.
+ * Набор эксклюзивных стилей разблокирует их в настройках; выбранный стиль
+ * приходит отдельным frame_style от сервера.
+ */
+function applyShopProfile(profile) {
+  if (!profile || typeof profile !== 'object') return;
+  state.shopBalanceVc = Math.max(0, Math.round(Number(profile.balanceVc) || 0));
+  const upgrades = profile.upgrades && typeof profile.upgrades === 'object' ? profile.upgrades : {};
+  const before = state.shopUpgrades.exclusive_nick_styles === true;
+  state.shopUpgrades = { ...upgrades };
+  if (profile.maxHuntSlots && window.VoxlyPetHuntUI
+      && typeof window.VoxlyPetHuntUI.setMaxSlots === 'function') {
+    window.VoxlyPetHuntUI.setMaxSlots(profile.maxHuntSlots);
+  }
+  // Набор только что куплен → сразу показать новые стили в пикере.
+  if (!before && state.shopUpgrades.exclusive_nick_styles === true) {
+    renderFramePicker();
+    setFrameHint('Набор эксклюзивных стилей открыт в настройках.', false);
+  } else {
+    renderFramePicker();
+  }
+  syncShopWindow();
+}
+
+/**
+ * Плашка «★ Ник вошёл в трейд-чат» под шапкой. Абсолютно позиционирована
+ * поверх контента, поэтому высота свёрнутого оверлея (46 px) не меняется.
+ */
+function showEnterBanner(payload) {
+  const banner = $('chatEnterBanner');
+  if (!banner || !payload) return;
+  const nick = String(payload.username || payload.author || '').trim().slice(0, 24);
+  if (!nick) return;
+  banner.textContent = '';
+  const crown = document.createElement('span');
+  crown.className = 'chat-enter-crown';
+  crown.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l1.5-9 4.5 3 3-6 3 6 4.5-3L21 17z"/><path d="M3 17h18v3H3z"/></svg>';
+  const text = document.createElement('span');
+  text.className = 'chat-enter-text';
+  const strong = document.createElement('strong');
+  strong.textContent = nick;
+  text.appendChild(strong);
+  text.appendChild(document.createTextNode(payload.text ? ` ${payload.text}` : ' вошёл в трейд-чат'));
+  banner.appendChild(crown);
+  banner.appendChild(text);
+  banner.hidden = false;
+  // Перезапуск анимации появления на каждом новом анонсе.
+  banner.classList.remove('visible');
+  void banner.offsetWidth;
+  banner.classList.add('visible');
+  if (enterBannerTimer) clearTimeout(enterBannerTimer);
+  enterBannerTimer = setTimeout(() => {
+    banner.classList.remove('visible');
+    setTimeout(() => { banner.hidden = true; }, 260);
+    enterBannerTimer = null;
+  }, 5600);
 }
 
 /* ===== 0.9.46: отдельное окно «Магазин Voxly» =============================
@@ -1926,6 +2022,8 @@ function bindSocketEvents() {
     if (data && data.trader) applyTraderStatus(data.trader);
     if (data && data.frameStyle) applyFrameStatus({ frameStyle: data.frameStyle });
     if (data && data.referral) applyReferralStatus(data.referral);
+    // 0.9.50: серверный профиль VoxCoin — баланс и купленные улучшения.
+    if (data && data.shop && typeof data.shop === 'object') applyShopProfile(data.shop);
     // 0.9.18: статус репортов + отложенные уведомления о санкциях за ложные жалобы
     // (решение модератора пришло, пока игрок был офлайн).
     if (data && data.reportStatus) applyReportStatus(data.reportStatus);
@@ -1950,6 +2048,9 @@ function bindSocketEvents() {
   });
 
   window.chatAPI.on('chat_message', (message) => addMessage(message));
+
+  // 0.9.50: анонс входа владельца «Выделения трейда» — плашка под шапкой.
+  window.chatAPI.on('enter_announce', (payload) => showEnterBanner(payload));
 
   window.chatAPI.on('online_count', (data) => {
     state.online = Number(data && data.count) || 0;

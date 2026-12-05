@@ -30,6 +30,7 @@ const adminAuth = require('./adminAuth');
 const updateService = require('./updateService');
 const reportsService = require('./reportsService');
 const itemIconProxy = require('./itemIconProxy');
+const clientShopService = require('./clientShopService');
 
 const PORT = Number(process.env.PORT || 3000);
 const RATE_LIMIT_MS = 2500;
@@ -37,6 +38,8 @@ const RATE_LIMIT_MS = 2500;
 // игроков, поэтому у него отдельные, адаптивные лимиты. Локальный «Текущий
 // сервер» остаётся на быстром RATE_LIMIT_MS.
 const TRADE_RATE_LIMIT_MS = 15 * 1000;
+// 0.9.50: минимальный интервал анонса входа владельца «Выделения трейда».
+const ENTER_ANNOUNCE_COOLDOWN_MS = 10 * 60 * 1000;
 const TRADE_RATE_LIMIT_VIP_MS = 8 * 1000;
 const TRADE_DUPLICATE_WINDOW_MS = 60 * 1000;
 const TRADE_DUPLICATE_WINDOW_VIP_MS = 30 * 1000;
@@ -67,6 +70,8 @@ const io = new Server(httpServer, {
 
 /** @type {Map<string, {socketId:string, username:string, userId:string, placeId:string, jobId:string, hwid:string, joinedAt:number}>} */
 const users = new Map();
+// 0.9.50: последний анонс входа по комнате (анти-спам «фишки входа»).
+const enterAnnouncedAt = new Map();
 /** @type {Map<string, number>} hwid -> mute until timestamp */
 const mutedHwids = new Map();
 /** @type {Map<string, number>} lowercased username -> mute until timestamp */
@@ -444,6 +449,98 @@ app.post('/api/referral/apply', (req, res) => {
   }
 });
 
+// ===== 0.9.50: VoxCoin (VC), Магазин и серверная экономика ===================
+// Публичные маршруты клиента. Идентичность берётся из query/body (hwid, userId,
+// username) — тот же ключ, что и в socket auth, поэтому баланс и VIP общие.
+
+function shopIdentity(req) {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const query = req.query && typeof req.query === 'object' ? req.query : {};
+  return {
+    hwid: body.hwid || query.hwid,
+    userId: body.userId || query.userId,
+    username: body.username || query.username
+  };
+}
+
+function sendShopResult(res, result, okStatus = 200, badStatus = 400) {
+  res.set('Cache-Control', 'no-store');
+  if (!result || result.ok !== true) {
+    res.status(result && result.code === 'ITEM_NOT_FOUND' ? 404 : badStatus).json(result || { ok: false });
+    return;
+  }
+  res.status(okStatus).json(result);
+}
+
+// Витрина: цены, статус плашки шапки и набор эксклюзивных стилей.
+app.get('/api/shop/catalog', (_req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(clientShopService.getCatalog());
+  } catch (err) {
+    console.error('[shop] GET /api/shop/catalog failed:', err.message);
+    res.status(500).json({ ok: false, error: 'shop_unavailable' });
+  }
+});
+
+// Профиль: баланс VC, VIP, купленные улучшения, выбранный стиль.
+app.get('/api/shop/profile', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(clientShopService.getProfile(shopIdentity(req)));
+  } catch (err) {
+    console.error('[shop] GET /api/shop/profile failed:', err.message);
+    res.status(500).json({ ok: false, error: 'shop_unavailable' });
+  }
+});
+
+// Регистрация/обновление профиля при подключении (стартовый баланс 0 VC).
+app.post('/api/shop/profile', (req, res) => {
+  try {
+    sendShopResult(res, clientShopService.ensureUser(shopIdentity(req)));
+  } catch (err) {
+    console.error('[shop] POST /api/shop/profile failed:', err.message);
+    res.status(500).json({ ok: false, error: 'shop_unavailable' });
+  }
+});
+
+app.post('/api/shop/redeem', (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = clientShopService.redeemCode({ code: body.code, identity: shopIdentity(req) });
+    if (result.ok) console.log(`[shop] код активирован: ${result.amountVc} VC`);
+    sendShopResult(res, result);
+  } catch (err) {
+    console.error('[shop] POST /api/shop/redeem failed:', err.message);
+    res.status(500).json({ ok: false, error: 'shop_unavailable' });
+  }
+});
+
+app.post('/api/shop/purchase', (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = clientShopService.purchaseItem({
+      itemId: body.itemId,
+      identity: shopIdentity(req)
+    });
+    if (result.ok) console.log(`[shop] покупка ${result.itemId || result.item.id} за ${result.priceVc} VC`);
+    sendShopResult(res, result);
+  } catch (err) {
+    console.error('[shop] POST /api/shop/purchase failed:', err.message);
+    res.status(500).json({ ok: false, error: 'shop_unavailable' });
+  }
+});
+
+app.post('/api/shop/nick-style', (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    sendShopResult(res, clientShopService.selectNickStyle({ styleId: body.styleId, identity: shopIdentity(req) }));
+  } catch (err) {
+    console.error('[shop] POST /api/shop/nick-style failed:', err.message);
+    res.status(500).json({ ok: false, error: 'shop_unavailable' });
+  }
+});
+
 // ===== Local web admin (/admin) ==============================================
 const ADMIN_DIR = path.join(__dirname, 'admin');
 
@@ -548,6 +645,107 @@ app.post('/api/admin/keys/:key/revoke', requireAdmin, (req, res) => {
   }
   console.log(`[admin] ключ отозван: ${result.record.key}`);
   res.json(result);
+});
+
+// ===== 0.9.50: админ — коды VC, пользователи, витрина, журнал =================
+
+app.get('/api/admin/shop/stats', requireAdmin, (_req, res) => {
+  try {
+    res.json(clientShopService.stats());
+  } catch (err) {
+    console.error('[admin] GET /api/admin/shop/stats failed:', err.message);
+    res.status(500).json({ ok: false, error: 'shop_unavailable' });
+  }
+});
+
+app.get('/api/admin/shop/codes', requireAdmin, (req, res) => {
+  const filter = ['all', 'active', 'activated', 'revoked'].includes(String(req.query && req.query.status))
+    ? String(req.query.status)
+    : 'all';
+  res.json({ ok: true, filter, codes: clientShopService.listCodes(filter), stats: clientShopService.stats() });
+});
+
+app.post('/api/admin/shop/codes', requireAdmin, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = clientShopService.generateCodes({
+    amountVc: body.amountVc,
+    count: body.count,
+    note: body.note
+  });
+  if (!result.ok) {
+    res.status(400).json(result);
+    return;
+  }
+  console.log(`[admin] сгенерировано кодов VOXLY: ${result.codes.length} × ${result.amountVc} VC`);
+  res.json({ ...result, stats: clientShopService.stats() });
+});
+
+app.post('/api/admin/shop/codes/:code/revoke', requireAdmin, (req, res) => {
+  const result = clientShopService.revokeCode(req.params.code);
+  if (!result.ok) {
+    res.status(404).json(result);
+    return;
+  }
+  res.json(result);
+});
+
+app.delete('/api/admin/shop/codes/:code', requireAdmin, (req, res) => {
+  const result = clientShopService.deleteCode(req.params.code);
+  if (!result.ok) {
+    res.status(404).json(result);
+    return;
+  }
+  res.json(result);
+});
+
+app.get('/api/admin/shop/users', requireAdmin, (req, res) => {
+  try {
+    res.json(clientShopService.listUsers(req.query && req.query.q));
+  } catch (err) {
+    console.error('[admin] GET /api/admin/shop/users failed:', err.message);
+    res.status(500).json({ ok: false, error: 'shop_unavailable' });
+  }
+});
+
+app.post('/api/admin/shop/users/:key/balance', requireAdmin, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = clientShopService.adjustBalance({
+    key: decodeURIComponent(req.params.key),
+    deltaVc: body.deltaVc,
+    note: body.note
+  });
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+app.post('/api/admin/shop/users/:key/vip', requireAdmin, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = clientShopService.adminVip({ key: decodeURIComponent(req.params.key), days: body.days });
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+app.post('/api/admin/shop/users/:key/upgrade', requireAdmin, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = clientShopService.adminUpgrade({
+    key: decodeURIComponent(req.params.key),
+    upgradeId: body.upgradeId,
+    grant: body.grant !== false
+  });
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+app.get('/api/admin/shop/catalog', requireAdmin, (_req, res) => {
+  res.json(clientShopService.getCatalog());
+});
+
+app.put('/api/admin/shop/catalog', requireAdmin, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = clientShopService.saveCatalog(body);
+  console.log('[admin] витрина сохранена:', result.items.map((item) => `${item.id}=${item.priceVc}`).join(', '));
+  res.json(result);
+});
+
+app.get('/api/admin/shop/ledger', requireAdmin, (req, res) => {
+  res.json(clientShopService.listLedger(req.query && req.query.limit));
 });
 
 // «Обновления клиента»: текущая версия на сервере + список exe в server/updates.
@@ -832,10 +1030,23 @@ io.on('connection', (socket) => {
     ip: String((socket.handshake && socket.handshake.address) || '').replace(/^::ffff:/, '').slice(0, 64),
     joinedAt: Date.now(),
     // Рамка ника: VIP-стиль без статуса сбрасывается на default ещё до join.
-    frameStyle: frameStyles.resolveFrameStyle(auth.frameStyle, traderService.isTraderHwid(auth.hwid)).style
+    frameStyle: frameStyles.resolveFrameStyle(
+      auth.frameStyle,
+      traderService.isTraderHwid(auth.hwid),
+      Boolean(clientShopService.getProfile({ hwid: auth.hwid }).upgrades.exclusive_nick_styles)
+    ).style
   };
 
   users.set(socket.id, user);
+
+  // 0.9.50: профиль VoxCoin (баланс, улучшения). Стартовый баланс — 0 VC,
+  // выдаётся только кодами VOXLY-... и реферальной схемой.
+  let shopProfile = null;
+  try {
+    shopProfile = clientShopService.ensureUser({ hwid: user.hwid, userId: user.userId, username: user.username });
+  } catch (err) {
+    console.error('[shop] профиль не создан:', err.message);
+  }
 
   if (isBanned(user)) {
     users.delete(socket.id);
@@ -855,6 +1066,8 @@ io.on('connection', (socket) => {
     trader: traderService.getStatusForHwid(user.hwid),
     frameStyle: user.frameStyle,
     referral: referralService.getStatus(user.hwid),
+    // 0.9.50: баланс VC и купленные улучшения (без создания записи).
+    shop: shopProfile || clientShopService.getProfile({ hwid: user.hwid, userId: user.userId, username: user.username }),
     reportStatus: reportsService.reportStatusFor({ hwid: user.hwid, ip: user.ip }),
     pendingFalseNotices: reportsService.takePendingNotices({ hwid: user.hwid, ip: user.ip }),
     totalOnline: totalOnlineCount()
@@ -911,6 +1124,25 @@ io.on('connection', (socket) => {
   }
 
   broadcastOnline(user.placeId, user.jobId);
+
+  // 0.9.50: «фишка входа» — владелец «Выделения трейда» анонсируется в шапке
+  // чата у всех в комнате. Только другим (себя не эхо-будим) и не чаще раза
+  // в 10 минут на комнату, чтобы перезайти не спамил.
+  if (shopProfile && shopProfile.tradeHighlight) {
+    const roomKey = serverRoom(user.placeId, user.jobId);
+    const now = Date.now();
+    const last = enterAnnouncedAt.get(roomKey) || 0;
+    if (now - last > ENTER_ANNOUNCE_COOLDOWN_MS) {
+      enterAnnouncedAt.set(roomKey, now);
+      socket.to(roomKey).emit('enter_announce', {
+        username: user.username,
+        userId: user.userId,
+        text: 'зашёл в чат',
+        ts: now
+      });
+    }
+  }
+
   console.log(`[join] ${username} @ place ${user.placeId} / job ${user.jobId} (users: ${users.size})`);
 
   socket.on('activate_trader', (payload = {}, ack) => {
@@ -970,7 +1202,8 @@ io.on('connection', (socket) => {
     }
     const resolved = frameStyles.resolveFrameStyle(
       payload && payload.frameStyle,
-      traderService.isTraderHwid(current.hwid)
+      traderService.isTraderHwid(current.hwid),
+      Boolean(shopProfile && shopProfile.upgrades.exclusive_nick_styles)
     );
     current.frameStyle = resolved.style;
     const result = {
@@ -1179,7 +1412,11 @@ io.on('connection', (socket) => {
     // проверяются здесь же: VIP-стиль без статуса молча сбрасывается на
     // default, поэтому подделать платный фон через payload невозможно.
     const incomingStyle = payload && payload.frameStyle != null ? payload.frameStyle : current.frameStyle;
-    const frameResolved = frameStyles.resolveFrameStyle(incomingStyle, isTrader);
+    const frameResolved = frameStyles.resolveFrameStyle(
+      incomingStyle,
+      isTrader,
+      Boolean(shopProfile && shopProfile.upgrades.exclusive_nick_styles)
+    );
     current.frameStyle = frameResolved.style;
     if (frameResolved.downgraded && payload && payload.frameStyle != null) {
       socket.emit('frame_style', { frameStyle: frameStyles.DEFAULT_FRAME_STYLE, downgraded: true });
@@ -1213,6 +1450,8 @@ io.on('connection', (socket) => {
       // Адрес кнопки «Go» (0.8.5): очищенные placeId/joinJobId — источник
       // истины для клиента, а не сырой текущий jobId.
       join: { placeId: joinPlaceId, jobId: joinJobId },
+      // 0.9.50: владелец «Выделения трейда» — яркое объявление в трейд-чате.
+      tradeHighlight: channel === 'trade' && Boolean(shopProfile && shopProfile.tradeHighlight),
       ts: Date.now()
     };
 
@@ -1262,7 +1501,8 @@ io.on('connection', (socket) => {
       // и он не «слетает» при переходе между вкладками/серверами.
       frameStyle: frameStyles.resolveFrameStyle(
         current.frameStyle,
-        traderService.isTraderHwid(current.hwid)
+        traderService.isTraderHwid(current.hwid),
+        Boolean(shopProfile && shopProfile.upgrades.exclusive_nick_styles)
       ).style
     });
 

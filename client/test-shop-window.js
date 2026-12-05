@@ -123,7 +123,10 @@ check('icons: every catalog icon key has a drawing', () => {
 
 check('shop.html: header layout', () => {
   assert.ok(shopHtml.includes('Магазин Voxly'), 'title missing');
-  assert.ok(shopHtml.includes('Оплата через FunPay — в разработке'), 'payment badge missing');
+  // 0.9.50: текст плашки приходит с сервера (/api/shop/catalog → display.shopBadge).
+  assert.ok(/id="shopPaymentBadgeText"/.test(shopHtml), 'payment badge slot missing');
+  assert.ok(shopHtml.includes('1 VC = 1 ₽'), 'fallback payment text missing');
+  assert.ok(/id="shopBalanceValue"/.test(shopHtml), 'VC balance pill missing');
   assert.ok(shopHtml.includes('M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z'), 'bag icon missing');
   assert.ok(/id="btnShopClose"/.test(shopHtml), 'close button missing');
   assert.ok(/id="shopStatus"/.test(shopHtml) && shopHtml.includes('Статус:'), 'status plate missing');

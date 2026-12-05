@@ -259,6 +259,8 @@ const shopReady = (async () => {
 
 contextBridge.exposeInMainWorld('shopAPI', {
   getState: () => ipcRenderer.invoke('shop:get-state'),
+  // 0.9.50: auth (HWID/ник) для серверной идентичности VoxCoin.
+  ready: () => shopReady,
   close: () => ipcRenderer.send('shop:close'),
   getServerUrl: () => SERVER_URL,
   activateTrader: async (payload) => {

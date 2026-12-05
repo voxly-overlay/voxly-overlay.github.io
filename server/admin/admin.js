@@ -908,6 +908,7 @@ async function init() {
       setDesktopToken(window.voxlyDesktopToken);
     } else if (await waitForDesktopToken(1200)) {
       await tryDesktopLogin();
+      if (window.VoxlyAdminShop && !$('dashboard').hidden) window.VoxlyAdminShop.boot();
       return;
     }
     if (state.token) return;
@@ -916,7 +917,423 @@ async function init() {
   }
 
   showDashboard();
-  await refresh();
+  if (window.VoxlyAdminShop) window.VoxlyAdminShop.boot();
 }
 
 init();
+/* ===== 0.9.50: VoxCoin (VC) — коды, пользователи, витрина, журнал =========== */
+
+const vcState = {
+  codes: [],
+  users: [],
+  catalog: null,
+  ledger: [],
+  filter: 'all',
+  loadedOnce: false
+};
+
+function vcEscape(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function vcFormatDate(iso) {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return `${pad2(date.getDate())}.${pad2(date.getMonth() + 1)}.${String(date.getFullYear()).slice(2)} `
+    + `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+function vcStatusLabel(status) {
+  if (status === 'active') return '<span class="vc-status active">Активный</span>';
+  if (status === 'activated') return '<span class="vc-status used">Активирован</span>';
+  if (status === 'revoked') return '<span class="vc-status revoked">Отозван</span>';
+  return `<span class="vc-status">${vcEscape(status)}</span>`;
+}
+
+async function vcLoadCodes() {
+  const filter = vcState.filter === 'all' ? '' : `?status=${encodeURIComponent(vcState.filter)}`;
+  const data = await api(`/api/admin/shop/codes${filter}`);
+  if (!data || !data.ok) return;
+  vcState.codes = Array.isArray(data.codes) ? data.codes : [];
+  const s = data.stats && data.stats.codes ? data.stats.codes : {};
+  const pill = $('codesPill');
+  if (pill) pill.textContent = `активных: ${s.active || 0} · активировано: ${s.activated || 0}`;
+  vcRenderCodes();
+}
+
+function vcRenderCodes() {
+  const body = $('vcCodesBody');
+  const empty = $('vcCodesEmpty');
+  if (!body) return;
+  body.textContent = '';
+  if (!vcState.codes.length) {
+    if (empty) empty.hidden = false;
+    return;
+  }
+  if (empty) empty.hidden = true;
+  for (const record of vcState.codes) {
+    const tr = el('tr');
+    const codeCell = el('td');
+    const codeBtn = el('button', 'vc-code', record.code);
+    codeBtn.type = 'button';
+    codeBtn.title = 'Скопировать код';
+    codeBtn.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      if (await copyText(record.code)) flashCopied(codeBtn, record.code);
+    });
+    codeCell.appendChild(codeBtn);
+    tr.appendChild(codeCell);
+    tr.appendChild(el('td', 'vc-amount', `${record.amountVc}`));
+    const statusCell = el('td');
+    statusCell.innerHTML = vcStatusLabel(record.status);
+    tr.appendChild(statusCell);
+    tr.appendChild(el('td', 'dim', record.note || '—'));
+    const who = record.activatedByName
+      ? `${record.activatedByName}, ${vcFormatDate(record.activatedAt)}`
+      : '—';
+    tr.appendChild(el('td', 'dim', who));
+    const actions = el('td', 'row-actions');
+    if (record.status !== 'revoked') {
+      const revokeBtn = el('button', 'ghost small danger', 'Отозвать');
+      revokeBtn.type = 'button';
+      revokeBtn.addEventListener('click', async () => {
+        revokeBtn.disabled = true;
+        try {
+          const result = await api(`/api/admin/shop/codes/${encodeURIComponent(record.code)}/revoke`, { method: 'POST' });
+          if (result && result.ok) { showToast('Код отозван'); await vcLoadCodes(); }
+          else showToast((result && result.reason) || 'Не удалось отозвать');
+        } finally { revokeBtn.disabled = false; }
+      });
+      actions.appendChild(revokeBtn);
+      const deleteBtn = el('button', 'ghost small', 'Удалить');
+      deleteBtn.type = 'button';
+      deleteBtn.addEventListener('click', async () => {
+        deleteBtn.disabled = true;
+        try {
+          const result = await api(`/api/admin/shop/codes/${encodeURIComponent(record.code)}`, { method: 'DELETE' });
+          if (result && result.ok) { showToast('Код удалён'); await vcLoadCodes(); }
+          else showToast((result && result.reason) || 'Не удалось удалить');
+        } finally { deleteBtn.disabled = false; }
+      });
+      actions.appendChild(deleteBtn);
+    }
+    tr.appendChild(actions);
+    body.appendChild(tr);
+  }
+}
+
+async function vcGenerate(event) {
+  event.preventDefault();
+  const amount = Number($('vcCodeAmount').value);
+  const count = Number($('vcCodeCount').value);
+  const note = String($('vcCodeNote').value || '').trim();
+  const button = $('btnVcGenerate');
+  button.disabled = true;
+  try {
+    const result = await api('/api/admin/shop/codes', {
+      method: 'POST',
+      body: { amountVc: amount, count, note }
+    });
+    if (!result || !result.ok) {
+      showToast((result && result.reason) || 'Не удалось сгенерировать коды');
+      return;
+    }
+    vcState.codes = [...(result.codes || []), ...vcState.codes];
+    const panel = $('vcGeneratedPanel');
+    const list = $('vcGeneratedList');
+    if (panel && list) {
+      panel.hidden = false;
+      $('vcGeneratedTitle').textContent = `Новые коды · ${result.amountVc} VC`;
+      list.textContent = '';
+      for (const record of result.codes) {
+        const li = el('li', 'vc-generated-item');
+        const code = el('code', '', record.code);
+        const btn = el('button', 'ghost small', 'Копировать');
+        btn.type = 'button';
+        btn.addEventListener('click', async () => {
+          if (await copyText(record.code)) flashCopied(btn, 'Копировать');
+        });
+        li.appendChild(code);
+        li.appendChild(btn);
+        list.appendChild(li);
+      }
+    }
+    showToast(`Создано кодов: ${(result.codes || []).length} × ${result.amountVc} VC`);
+    vcRenderCodes();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function vcLoadUsers() {
+  const q = String(($('vcUserSearch') && $('vcUserSearch').value) || '').trim();
+  const data = await api(`/api/admin/shop/users${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+  if (!data || !data.ok) return;
+  vcState.users = Array.isArray(data.users) ? data.users : [];
+  vcRenderUsers();
+}
+
+function vcRenderUsers() {
+  const body = $('vcUsersBody');
+  const empty = $('vcUsersEmpty');
+  if (!body) return;
+  body.textContent = '';
+  if (!vcState.users.length) {
+    if (empty) empty.hidden = false;
+    return;
+  }
+  if (empty) empty.hidden = true;
+  for (const user of vcState.users) {
+    const tr = el('tr');
+    const nameCell = el('td');
+    const name = el('span', 'vc-user-name', user.displayName || user.username || user.id);
+    nameCell.appendChild(name);
+    if (user.hwid) {
+      const hwid = el('span', 'vc-user-hwid', user.hwid.slice(0, 12) + '…');
+      hwid.title = user.hwid;
+      nameCell.appendChild(hwid);
+    }
+    tr.appendChild(nameCell);
+    tr.appendChild(el('td', 'vc-amount', `${user.balanceVc}`));
+    const trader = user.trader && user.trader.isTrader;
+    tr.appendChild(el('td', trader ? 'vc-trader yes' : 'vc-trader',
+      trader ? `до ${formatDate(user.trader.expiresAt)} (${user.trader.daysLeft} дн.)` : '—'));
+    const upgrades = Object.keys(user.upgrades || {}).filter((id) => user.upgrades[id]);
+    tr.appendChild(el('td', 'dim', upgrades.length ? upgrades.join(', ') : '—'));
+
+    const actions = el('td', 'row-actions');
+    const mkInput = (placeholder, cls) => {
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = cls || 'vc-inline-input';
+      input.placeholder = placeholder;
+      return input;
+    };
+
+    const delta = mkInput('±VC', 'vc-inline-input');
+    const applyDelta = el('button', 'ghost small', '±');
+    applyDelta.type = 'button';
+    applyDelta.title = 'Начислить (+) или списать (−) VC';
+    applyDelta.addEventListener('click', async () => {
+      const value = Number(delta.value);
+      if (!Number.isFinite(value) || value === 0) { showToast('Введите сумму (±VC)'); return; }
+      applyDelta.disabled = true;
+      try {
+        const result = await api(`/api/admin/shop/users/${encodeURIComponent(user.key)}/balance`, {
+          method: 'POST', body: { deltaVc: value, note: 'admin panel' }
+        });
+        if (result && result.ok) { showToast(`Баланс: ${result.balanceVc} VC`); await vcLoadUsers(); }
+        else showToast((result && result.reason) || 'Не удалось изменить баланс');
+      } finally { applyDelta.disabled = false; }
+    });
+    actions.appendChild(delta);
+    actions.appendChild(applyDelta);
+
+    const days = mkInput('±дн', 'vc-inline-input vc-inline-days');
+    const applyVip = el('button', 'ghost small', 'VIP');
+    applyVip.type = 'button';
+    applyVip.title = 'Выдать (+дн) или снять (−дн) TRADER';
+    applyVip.addEventListener('click', async () => {
+      const value = Number(days.value);
+      if (!Number.isFinite(value) || value === 0) { showToast('Введите дни (±)'); return; }
+      applyVip.disabled = true;
+      try {
+        const result = await api(`/api/admin/shop/users/${encodeURIComponent(user.key)}/vip`, {
+          method: 'POST', body: { days: value }
+        });
+        if (result && result.ok) { showToast('VIP обновлён'); await vcLoadUsers(); }
+        else showToast((result && result.reason) || 'Не удалось изменить VIP');
+      } finally { applyVip.disabled = false; }
+    });
+    actions.appendChild(days);
+    actions.appendChild(applyVip);
+
+    for (const [upgradeId, label] of [['hunt_slots_2', 'Слоты'], ['exclusive_nick_styles', 'Стили'], ['trade_highlight', 'Анонс']]) {
+      const owned = user.upgrades && user.upgrades[upgradeId] === true;
+      const btn = el('button', owned ? 'ghost small danger' : 'ghost small', owned ? `− ${label}` : `+ ${label}`);
+      btn.type = 'button';
+      btn.title = owned ? 'Снять улучшение' : 'Выдать улучшение';
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const result = await api(`/api/admin/shop/users/${encodeURIComponent(user.key)}/upgrade`, {
+            method: 'POST', body: { upgradeId, grant: !owned }
+          });
+          if (result && result.ok) { await vcLoadUsers(); }
+          else showToast((result && result.reason) || 'Не удалось');
+        } finally { btn.disabled = false; }
+      });
+      actions.appendChild(btn);
+    }
+
+    tr.appendChild(actions);
+    body.appendChild(tr);
+  }
+}
+
+async function vcLoadCatalog() {
+  const data = await api('/api/admin/shop/catalog');
+  if (!data || !data.ok) return;
+  vcState.catalog = data;
+  const badge = $('vcShopBadge');
+  if (badge && data.display) badge.value = data.display.shopBadge || '';
+  vcRenderCatalog();
+}
+
+function vcRenderCatalog() {
+  const body = $('vcCatalogBody');
+  if (!body || !vcState.catalog) return;
+  body.textContent = '';
+  for (const item of vcState.catalog.items || []) {
+    const tr = el('tr');
+    const name = el('td', '', item.title);
+    name.title = item.id;
+    tr.appendChild(name);
+    const priceCell = el('td');
+    const price = document.createElement('input');
+    price.type = 'number';
+    price.min = '0';
+    price.step = '1';
+    price.className = 'vc-inline-input vc-price';
+    price.value = String(item.priceVc);
+    price.dataset.itemId = item.id;
+    priceCell.appendChild(price);
+    tr.appendChild(priceCell);
+    const enabledCell = el('td');
+    const enabled = document.createElement('input');
+    enabled.type = 'checkbox';
+    enabled.checked = item.enabled !== false;
+    enabled.dataset.itemEnabled = item.id;
+    enabledCell.appendChild(enabled);
+    tr.appendChild(enabledCell);
+    body.appendChild(tr);
+  }
+}
+
+async function vcSaveCatalog() {
+  const inputs = document.querySelectorAll('#vcCatalogBody input[data-item-id]');
+  const items = [];
+  for (const input of inputs) {
+    items.push({ id: input.dataset.itemId, priceVc: Number(input.value), enabled: true });
+  }
+  document.querySelectorAll('#vcCatalogBody input[data-item-enabled]').forEach((checkbox) => {
+    const item = items.find((candidate) => candidate.id === checkbox.dataset.itemEnabled);
+    if (item) item.enabled = checkbox.checked;
+  });
+  const badge = $('vcShopBadge');
+  const result = await api('/api/admin/shop/catalog', {
+    method: 'PUT',
+    body: { items, display: { shopBadge: badge ? badge.value : '' } }
+  });
+  if (result && result.ok) { showToast('Витрина сохранена'); await vcLoadCatalog(); }
+  else showToast((result && result.reason) || 'Не удалось сохранить витрину');
+}
+
+const VC_LEDGER_LABELS = {
+  code_redeemed: 'активация кода',
+  purchase: 'покупка',
+  codes_generated: 'генерация кодов',
+  code_revoked: 'отзыв кода',
+  code_deleted: 'удаление кода',
+  admin_adjust: 'правка баланса',
+  admin_vip: 'правка VIP',
+  admin_upgrade: 'правка улучшения',
+  nick_style: 'выбор стиля',
+  catalog_update: 'правка витрины',
+  user_created: 'новый профиль'
+};
+
+function vcRenderLedger() {
+  const list = $('vcLedgerList');
+  const empty = $('vcLedgerEmpty');
+  if (!list) return;
+  list.textContent = '';
+  if (!vcState.ledger.length) {
+    if (empty) empty.hidden = false;
+    return;
+  }
+  if (empty) empty.hidden = true;
+  for (const entry of vcState.ledger) {
+    const li = el('li', 'vc-ledger-item');
+    const label = VC_LEDGER_LABELS[entry.type] || entry.type;
+    const parts = [vcFormatDate(entry.at), label];
+    if (entry.code) parts.push(entry.code);
+    if (entry.itemId) parts.push(entry.itemId);
+    if (entry.amountVc) parts.push(`+${entry.amountVc} VC`);
+    if (entry.priceVc) parts.push(`−${entry.priceVc} VC`);
+    if (entry.deltaVc) parts.push(`${entry.deltaVc > 0 ? '+' : ''}${entry.deltaVc} VC`);
+    if (entry.name) parts.push(entry.name);
+    li.textContent = parts.join(' · ');
+    list.appendChild(li);
+  }
+}
+
+async function vcLoadLedger() {
+  const data = await api('/api/admin/shop/ledger?limit=120');
+  if (!data || !data.ok) return;
+  vcState.ledger = Array.isArray(data.entries) ? data.entries : [];
+  vcRenderLedger();
+}
+
+let vcUsersTimer = null;
+
+function bindVcUi() {
+  const form = $('vcCodeForm');
+  if (form) form.addEventListener('submit', vcGenerate);
+  document.querySelectorAll('#vcCodePresets [data-amount]').forEach((button) => {
+    button.addEventListener('click', () => {
+      $('vcCodeAmount').value = button.dataset.amount;
+    });
+  });
+  const copyAll = $('btnVcCopyAll');
+  if (copyAll) {
+    copyAll.addEventListener('click', async () => {
+      const codes = vcState.codes.map((record) => record.code).join('\n');
+      if (codes && await copyText(codes)) flashCopied(copyAll, 'Копировать все');
+    });
+  }
+  document.querySelectorAll('#vcCodeFilters .vc-filter').forEach((button) => {
+    button.addEventListener('click', async () => {
+      document.querySelectorAll('#vcCodeFilters .vc-filter').forEach((other) => other.classList.remove('active'));
+      button.classList.add('active');
+      vcState.filter = button.dataset.status;
+      await vcLoadCodes().catch(() => {});
+    });
+  });
+  const search = $('vcUserSearch');
+  if (search) {
+    search.addEventListener('input', () => {
+      if (vcUsersTimer) clearTimeout(vcUsersTimer);
+      vcUsersTimer = setTimeout(() => { vcLoadUsers().catch(() => {}); }, 350);
+    });
+  }
+  const save = $('btnVcSaveCatalog');
+  if (save) save.addEventListener('click', () => { vcSaveCatalog().catch(() => {}); });
+  const ledger = $('btnVcLedgerRefresh');
+  if (ledger) ledger.addEventListener('click', () => { vcLoadLedger().catch(() => {}); });
+}
+
+async function vcLoadAll() {
+  await Promise.all([
+    vcLoadCodes().catch(() => {}),
+    vcLoadUsers().catch(() => {}),
+    vcLoadCatalog().catch(() => {}),
+    vcLoadLedger().catch(() => {})
+  ]);
+  vcState.loadedOnce = true;
+}
+
+// Лениво подгружаем секцию VoxCoin при первом показе дашборда — перехватом
+// DOM-события не получится (showDashboard вызывается напрямую), поэтому
+// подключаемся из точки старта через window.VoxlyAdminShop.
+window.VoxlyAdminShop = {
+  boot() {
+    if (vcState.loadedOnce) return;
+    bindVcUi();
+    vcLoadAll().catch(() => {});
+  },
+  refresh: vcLoadAll
+};

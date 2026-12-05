@@ -16,13 +16,17 @@
           </span>
           <div class="shop-title-block">
             <h1 class="shop-title">Магазин Voxly</h1>
-            <span class="shop-payment-badge">
+            <span class="shop-payment-badge" id="shopPaymentBadge">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-              <span>Оплата через FunPay — в разработке</span>
+              <span id="shopPaymentBadgeText">Пополнение через FunPay · 1 VC = 1 ₽</span>
             </span>
           </div>
         </div>
         <div class="shop-header-right">
+          <button type="button" class="shop-balance" id="shopBalance" title="Ввести код пополнения VOXLY-XXXX-XXXX">
+            <span class="shop-balance-label">Баланс:</span>
+            <span class="shop-balance-value" id="shopBalanceValue">0 VC</span>
+          </button>
           <div class="shop-status" id="shopStatus">
             <span class="shop-status-label">Статус:</span>
             <span class="shop-status-value" id="shopStatusValue">Базовый</span>
@@ -85,7 +89,21 @@
       </footer>
     </div>
   </div>
+  <!-- 0.9.50: превью эксклюзивных стилей и выделения трейда (общий модуль с оверлеем) -->
+  <div class="shop-modal" id="shopPreviewModal" hidden>
+    <div class="shop-modal-card" id="shopPreviewCard">
+      <div class="shop-modal-head">
+        <span class="shop-modal-title" id="shopPreviewTitle">Превью</span>
+        <button type="button" class="holo-btn shop-modal-close" id="btnShopPreviewClose" title="Закрыть" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="shop-modal-body" id="shopPreviewBody"></div>
+      <div class="shop-modal-foot" id="shopPreviewFoot" hidden></div>
+    </div>
+  </div>
   <script src="shop-catalog.js"></script>
   <script src="shop.js"></script>
+  <script src="shop-preview.js"></script>
 </body>
 </html>

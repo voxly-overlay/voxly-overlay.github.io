@@ -189,6 +189,118 @@
           <p class="empty" id="keysEmpty" hidden>Ключей пока нет — сгенерируйте первую партию.</p>
         </div>
       </section>
+
+      <!-- ===== 0.9.50: VoxCoin (VC) — коды пополнения ===================== -->
+      <section class="panel vc-panel">
+        <div class="keys-head">
+          <h2>Коды VoxCoin</h2>
+          <span class="pill vc-pill" id="codesPill">активных: 0 · активировано: 0</span>
+        </div>
+        <p class="dim">Код пополнения <code>VOXLY-XXXX-XXXX</code> начисляет номинал VC на баланс (1 VC = 1 ₽).</p>
+        <form class="vc-form" id="vcCodeForm" autocomplete="off">
+          <label>
+            <span>Номинал, VC</span>
+            <input type="number" id="vcCodeAmount" min="1" step="1" value="149" required>
+          </label>
+          <div class="vc-presets" id="vcCodePresets">
+            <button type="button" class="ghost small" data-amount="50">50</button>
+            <button type="button" class="ghost small" data-amount="149">149</button>
+            <button type="button" class="ghost small" data-amount="349">349</button>
+            <button type="button" class="ghost small" data-amount="500">500</button>
+            <button type="button" class="ghost small" data-amount="1000">1000</button>
+          </div>
+          <label>
+            <span>Количество</span>
+            <input type="number" id="vcCodeCount" min="1" max="100" step="1" value="1" required>
+          </label>
+          <label class="vc-form-note">
+            <span>Пометка</span>
+            <input type="text" id="vcCodeNote" maxlength="60" placeholder="FunPay / акция">
+          </label>
+          <button type="submit" class="primary" id="btnVcGenerate">Сгенерировать</button>
+        </form>
+        <div class="generated" id="vcGeneratedPanel" hidden>
+          <div class="generated-head">
+            <span id="vcGeneratedTitle">Новые коды</span>
+            <button type="button" class="ghost small" id="btnVcCopyAll">Копировать все</button>
+          </div>
+          <ul class="generated-list" id="vcGeneratedList"></ul>
+        </div>
+        <div class="vc-filters" id="vcCodeFilters">
+          <button type="button" class="vc-filter active" data-status="all">Все</button>
+          <button type="button" class="vc-filter" data-status="active">Активные</button>
+          <button type="button" class="vc-filter" data-status="activated">Активированные</button>
+          <button type="button" class="vc-filter" data-status="revoked">Отозванные</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Код</th>
+                <th>VC</th>
+                <th>Статус</th>
+                <th>Пометка</th>
+                <th>Активирован</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="vcCodesBody"></tbody>
+          </table>
+          <p class="empty" id="vcCodesEmpty" hidden>Кодов пока нет.</p>
+        </div>
+      </section>
+
+      <!-- ===== 0.9.50: пользователи и балансы ============================= -->
+      <section class="panel vc-panel">
+        <div class="keys-head">
+          <h2>Пользователи и балансы</h2>
+          <input type="search" id="vcUserSearch" placeholder="Ник / ID / HWID" autocomplete="off">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ник</th>
+                <th>Баланс</th>
+                <th>TRADER</th>
+                <th>Улучшения</th>
+                <th>Действия</th>
+              </tr>
+            </thead>
+            <tbody id="vcUsersBody"></tbody>
+          </table>
+          <p class="empty" id="vcUsersEmpty" hidden>Пользователей пока нет.</p>
+        </div>
+      </section>
+
+      <!-- ===== 0.9.50: витрина и журнал =================================== -->
+      <section class="panel vc-panel">
+        <div class="keys-head">
+          <h2>Витрина Магазина</h2>
+          <button type="button" class="primary small" id="btnVcSaveCatalog">Сохранить</button>
+        </div>
+        <label class="vc-form-note vc-badge-row">
+          <span>Плашка в шапке Магазина</span>
+          <input type="text" id="vcShopBadge" maxlength="80" placeholder="Пополнение через FunPay · 1 VC = 1 ₽">
+        </label>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Товар</th><th>Цена, VC</th><th>В продаже</th></tr>
+            </thead>
+            <tbody id="vcCatalogBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel vc-panel">
+        <div class="keys-head">
+          <h2>Журнал операций</h2>
+          <button type="button" class="ghost small" id="btnVcLedgerRefresh">Обновить</button>
+        </div>
+        <ul class="vc-ledger" id="vcLedgerList"></ul>
+        <p class="empty" id="vcLedgerEmpty" hidden>Операций пока нет.</p>
+      </section>
     </main>
 
     <div class="toast" id="toast" hidden></div>

@@ -16,8 +16,17 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // 0.9.50: слотов охоты 3 по умолчанию, 5 с купленным улучшением
+  // «+2 слота Охоты за петом» (hunt_slots_2). Лимит задаёт вызывающий код.
   var MAX_WATCHES = 3;
+  var MAX_WATCHES_WITH_UPGRADE = 5;
   var NOT_LETTER = '[^\\p{L}\\p{N}]';
+
+  function slotLimit(watches) {
+    var limit = Number(watches && watches.maxSlots);
+    if (!isFinite(limit) || limit < 1) return MAX_WATCHES;
+    return Math.min(Math.max(Math.floor(limit), 1), MAX_WATCHES_WITH_UPGRADE);
+  }
 
   function normalize(value) {
     return String(value == null ? '' : value)
@@ -104,7 +113,8 @@
     var haystack = normalize(text);
     if (!haystack || !Array.isArray(watches)) return result;
 
-    for (var i = 0; i < watches.length && i < MAX_WATCHES; i += 1) {
+    var limit = slotLimit(watches);
+    for (var i = 0; i < watches.length && i < limit; i += 1) {
       var compiled = compileItem(watches[i]);
       if (!compiled) continue;
       for (var j = 0; j < compiled.matchers.length; j += 1) {
@@ -127,9 +137,11 @@
     var out = [];
     var seen = {};
     if (!Array.isArray(list)) return out;
-    for (var i = 0; i < list.length && out.length < MAX_WATCHES; i += 1) {
+    var limit = slotLimit(list);
+    for (var i = 0; i < list.length && out.length < limit; i += 1) {
       var raw = list[i];
-      if (!raw || typeof raw !== 'object') continue;
+      if (raw === null || raw === undefined) continue;
+      if (typeof raw !== 'object') continue;
       var name = String(raw.name || '').trim().slice(0, 40);
       if (!name) continue;
       var key = normalize(name);
@@ -146,6 +158,7 @@
 
   return {
     MAX_WATCHES: MAX_WATCHES,
+    MAX_WATCHES_WITH_UPGRADE: MAX_WATCHES_WITH_UPGRADE,
     normalize: normalize,
     englishForms: englishForms,
     compileItem: compileItem,

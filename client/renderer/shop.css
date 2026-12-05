@@ -660,3 +660,193 @@ body {
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* ===== 0.9.50: баланс VC, кнопки покупки, превью ========================== */
+
+.shop-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shop-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(163, 230, 53, 0.38);
+  background: rgba(163, 230, 53, 0.10);
+  color: #d9f99d;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.shop-balance:hover {
+  background: rgba(163, 230, 53, 0.18);
+  border-color: #a3e635;
+}
+.shop-balance.is-zero { color: #94a3b8; border-color: rgba(148, 163, 184, 0.32); background: rgba(148, 163, 184, 0.08); }
+.shop-balance-label { color: #94a3b8; font-weight: 600; }
+.shop-balance-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Кнопки покупки */
+.shop-plan-btn[data-buy],
+.shop-addon-buy {
+  cursor: pointer;
+  border-color: rgba(168, 85, 247, 0.5);
+  background: rgba(168, 85, 247, 0.16);
+  color: #e9d5ff;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.shop-plan-btn[data-buy]:hover:not(:disabled),
+.shop-addon-buy:hover:not(:disabled) {
+  background: rgba(168, 85, 247, 0.30);
+  border-color: #a855f7;
+  color: #faf5ff;
+}
+.shop-plan-btn.short { border-color: rgba(251, 191, 36, 0.5); color: #fcd34d; background: rgba(251, 191, 36, 0.10); }
+.shop-plan-btn.short:hover:not(:disabled) { background: rgba(251, 191, 36, 0.18); border-color: #fbbf24; }
+.shop-plan-btn.owned,
+.shop-addon-buy.owned {
+  border-color: rgba(163, 230, 53, 0.45);
+  background: rgba(163, 230, 53, 0.12);
+  color: #bef264;
+  cursor: default;
+}
+.shop-plan-btn:disabled:not(.owned), .shop-addon-buy:disabled:not(.owned) { opacity: 0.55; }
+.shop-plan-card.owned, .shop-addon-card.owned { border-color: rgba(163, 230, 53, 0.28); }
+
+.shop-plan-note { font-size: 9.5px; color: #fbbf24; font-weight: 700; letter-spacing: 0.2px; }
+.shop-addon-price { font-size: 12px; font-weight: 800; color: #fbbf24; font-variant-numeric: tabular-nums; }
+.shop-addon-actions { display: flex; gap: 6px; margin-top: auto; align-items: center; }
+.shop-addon-actions .shop-btn, .shop-addon-actions .shop-plan-btn { flex: 1 1 auto; }
+.shop-preview-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  flex: 0 0 auto; padding: 5px 8px; font-size: 10.5px;
+}
+.shop-preview-btn svg { width: 13px; height: 13px; }
+
+/* ===== 0.9.50: модалка превью (строго внутри окна) ======================= */
+
+.shop-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(6, 6, 12, 0.72);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.shop-modal[hidden] { display: none !important; }
+.shop-modal.visible { opacity: 1; }
+
+.shop-modal-card {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(560px, calc(100vh - 36px));
+  background: #15151f;
+  border: 1px solid rgba(168, 85, 247, 0.36);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.62);
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+.shop-modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  flex: 0 0 auto; padding: 10px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.shop-modal-title { font-size: 12.5px; font-weight: 700; color: #e9d5ff; }
+.shop-modal-close { width: 26px; height: 26px; }
+.shop-modal-body { flex: 1 1 auto; overflow-y: auto; padding: 10px 12px; }
+.shop-modal-foot {
+  flex: 0 0 auto; padding: 8px 12px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10.5px; color: #94a3b8;
+}
+.pv-lead { margin: 0 0 8px; font-size: 10.5px; color: #94a3b8; line-height: 1.45; }
+.pv-nick-list { display: flex; flex-direction: column; gap: 7px; }
+.pv-nick-row {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 9px;
+  padding: 8px 9px; border-radius: 9px; background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.pv-nick-meta { display: flex; flex-direction: column; gap: 1px; text-align: right; }
+.pv-nick-name { font-size: 10.5px; font-weight: 700; color: #e2e8f0; }
+.pv-nick-note { font-size: 9px; color: #64748b; }
+.pv-select { padding: 5px 10px; font-size: 10.5px; min-width: 74px; }
+.pv-select.is-active { border-color: rgba(163, 230, 53, 0.55); background: rgba(163, 230, 53, 0.14); color: #bef264; }
+.pv-foot-note { color: #94a3b8; }
+.pv-caption { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.4px; color: #64748b; margin: 8px 0 4px; }
+.pv-caption--banner { margin-top: 12px; }
+.pv-trade-demo { display: flex; flex-direction: column; gap: 4px; }
+.pv-msg { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: 11.5px; padding: 6px 8px; border-radius: 7px; }
+.pv-author { font-weight: 700; }
+.pv-text { color: #cbd5e1; }
+.pv-banner-stage {
+  position: relative; height: 44px; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.09);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.pv-hint { margin: 8px 0 0; font-size: 9.5px; color: #64748b; line-height: 1.4; }
+
+/* Демо-пузыри чата: те же токены, что в оверлее (style.css) */
+.pv-msg.frame-x_aurora {
+  background: linear-gradient(120deg, rgba(34, 211, 238, 0.22), rgba(163, 230, 53, 0.14), rgba(34, 211, 238, 0.22));
+  border-left: 2px solid #22d3ee;
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.34), 0 0 12px rgba(34, 211, 238, 0.20);
+}
+.pv-msg.frame-x_aurora .author-styled { color: #67e8f9; }
+.pv-msg.frame-x_prism {
+  background: linear-gradient(90deg, rgba(244, 114, 182, 0.20), rgba(251, 191, 36, 0.16), rgba(56, 189, 248, 0.20), rgba(167, 139, 250, 0.20));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.pv-msg.frame-x_prism .author-styled { color: #f9a8d4; }
+.pv-msg.frame-x_royal {
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.24), rgba(180, 83, 9, 0.10));
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  box-shadow: inset 0 0 0 2px rgba(250, 204, 21, 0.16), 0 0 10px rgba(250, 204, 21, 0.18);
+}
+.pv-msg.frame-x_royal .author-styled { color: #fde047; }
+.pv-msg.frame-x_plasma {
+  background: linear-gradient(120deg, rgba(217, 70, 239, 0.22), rgba(99, 102, 241, 0.16));
+  border-left: 2px solid #d946ef;
+  box-shadow: inset 0 0 0 1px rgba(217, 70, 239, 0.36), 0 0 14px rgba(217, 70, 239, 0.24);
+}
+.pv-msg.frame-x_plasma .author-styled { color: #f0abfc; }
+
+/* Демо выделенного трейда */
+.pv-msg.msg-trade-hl {
+  position: relative;
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.16), rgba(56, 189, 248, 0.14));
+  border: 1px solid rgba(250, 204, 21, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.22), 0 0 14px rgba(250, 204, 21, 0.16);
+}
+.msg-trade-hl-chip {
+  flex: 0 0 auto; padding: 1px 6px; border-radius: 5px; font-size: 8.5px; font-weight: 800;
+  letter-spacing: 0.4px; text-transform: uppercase;
+  background: linear-gradient(90deg, #fbbf24, #38bdf8); color: #0b1020;
+}
+
+/* Демо плашки входа в шапке */
+.chat-enter-banner {
+  display: inline-flex; align-items: center; gap: 7px; max-width: 100%;
+  padding: 5px 12px; border-radius: 8px;
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.20), rgba(56, 189, 248, 0.16));
+  border: 1px solid rgba(250, 204, 21, 0.52);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.22);
+  font-size: 10.5px; color: #fef3c7; white-space: nowrap; overflow: hidden;
+}
+.chat-enter-crown { display: inline-flex; width: 14px; height: 14px; color: #fbbf24; flex: 0 0 auto; }
+.chat-enter-crown svg { width: 100%; height: 100%; fill: currentColor; }
+.chat-enter-text { overflow: hidden; text-overflow: ellipsis; }
+.chat-enter-text strong { color: #fde047; font-weight: 800; }

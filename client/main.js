@@ -234,6 +234,7 @@ function createShopWindow() {
     )
   });
 
+  shopTopMost = true;
   shopWindow.setMenuBarVisibility(false);
   shopWindow.setAlwaysOnTop(true, 'screen-saver');
   shopWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -269,6 +270,55 @@ function closeShopWindow() {
   shopWindow.close();
   shopWindow = null;
   notifyShopState(false);
+}
+
+/* 0.9.50: умный фокус Магазина.
+   Раньше shopWindow висел всегда поверх (screen-saver) и лез в браузер.
+   Правила (пересчёт по каждому апдейту трекера окна Roblox):
+     - Roblox свёрнут или не найден → Магазин закрывается (как по крестику);
+     - Roblox не в фокусе и фокус ОС ушёл в чужое окно (браузер, Discord)
+       → setAlwaysOnTop(false): Магазин остаётся открыт, но уходит на задний план;
+     - фокус вернулся в Roblox или в окна Voxly (оверлей/Магазин)
+       → setAlwaysOnTop(true, 'screen-saver');
+     - состояния трекера нет → показываем (прежнее поведение, безопасный дефолт). */
+let shopTopMost = true;
+
+function isVoxlyForeground(fgPid) {
+  const pid = Number(fgPid) || 0;
+  if (!pid) return true; // неизвестно — не прячем окно зря
+  const electronPid = process.pid;
+  return pid === electronPid;
+}
+
+function applyShopFocus(focus) {
+  if (!shopWindow || shopWindow.isDestroyed()) {
+    shopTopMost = true;
+    return;
+  }
+  const robloxFound = focus && focus.found === true;
+  const minimized = focus && focus.minimized === true;
+  if (!robloxFound || minimized) {
+    closeShopWindow();
+    return;
+  }
+  // Трекер присылает focused/foregroundPid; если данных нет — оставляем поверх.
+  const hasFocusInfo = focus && (typeof focus.focused === 'boolean' || typeof focus.foregroundPid === 'number');
+  if (!hasFocusInfo) return;
+  const robloxFocused = focus.focused === true;
+  const voxlyFocused = isVoxlyForeground(focus.foregroundPid);
+  const shouldStayTop = robloxFocused || voxlyFocused;
+  if (shouldStayTop === shopTopMost) return;
+  shopTopMost = shouldStayTop;
+  try {
+    if (shouldStayTop) {
+      shopWindow.setAlwaysOnTop(true, 'screen-saver');
+      shopWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    } else {
+      shopWindow.setAlwaysOnTop(false);
+    }
+  } catch (err) {
+    console.error('[shop:focus]', err.message);
+  }
 }
 
 function toggleShopWindow() {
@@ -1322,6 +1372,12 @@ const et = app.requestSingleInstanceLock();
             if (!prev || prev.found !== e.found || prev.visible !== e.visible ||
                 prev.hwnd !== e.hwnd || prev.minimized !== e.minimized) {
               reassertOverlayTopMost();
+            }
+            // 0.9.50: Магазин живёт по тем же правилам фокуса, что и оверлей.
+            try {
+              applyShopFocus(e);
+            } catch (err) {
+              console.error('[shop:focus]', err.message);
             }
             updateOverlayVisibility();
           },

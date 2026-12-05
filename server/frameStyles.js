@@ -10,7 +10,11 @@
 
 const FREE_FRAME_STYLES = ['default', 'sky', 'emerald', 'rose'];
 const VIP_FRAME_STYLES = ['vip_gold', 'vip_neon', 'vip_mega', 'vip_diamond'];
-const FRAME_STYLES = [...FREE_FRAME_STYLES, ...VIP_FRAME_STYLES];
+// 0.9.50: эксклюзивный набор (покупка «Эксклюзивные стили ника»). Анимированные
+// пузыри: переливы/свечение/рамка. Покупаются разово, доступны БЕЗ VIP, но
+// покупаются за VC; выбранный стиль хранится на сервере (selectedNickStyle).
+const EXCLUSIVE_FRAME_STYLES = ['x_aurora', 'x_prism', 'x_royal', 'x_plasma'];
+const FRAME_STYLES = [...FREE_FRAME_STYLES, ...VIP_FRAME_STYLES, ...EXCLUSIVE_FRAME_STYLES];
 
 const DEFAULT_FRAME_STYLE = 'default';
 
@@ -22,7 +26,11 @@ const FRAME_LABELS = {
   vip_gold: 'Королевское золото',
   vip_neon: 'Неоновый лайм',
   vip_mega: 'Мега-перелив',
-  vip_diamond: 'Алмазное сияние'
+  vip_diamond: 'Алмазное сияние',
+  x_aurora: 'Северное сияние',
+  x_prism: 'Призма',
+  x_royal: 'Королевский',
+  x_plasma: 'Плазма'
 };
 
 // Короткие описания для каталога и окна настроек.
@@ -34,7 +42,11 @@ const FRAME_DESCRIPTIONS = {
   vip_gold: 'Золотой ник + янтарный пузырь сообщения',
   vip_neon: 'Лаймовый ник + лаймовый пузырь сообщения',
   vip_mega: 'Переливающийся ник + фиолетовый пузырь сообщения',
-  vip_diamond: 'Ледяной ник + алмазный пузырь сообщения'
+  vip_diamond: 'Ледяной ник + алмазный пузырь сообщения',
+  x_aurora: 'Переливающийся бирюзово-зелёный пузырь со свечением',
+  x_prism: 'Радужная призматическая рамка с переливом',
+  x_royal: 'Золотой пузырь с короной и двойной рамкой',
+  x_plasma: 'Пульсирующий магентово-фиолетовый пузырь'
 };
 
 function normalizeFrameStyle(value) {
@@ -44,6 +56,23 @@ function normalizeFrameStyle(value) {
 
 function isVipFrameStyle(id) {
   return VIP_FRAME_STYLES.includes(id);
+}
+
+function isExclusiveFrameStyle(id) {
+  return EXCLUSIVE_FRAME_STYLES.includes(id);
+}
+
+/**
+ * 0.9.50: единая проверка прав на стиль по серверным данным пользователя.
+ * owns: { isTrader:boolean, exclusive:boolean } — из clientShopService.
+ * VIP-стиль требует TRADER; эксклюзивный — купленный набор.
+ */
+function canUseFrameStyle(id, owns) {
+  const style = normalizeFrameStyle(id);
+  if (!style) return false;
+  if (isVipFrameStyle(style)) return Boolean(owns && owns.isTrader === true);
+  if (isExclusiveFrameStyle(style)) return Boolean(owns && owns.exclusive === true);
+  return true;
 }
 
 /**
@@ -60,21 +89,26 @@ function hasBubbleBackground(id) {
  *  - VIP-стиль без статуса → default (сброс, а не отказ: чат не должен падать).
  * Возвращает { style, downgraded, vip, bubble }.
  */
-function resolveFrameStyle(value, isTrader) {
+function resolveFrameStyle(value, isTrader, ownsExclusive = false) {
   const id = normalizeFrameStyle(value);
   if (!id) return describe(DEFAULT_FRAME_STYLE, Boolean(value));
   if (isVipFrameStyle(id) && isTrader !== true) return describe(DEFAULT_FRAME_STYLE, true);
+  // 0.9.50: эксклюзивный стиль без купленного набора — молча в default.
+  if (isExclusiveFrameStyle(id) && ownsExclusive !== true) return describe(DEFAULT_FRAME_STYLE, true);
   return describe(id, false);
 }
 
 function describe(style, downgraded) {
   const vip = isVipFrameStyle(style);
+  const exclusive = isExclusiveFrameStyle(style);
   return {
     style,
     downgraded: Boolean(downgraded),
     vip,
+    exclusive,
     // Без VIP-статуса фоновых стилей не бывает — это инвариант, а не флаг payload'а.
-    bubble: vip
+    // Эксклюзивные стили — всегда пузырь (это их суть), но купленный набор.
+    bubble: vip || exclusive
   };
 }
 
@@ -93,6 +127,14 @@ function catalog() {
       description: FRAME_DESCRIPTIONS[id],
       vip: true,
       bubble: true
+    })),
+    exclusive: EXCLUSIVE_FRAME_STYLES.map((id) => ({
+      id,
+      label: FRAME_LABELS[id],
+      description: FRAME_DESCRIPTIONS[id],
+      vip: false,
+      exclusive: true,
+      bubble: true
     }))
   };
 }
@@ -100,12 +142,15 @@ function catalog() {
 module.exports = {
   FREE_FRAME_STYLES,
   VIP_FRAME_STYLES,
+  EXCLUSIVE_FRAME_STYLES,
   FRAME_STYLES,
   DEFAULT_FRAME_STYLE,
   FRAME_LABELS,
   FRAME_DESCRIPTIONS,
   normalizeFrameStyle,
   isVipFrameStyle,
+  isExclusiveFrameStyle,
+  canUseFrameStyle,
   hasBubbleBackground,
   resolveFrameStyle,
   catalog

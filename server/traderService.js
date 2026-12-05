@@ -291,6 +291,42 @@ function extendHwid(hwid, ms, note = 'bonus') {
   return { ok: true, expiresAt: record.expiresAt, record: decorate(record, now), note };
 }
 
+/**
+ * 0.9.50: сокращение срока (админка «снять VIP»). Уменьшает expiresAt всех
+ * живых записей устройства на duration; если срок вышел — запись отзывается,
+ * чтобы getStatusForHwid не считал её активной. Ключи (не BONUS-) не
+ * отзываются: их срок принадлежит покупателю кода, снимается только бонус.
+ */
+function shrinkHwid(hwid, ms) {
+  ensureLoaded();
+  const deviceId = String(hwid || '').trim();
+  const duration = Math.floor(Number(ms));
+  if (!deviceId) return { ok: false, code: 'NO_HWID', reason: 'Не удалось определить HWID устройства.' };
+  if (!Number.isFinite(duration) || duration <= 0) {
+    return { ok: false, code: 'BAD_DURATION', reason: 'Некорректная длительность сокращения.' };
+  }
+  const now = Date.now();
+  let touched = 0;
+  let bestExpires = 0;
+  for (const record of keys.values()) {
+    if (record.revoked || record.boundHwid !== deviceId) continue;
+    const current = toMs(record.expiresAt);
+    if (!current || current <= now) continue;
+    const next = current - duration;
+    touched += 1;
+    if (next <= now) {
+      record.expiresAt = iso(now);
+      if (record.key.startsWith(BONUS_PREFIX)) record.revoked = true;
+    } else {
+      record.expiresAt = iso(next);
+      bestExpires = Math.max(bestExpires, next);
+    }
+  }
+  if (!touched) return { ok: false, code: 'NO_VIP', reason: 'У устройства нет активного статуса.' };
+  persist();
+  return { ok: true, expiresAt: bestExpires ? iso(bestExpires) : null, expires: bestExpires };
+}
+
 /** Статус подписки для устройства. */
 function getStatusForHwid(hwid) {
   ensureLoaded();
@@ -326,6 +362,12 @@ function getStatusForHwid(hwid) {
 
 function isTraderHwid(hwid) {
   return getStatusForHwid(hwid).isTrader;
+}
+
+/** 0.9.50: сброс кэша базы ключей (тесты с разными TRADER_KEYS_FILE). */
+function reloadForTests() {
+  keys.clear();
+  loaded = false;
 }
 
 /** Статус по самому ключу (для админки и консоли). */
@@ -380,6 +422,8 @@ module.exports = {
   activate,
   revoke,
   extendHwid,
+  shrinkHwid,
+  reloadForTests,
   getStatusForHwid,
   getKeyStatus,
   isTraderHwid,

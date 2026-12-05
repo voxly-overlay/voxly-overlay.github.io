@@ -17,8 +17,17 @@ const ICONS = {
   bolt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
   slots: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17.5h7M17.5 14v7"/></svg>',
   frame: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01"/></svg>',
-  megaphone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 11-5.8-1.6"/></svg>'
+  megaphone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 11-5.8-1.6"/></svg>',
+  // 0.9.50: контурная иконка «Превью» (без эмодзи)
+  eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>'
 };
+
+/* ===== 0.9.50: состояние витрины ========================================== */
+
+// Последний снапшот профиля с сервера (баланс VC, VIP, купленные улучшения).
+let shopProfile = null;
+// Каталог с сервера (цены меняются в админке без пересборки .exe).
+let remoteCatalog = null;
 
 /**
  * Единая точка доступа к каталогу. shop-catalog.js отдаёт
@@ -46,6 +55,47 @@ function getCatalogData() {
   if (Array.isArray(api.vipPlans)) return api;
   console.error('[shop] неподдерживаемая форма каталога:', Object.keys(api));
   return null;
+}
+
+function formatVc(value) {
+  const n = Math.max(0, Math.round(Number(value) || 0));
+  return `${n.toLocaleString('ru-RU')} VC`;
+}
+
+function shopIdentity() {
+  const auth = (window.__voxlyShopAuth || null) || {};
+  return {
+    hwid: auth.hwid || '',
+    userId: auth.userId || '',
+    username: auth.username || ''
+  };
+}
+
+async function shopFetch(path, options) {
+  // Auth (HWID/ник) готовит главный процесс; ждём его, иначе идентичность пустая.
+  if (window.shopAPI && typeof window.shopAPI.ready === 'function') {
+    try {
+      const auth = await window.shopAPI.ready();
+      if (auth && typeof auth === 'object') window.__voxlyShopAuth = auth;
+    } catch (err) {
+      console.error('[shop:ready]', err);
+    }
+  }
+  const url = String((window.shopAPI && window.shopAPI.getServerUrl && window.shopAPI.getServerUrl()) || '')
+    .replace(/\/+$/, '');
+  if (!url) throw new Error('server url missing');
+  const response = await fetch(`${url}${path}`, options);
+  const data = await response.json().catch(() => ({}));
+  return data && typeof data === 'object' ? data : {};
+}
+
+async function shopPost(path, body) {
+  const ident = shopIdentity();
+  return shopFetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'tuna-skip-browser-warning': '1' },
+    body: JSON.stringify({ ...ident, ...(body || {}) })
+  });
 }
 
 function escapeHtml(value) {
@@ -77,22 +127,94 @@ function renderVipBenefits() {
   }).join('');
 }
 
+/**
+ * 0.9.50: id витрины (shop-catalog.js) ≠ id товара на сервере. Клиентские id
+ * остались от 0.9.46, серверные — канонические для покупок и профиля.
+ * Без этой карты «Купить» уходил бы с несуществующим itemId (ITEM_NOT_FOUND),
+ * а «Куплено» никогда не подсвечивалось.
+ */
+const SERVER_ITEM_IDS = {
+  'vip-7': 'trader_7d',
+  'vip-30': 'trader_30d',
+  'pet-slots': 'hunt_slots_2',
+  'bubble-styles': 'exclusive_nick_styles',
+  'trade-highlight': 'trade_highlight'
+};
+
+function serverItemId(id) {
+  return SERVER_ITEM_IDS[id] || id;
+}
+
+function itemById(id) {
+  const serverId = serverItemId(id);
+  if (remoteCatalog && Array.isArray(remoteCatalog.items)) {
+    const found = remoteCatalog.items.find((item) => item.id === serverId);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Кнопка покупки: «Купить за X VC» / «Куплено» / «Недостаточно VC».
+ * Разовые улучшения при повторной покупке получают «Куплено» навсегда.
+ */
+function planButton(plan) {
+  const item = itemById(plan.id);
+  const price = item ? Number(item.priceVc) || 0 : 0;
+  const owned = Boolean(shopProfile && shopProfile.upgrades && shopProfile.upgrades[serverItemId(plan.id)]);
+  if (item && item.permanent && owned) {
+    return { label: 'Куплено', cls: 'shop-plan-btn owned', disabled: true };
+  }
+  const balance = shopProfile ? Number(shopProfile.balanceVc) || 0 : 0;
+  if (!item || item.enabled === false) {
+    return { label: 'Скоро', cls: 'shop-plan-btn', disabled: true };
+  }
+  if (shopProfile && balance < price) {
+    return { label: `Купить за ${formatVc(price)}`, cls: 'shop-plan-btn short', disabled: false, note: 'Недостаточно VC' };
+  }
+  return { label: `Купить за ${formatVc(price)}`, cls: 'shop-plan-btn', disabled: false, price };
+}
+
+function planHtml(plan) {
+  const button = planButton(plan);
+  const badge = plan.badge ? `<span class="shop-plan-badge">${escapeHtml(plan.badge)}</span>` : '';
+  const title = escapeHtml(plan.title).replace('TRADER', '<span class="trader-mini">TRADER</span>');
+  return `
+      <div class="shop-plan-card${plan.featured ? ' featured' : ''}${button.disabled && button.label === 'Куплено' ? ' owned' : ''}" data-plan-id="${escapeHtml(plan.id)}">
+        ${badge}
+        <span class="shop-plan-title">${title}</span>
+        <span class="shop-plan-sub">${escapeHtml(plan.subtitle)}</span>
+        ${button.note ? `<span class="shop-plan-note">${escapeHtml(button.note)}</span>` : ''}
+        <button type="button" class="${button.cls}" data-buy="${escapeHtml(plan.id)}"${button.disabled ? ' disabled' : ''}>${escapeHtml(button.label)}</button>
+      </div>`;
+}
+
 function renderVipPlans() {
   const host = $('shopVipPlans');
   if (!host) return;
   const catalog = getCatalogData();
   if (!catalog) return;
-  host.innerHTML = catalog.vipPlans.map((plan) => {
-    const badge = plan.badge ? `<span class="shop-plan-badge">${escapeHtml(plan.badge)}</span>` : '';
-    const title = escapeHtml(plan.title).replace('TRADER', '<span class="trader-mini">TRADER</span>');
-    return `
-      <div class="shop-plan-card${plan.featured ? ' featured' : ''}" data-plan-id="${escapeHtml(plan.id)}">
-        ${badge}
-        <span class="shop-plan-title">${title}</span>
-        <span class="shop-plan-sub">${escapeHtml(plan.subtitle)}</span>
-        <button type="button" class="shop-plan-btn" disabled>${escapeHtml(plan.statusLabel)}</button>
+  host.innerHTML = catalog.vipPlans.map(planHtml).join('');
+}
+
+function addonHtml(addon) {
+  const icon = ICONS[addon.icon] || '';
+  const item = itemById(addon.id);
+  const button = planButton({ id: addon.id, permanent: true });
+  const price = item ? formatVc(item.priceVc) : '';
+  const canPreview = item && item.preview;
+  return `
+      <div class="shop-addon-card${button.disabled && button.label === 'Куплено' ? ' owned' : ''}" data-addon-id="${escapeHtml(addon.id)}">
+        <span class="holo-icon-box" aria-hidden="true">${icon}</span>
+        <span class="shop-addon-title">${escapeHtml(addon.title)}</span>
+        <span class="shop-addon-desc">${escapeHtml(addon.description)}</span>
+        <span class="shop-addon-price">${escapeHtml(price)}</span>
+        ${button.note ? `<span class="shop-plan-note">${escapeHtml(button.note)}</span>` : ''}
+        <div class="shop-addon-actions">
+          ${canPreview ? `<button type="button" class="shop-btn shop-btn-ghost shop-preview-btn" data-preview="${escapeHtml(addon.id)}">${ICONS.eye}<span>Превью</span></button>` : ''}
+          <button type="button" class="${button.cls} shop-addon-buy" data-buy="${escapeHtml(addon.id)}"${button.disabled ? ' disabled' : ''}>${escapeHtml(button.label)}</button>
+        </div>
       </div>`;
-  }).join('');
 }
 
 function renderAddons() {
@@ -100,16 +222,90 @@ function renderAddons() {
   if (!host) return;
   const catalog = getCatalogData();
   if (!catalog) return;
-  host.innerHTML = catalog.addons.map((addon) => {
-    const icon = ICONS[addon.icon] || '';
-    return `
-      <div class="shop-addon-card" data-addon-id="${escapeHtml(addon.id)}">
-        <span class="holo-icon-box" aria-hidden="true">${icon}</span>
-        <span class="shop-addon-title">${escapeHtml(addon.title)}</span>
-        <span class="shop-addon-desc">${escapeHtml(addon.description)}</span>
-        <span class="shop-soon-pill">${escapeHtml(addon.statusLabel)}</span>
-      </div>`;
-  }).join('');
+  host.innerHTML = catalog.addons.map(addonHtml).join('');
+}
+
+/* ===== 0.9.50: баланс VC и каталог с сервера ============================== */
+
+function renderBalance() {
+  const host = $('shopBalance');
+  const value = $('shopBalanceValue');
+  if (!host || !value) return;
+  const balance = shopProfile ? Math.max(0, Math.round(Number(shopProfile.balanceVc) || 0)) : 0;
+  value.textContent = formatVc(balance);
+  host.classList.toggle('is-zero', balance === 0);
+}
+
+function renderShopBadge() {
+  const host = $('shopPaymentBadgeText');
+  if (!host) return;
+  const display = remoteCatalog && remoteCatalog.display ? remoteCatalog.display : null;
+  if (display && display.shopBadge) host.textContent = display.shopBadge;
+}
+
+async function refreshCatalog() {
+  try {
+    const data = await shopFetch('/api/shop/catalog');
+    if (data && data.ok && Array.isArray(data.items)) remoteCatalog = data;
+    renderShopBadge();
+  } catch (err) {
+    console.error('[shop:catalog]', err);
+  }
+}
+
+/** Полный перерендер витрины по актуальному профилю. */
+function renderAll() {
+  guard('renderVipBenefits', renderVipBenefits);
+  guard('renderVipPlans', renderVipPlans);
+  guard('renderAddons', renderAddons);
+  guard('renderBalance', renderBalance);
+  // Открытое превью перерисовывается тем же профилем («Активен»/«Выбрать»).
+  if (window.VoxlyShopPreview && window.VoxlyShopPreview.isOpen()) {
+    guard('previewRerender', () => window.VoxlyShopPreview.rerender());
+  }
+}
+
+// Мост для shop-preview.js: профиль-читалка и применение выбранного стиля.
+function openPreview(itemId) {
+  if (!window.VoxlyShopPreview) {
+    console.error('[shop] shop-preview.js не загружен');
+    return;
+  }
+  window.VoxlyShopPreview.open(itemId);
+}
+
+async function refreshProfile() {
+  try {
+    const data = await shopFetch(`/api/shop/profile?${new URLSearchParams(shopIdentity()).toString()}`);
+    if (data && data.ok) {
+      shopProfile = data;
+      renderAll();
+    }
+  } catch (err) {
+    console.error('[shop:profile]', err);
+  }
+}
+
+async function buyItem(itemId) {
+  const button = document.querySelector(`[data-buy="${itemId}"]`);
+  if (button) button.disabled = true;
+  try {
+    // На сервер уходит канонический id товара (см. SERVER_ITEM_IDS).
+    const result = await shopPost('/api/shop/purchase', { itemId: serverItemId(itemId) });
+    if (result && result.ok && result.profile) {
+      shopProfile = result.profile;
+      renderAll();
+      setHint(`Покупка завершена: ${result.item && result.item.title ? result.item.title : itemId}.`, false);
+    } else if (result) {
+      if (result.profile) shopProfile = result.profile;
+      renderAll();
+      setHint(result.reason || 'Покупка не прошла.', true);
+    }
+  } catch (err) {
+    console.error('[shop:buy]', err);
+    if (button) button.disabled = false;
+    setHint('Ошибка связи с сервером.', true);
+  }
 }
 
 /* ===== Статус VIP ========================================================= */
@@ -185,6 +381,8 @@ function setHint(text, isError) {
 }
 
 const TRADER_KEY_PATTERN = /^VOXLY-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+// 0.9.50: коды пополнения VoxCoin — VOXLY-XXXX-XXXX (номинал VC).
+const VC_CODE_PATTERN = /^VOXLY-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const REFERRAL_CODE_PATTERN = /^VOX-[A-Z0-9]{6}$/;
 
 async function applyActivation() {
@@ -200,6 +398,20 @@ async function applyActivation() {
   if (button) button.disabled = true;
 
   try {
+    if (VC_CODE_PATTERN.test(value)) {
+      setHint('Активируем код пополнения...', false);
+      const result = await shopPost('/api/shop/redeem', { code: value });
+      if (result && result.ok) {
+        input.value = '';
+        if (result.profile) shopProfile = result.profile;
+        renderAll();
+        setHint(`Код активирован: +${formatVc(result.amountVc)} на баланс.`, false);
+      } else {
+        setHint((result && result.reason) || 'Код не принят.', true);
+      }
+      return;
+    }
+
     if (TRADER_KEY_PATTERN.test(value)) {
       setHint('Проверяем ключ...', false);
       const result = await window.shopAPI.activateTrader({ key: value });
@@ -226,7 +438,7 @@ async function applyActivation() {
       return;
     }
 
-    setHint('Формат ключа: VOXLY-XXXX-XXXX-XXXX или код друга: VOX-XXXXXX.', true);
+    setHint('Формат: ключ VOXLY-XXXX-XXXX-XXXX, код пополнения VOXLY-XXXX-XXXX или код друга VOX-XXXXXX.', true);
   } catch (err) {
     console.error('[shop:activate]', err);
     setHint('Ошибка связи с сервером.', true);
@@ -279,11 +491,24 @@ function loadState() {
     if (snapshot.trader) guard('renderTraderStatus', () => renderTraderStatus(snapshot.trader));
     if (snapshot.referral) guard('renderReferralStatus', () => renderReferralStatus(snapshot.referral));
   }).catch((err) => console.error('[shop:state]', err));
-  window.shopAPI.onTraderStatus((status) => guard('renderTraderStatus', () => renderTraderStatus(status)));
+  window.shopAPI.onTraderStatus((status) => {
+    guard('renderTraderStatus', () => renderTraderStatus(status));
+    // VIP продлён из другого окна → обновляем кнопки.
+    refreshProfile();
+  });
   window.shopAPI.onReferralStatus((status) => guard('renderReferralStatus', () => renderReferralStatus(status)));
 }
 
 function init() {
+  // 0) 0.9.50: мост состояния для shop-preview.js (до первого рендера).
+  window.__voxlyShopState = () => ({ profile: shopProfile });
+  window.__voxlyShopApplyProfile = (profile) => {
+    if (profile && profile.ok) {
+      shopProfile = profile;
+      renderAll();
+    }
+  };
+
   // 1) Закрытие — первым делом, до любых сетевых/IPC вызовов.
   bindClose();
 
@@ -295,7 +520,37 @@ function init() {
   // 3) Данные профиля (статус VIP, реферальный код, счётчик).
   guard('loadState', loadState);
 
-  // 4) Формы активации и копирования.
+  // 3a) 0.9.50: серверные каталог/профиль (цены, баланс VC, купленное).
+  guard('refreshCatalog', () => { refreshCatalog(); });
+  guard('refreshProfile', () => { refreshProfile(); });
+
+  // 4) Баланс: клик фокусирует поле ввода кода.
+  const balanceBtn = $('shopBalance');
+  if (balanceBtn) {
+    balanceBtn.addEventListener('click', () => {
+      const input = $('shopActivationInput');
+      if (!input) return;
+      input.scrollIntoView({ block: 'nearest' });
+      input.focus();
+    });
+  }
+
+  // 5) Покупки и превью (делегирование, витрина перерисовывается).
+  document.addEventListener('click', (event) => {
+    const buy = event.target && event.target.closest && event.target.closest('[data-buy]');
+    if (buy && !buy.disabled) {
+      event.preventDefault();
+      buyItem(buy.getAttribute('data-buy'));
+      return;
+    }
+    const preview = event.target && event.target.closest && event.target.closest('[data-preview]');
+    if (preview) {
+      event.preventDefault();
+      openPreview(preview.getAttribute('data-preview'));
+    }
+  });
+
+  // 6) Формы активации и копирования.
   const apply = $('btnShopApply');
   if (apply) apply.addEventListener('click', applyActivation);
   const copy = $('btnShopCopyReferral');

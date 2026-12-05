@@ -16,7 +16,9 @@
 
 const VIP_PLANS = [
   {
+    // 0.9.50: id выровнены с серверным каталогом (/api/shop/catalog).
     id: 'vip-7',
+    serverId: 'trader_7d',
     title: 'TRADER · 7 дней',
     periodDays: 7,
     subtitle: 'На неделю / под ивент',
@@ -29,6 +31,7 @@ const VIP_PLANS = [
   },
   {
     id: 'vip-30',
+    serverId: 'trader_30d',
     title: 'TRADER · 30 дней',
     periodDays: 30,
     subtitle: 'Месяц без ограничений',
@@ -71,6 +74,7 @@ const VIP_BENEFITS = [
 const ADDONS = [
   {
     id: 'pet-slots',
+    serverId: 'hunt_slots_2',
     icon: 'slots',
     title: '+2 слота Охоты за петом',
     description: 'Отслеживай до 5 петов одновременно',
@@ -80,6 +84,7 @@ const ADDONS = [
   },
   {
     id: 'bubble-styles',
+    serverId: 'exclusive_nick_styles',
     icon: 'frame',
     title: 'Эксклюзивные стили ника',
     description: 'Редкие анимированные рамки пузыря навсегда',
@@ -89,6 +94,7 @@ const ADDONS = [
   },
   {
     id: 'trade-highlight',
+    serverId: 'trade_highlight',
     icon: 'megaphone',
     title: 'Выделение трейда в чате',
     description: 'Пакет ярких объявлений с подсветкой в общем трейд-чате',
