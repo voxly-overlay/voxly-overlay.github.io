@@ -281,6 +281,26 @@ function withHashNote(body, sha256) {
   return `${cleaned}\n\nSHA-256: ${sha256}`;
 }
 
+/**
+ * Число движков, реально проверивших файл: `undetected + harmless`. Именно эта
+ * цифра идёт в текст бейджа — «Проверено <N> антивирусами». `null`, если
+ * статистики нет или поле `undetected` отсутствует.
+ */
+function vtEngineCount(vt) {
+  if (!vt || !vt.vtStats) return null;
+  const stats = vt.vtStats;
+  if (typeof stats.undetected !== 'number') return null;
+  const harmless = typeof stats.harmless === 'number' ? stats.harmless : 0;
+  return stats.undetected + harmless;
+}
+
+/** Чистый отчёт: ни детектов, ни подозрений. */
+function vtIsClean(vt) {
+  if (!vt || !vt.vtStats) return false;
+  const { malicious, suspicious } = vt.vtStats;
+  return malicious === 0 && (typeof suspicious !== 'number' || suspicious === 0);
+}
+
 /** Число детектов в отчёте VT (malicious) или null, если статистики нет. */
 function vtDetections(vt) {
   if (!vt || !vt.vtStats) return null;
@@ -407,16 +427,25 @@ function rewriteVtLinks(html, vt) {
     tag.replace(/\bhref="[^"]*"/, `href="${url}"`)
   );
 
-  // 3. Текст бейджа/ссылки и title — по фактическому числу детектов.
+  // 3. Текст бейджа/ссылки и title — по фактическому отчёту VT.
+  // Для чистого отчёта (0 детектов и 0 подозрений) пишем человеческим языком
+  // реальное число проверивших движков: «Проверено <N> антивирусами…».
   const detections = vtDetections(vt);
   if (detections !== null) {
+    const engines = vtEngineCount(vt);
+    const badgeText = vtIsClean(vt) && engines
+      ? `Проверено ${engines} антивирусами на VirusTotal — угроз не найдено ↗`
+      : `VirusTotal: ${detections} детектов ↗`;
     next = next.replace(
       /(id="vt-trust-badge"[\s\S]*?<span class="trust-badge__text">)([^<]*)(<\/span>)/,
-      `$1VirusTotal: ${detections} детектов ↗$3`
+      `$1${badgeText}$3`
     );
-    next = next.replace(
-      /(<a\b[^>]*\bclass="[^"]*\bvt-report-link\b[^>]*>)([^<]*)(<\/a>)/g,
-      `$1VirusTotal (${detections} детектов)$3`
+    const clean = vtIsClean(vt);
+    next = next.replace(/<a\b[^>]*\bclass="[^"]*\bvt-report-link\b[^"]*"[^>]*>([\s\S]*?)<\/a>/g,
+      (tag) => {
+        const open = tag.slice(0, tag.indexOf('>') + 1);
+        return `${open}${clean ? 'VirusTotal — угроз не найдено' : `VirusTotal (${detections} детектов)`}</a>`;
+      }
     );
   }
 
@@ -732,4 +761,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, readSecret, collectSiteFiles, ensureRelease, uploadAsset, verify, releaseNotes, expectedMarkers, waitForPages, sha256File, withHashNote, withVtNote, vtDetections, rewriteVtLinks, syncLatestJson, PAGES_RETRIES, PAGES_RETRY_DELAY_MS };
+module.exports = { parseArgs, readSecret, collectSiteFiles, ensureRelease, uploadAsset, verify, releaseNotes, expectedMarkers, waitForPages, sha256File, withHashNote, withVtNote, vtDetections, vtEngineCount, vtIsClean, rewriteVtLinks, syncLatestJson, PAGES_RETRIES, PAGES_RETRY_DELAY_MS };

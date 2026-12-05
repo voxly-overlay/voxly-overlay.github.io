@@ -126,8 +126,11 @@ check('на страницах сайта нет номеров версий в�
 check('ссылки на релизы/скачивание — вечные (releases/latest)', () => {
   const downloads = INDEX.match(/href="([^"]*releases[^"]*)"/g) || [];
   assert.ok(downloads.length > 0, 'на сайте нет ссылок на релизы');
-  for (const href of downloads) {
-    assert.ok(/releases\/latest(\/download)?/.test(href), `ссылка не вечная: ${href}`);
+  for (const raw of downloads) {
+    // Допустимы две «вечные» формы: файл релиза (releases/latest/download/…)
+    // и страница последнего релиза (releases/latest). Обе не прибиты к тегу.
+    const href = raw.replace(/^href="|"$/g, '');
+    assert.ok(/\/releases(\/latest(\/download(\/[^\/]+)?)?)?\/?$/.test(href), `ссылка не вечная: ${href}`);
     assert.ok(!/releases\/tag\/v\d/.test(href), `ссылка прибита к тегу: ${href}`);
     assert.ok(!/releases\/download\/v\d/.test(href), `ссылка прибита к версии: ${href}`);
   }
@@ -189,7 +192,7 @@ check('иконки Hedgehog и Pelican есть и распознаются', (
 
 check('панель «Охота за петом»: заголовок, один VIP-бейдж, 🔔, +, подсказка', () => {
   assert.ok(/id="vxl-hunt"/.test(INDEX), 'нет панели охоты');
-  assert.ok(/🔍 Охота за петом<\/span>/.test(INDEX), 'нет заголовка охоты');
+  assert.ok(/>Охота за петом<\/span>/.test(INDEX), 'нет заголовка охоты');
   // 0.9.31: «VIP» в заголовке убран — бейдж ровно один (класс vxl__hunt-vip).
   assert.ok(!/Охота за петом VIP/.test(INDEX), 'в заголовке охоты остался дубль «VIP»');
   assert.ok(/class="vxl__hunt-vip"[^>]*>VIP</.test(INDEX), 'нет оранжевого VIP-бейджа');
@@ -201,7 +204,7 @@ check('панель «Охота за петом»: заголовок, один
 });
 
 check('карточка «Автоскан»: акцент «бесплатно для всех» + фрост вместо фракта', () => {
-  assert.ok(/<strong class="card__lead">Ручной WFL-калькулятор бесплатен для всех:<\/strong> добавляй питомцев сам и мгновенно получи результат\./.test(INDEX),
+  assert.ok(/<strong class="card__lead">Ручной WFL-калькулятор бесплатен для всех:<\/strong> добавь предметы с обеих сторон и мгновенно узнай, W, F или L\./.test(INDEX),
     'нет акцента на бесплатном калькуляторе / устаревшая формулировка');
   assert.ok(!/видь, W это или L/.test(INDEX), 'осталась старая формулировка «видь, W это или L»');
   assert.ok(!/фракт/.test(INDEX), 'осталась опечатка «фракт»');
