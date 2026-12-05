@@ -88,13 +88,27 @@
     return (profile && profile.selectedNickStyle) || null;
   }
 
-  function messageHtml(styleId, nick, text) {
+  /**
+   * Разметка пузыря — 1:1 с app.js::decorateNitroBubble():
+   * .fx (z1) + .msg-author > .msg-nitro-badge > [.msg-nick-icon] <i>.msg-author-text> + .msg-text (z2).
+   * 0.9.54: плашка ника — капсула-бейдж, как в «Настройках профиля».
+   */
+  function messageHtml(styleId, nick, text, extraClass) {
     const icon = NICK_ICONS[styleId] || '';
     return `
-      <div class="pv-msg msg frame-${escapeHtml(styleId)}">
-        ${fxHtml(styleId)}<span class="pv-author msg-author author-styled">${icon ? `<span class="msg-nick-icon" aria-hidden="true">${icon}</span>` : ''}<i class="msg-author-text">${escapeHtml(nick)}</i></span>
-        <span class="pv-text">${escapeHtml(text)}</span>
+      <div class="pv-msg msg frame-${escapeHtml(styleId)}${extraClass ? ' ' + extraClass : ''}">
+        ${fxHtml(styleId)}<span class="pv-author msg-author author-styled"><span class="msg-nitro-badge">${icon ? `<span class="msg-nick-icon" aria-hidden="true">${icon}</span>` : ''}<i class="msg-author-text">${escapeHtml(nick)}</i></span></span>
+        <span class="msg-text pv-text">${escapeHtml(text)}</span>
       </div>`;
+  }
+
+  /* 0.9.54: выбранный в сетке стиль — примерка разрешена и без покупки. */
+  let heroStyle = null;
+
+  function heroStyleId() {
+    const active = selectedStyle();
+    if (heroStyle && NICK_STYLES.some((st) => st.id === heroStyle)) return heroStyle;
+    return active || NICK_STYLES[0].id;
   }
 
   function renderNickStyles(body, foot) {
@@ -102,29 +116,40 @@
     if (title) title.textContent = 'Эксклюзивные стили ника';
     const owned = ownsExclusive();
     const active = selectedStyle();
-    const nick = (state().profile && state().profile.displayName) || 'Твой ник';
+    const nick = (state().profile && state().profile.displayName) || 'METADPS';
+    const current = heroStyleId();
+    const meta = NICK_STYLES.find((st) => st.id === current) || NICK_STYLES[0];
+    const isApplied = active === current;
     body.innerHTML = `
-      <p class="pv-lead">4 коллекционных эффекта, как в Discord Nitro. Так сообщение выглядит в настоящем чате. ${owned ? 'Набор куплен — выбери активный.' : 'Доступно после покупки набора.'}</p>
-      <div class="pv-nick-list">
+      <div class="pv-hero">
+        <div class="pv-hero-caption">Предпросмотр</div>
+        <div class="pv-hero-stage" data-hero-stage>
+          ${messageHtml(current, nick, 'привет, куплю неона', 'pv-hero-msg')}
+          <span class="pv-hero-note">Плашка ника, живой эффект и текст сообщения — так это видно в чате.</span>
+        </div>
+        <div class="pv-hero-actions">
+          <span class="pv-hero-name">${escapeHtml(meta.name)}<small>${escapeHtml(meta.label)}</small></span>
+          <button type="button" class="shop-btn shop-btn-primary pv-apply${isApplied ? ' is-active' : ''}"
+            data-apply-style="${current}"${owned ? '' : ' disabled'}>
+            ${isApplied ? 'Активен' : (owned ? 'Применить стиль' : 'Применить · нужно купить')}
+          </button>
+        </div>
+      </div>
+      <div class="pv-grid2">
         ${NICK_STYLES.map((style) => `
-          <div class="pv-nick-row" data-style="${style.id}">
-            ${messageHtml(style.id, nick, 'куплю неона, пишите')}
-            <div class="pv-nick-meta">
-              <span class="pv-nick-name">${escapeHtml(style.name)}</span>
-              <span class="pv-nick-sub">${escapeHtml(style.label)}</span>
-              <span class="pv-nick-note">${escapeHtml(style.note)}</span>
-            </div>
-            <button type="button" class="shop-btn shop-btn-ghost pv-select${active === style.id ? ' is-active' : ''}"
-              data-select-style="${style.id}"${owned ? '' : ' disabled'}>
-              ${active === style.id ? 'Активен' : 'Выбрать'}
-            </button>
-          </div>`).join('')}
+          <button type="button" class="pv-tile${style.id === current ? ' is-active' : ''}" data-tile-style="${style.id}">
+            <span class="pv-tile-check" aria-hidden="true">✓</span>
+            <span class="pv-tile-msg">${messageHtml(style.id, nick, 'куплю неона')}</span>
+            <span class="pv-tile-name">${escapeHtml(style.name)}</span>
+            <span class="pv-tile-sub">${escapeHtml(style.label)}</span>
+            <span class="pv-tile-note">${escapeHtml(style.note)}</span>
+          </button>`).join('')}
       </div>`;
     if (foot) {
       foot.hidden = false;
       foot.innerHTML = owned
-        ? '<span class="pv-foot-note">Стиль применяется сразу и сохраняется на сервере.</span>'
-        : '<span class="pv-foot-note">Купи «Эксклюзивные стили ника» за 790 VC, чтобы примерить и выбрать.</span>';
+        ? '<span class="pv-foot-note">Выбери стиль в сетке и нажми «Применить стиль» — он включится в чате.</span>'
+        : '<span class="pv-foot-note">Примерь любой из 4 стилей. Купи «Эксклюзивные стили ника» за 790 VC, чтобы применить его в чате.</span>';
     }
   }
 
@@ -190,6 +215,7 @@
 
   function closePreview() {
     const modal = $('shopPreviewModal');
+    heroStyle = null;
     if (!modal) return;
     modal.hidden = true;
     modal.classList.remove('open', 'visible');
@@ -240,8 +266,26 @@
         if (event.target === modal) closePreview();
       });
       modal.addEventListener('click', (event) => {
-        const target = event.target && event.target.closest ? event.target.closest('[data-select-style]') : null;
-        if (target && !target.disabled) selectStyle(target.getAttribute('data-select-style'));
+        const start = event.target && event.target.closest ? event.target : null;
+        if (!start) return;
+        // 0.9.54: клик по карточке сетки мгновенно переключает крупный предпросмотр.
+        const tile = start.closest('[data-tile-style]');
+        if (tile) {
+          heroStyle = tile.getAttribute('data-tile-style');
+          rerenderIfOpen();
+          return;
+        }
+        // «Применить стиль» — серверный выбор (только когда набор куплен).
+        const apply = start.closest('[data-apply-style]');
+        if (apply && !apply.disabled) {
+          heroStyle = apply.getAttribute('data-apply-style');
+          selectStyle(heroStyle);
+          rerenderIfOpen();
+          return;
+        }
+        // Совместимость со старой разметкой.
+        const legacy = start.closest('[data-select-style]');
+        if (legacy && !legacy.disabled) selectStyle(legacy.getAttribute('data-select-style'));
       });
     }
     document.addEventListener('keydown', (event) => {

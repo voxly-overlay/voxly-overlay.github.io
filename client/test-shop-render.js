@@ -449,8 +449,11 @@ function flush(ms = 25) {
         }
         assert.ok(body.includes('msg-nick-icon'), `${id}: icon missing`);
       }
-      assert.strictEqual((body.match(/data-select-style=/g) || []).length, 4, 'select buttons missing');
-      assert.ok(body.includes('Активен') || body.includes('Выбрать'), 'select state missing');
+      // 0.9.54: сетка 2×2 карточек-переключателей + кнопка «Применить стиль».
+      assert.strictEqual((body.match(/data-tile-style=/g) || []).length, 4, 'expected 4 style tiles');
+      assert.ok(body.includes('data-apply-style='), 'apply button missing');
+      assert.ok(body.includes('pv-hero-stage'), 'large live preview missing');
+      assert.ok(body.includes('pv-grid2'), '2x2 grid missing');
     });
     check('trade preview renders highlight demo and enter banner', () => {
       vm.runInContext('window.VoxlyShopPreview.open("trade_highlight")', run.sandbox);

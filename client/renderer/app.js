@@ -1177,13 +1177,19 @@ function decorateNitroBubble(row, author, frameId) {
   }
   row.appendChild(fx);
 
+  // 0.9.54: ник оборачивается в капсулу-бейдж (как в «Настройках профиля»):
+  // [иконка] <i>.msg-author-text внутри .msg-nitro-badge.
   const text = author.querySelector ? author.querySelector('.msg-author-text') : null;
   if (text) {
+    const badge = doc.createElement('span');
+    badge.className = 'msg-nitro-badge';
     const icon = doc.createElement('span');
     icon.className = 'msg-nick-icon';
     icon.setAttribute('aria-hidden', 'true');
     icon.innerHTML = NITRO_ICONS[frameId];
-    author.insertBefore(icon, text);
+    badge.appendChild(icon);
+    author.replaceChild(badge, text);
+    badge.appendChild(text);
   }
 }
 
@@ -1273,10 +1279,27 @@ function renderFramePicker() {
   }
   const badge = $('framePreviewBadge');
   if (badge) {
+    // 0.9.54: в «Настройках профиля» эксклюзивный стиль рисуется тем же
+    // бейджем-капсулой с иконкой и градиентным ником, что и в чате.
+    const nickName = state.user.username || 'Мой ник';
     badge.className = 'frame-badge';
     if (state.frameStyle !== 'default') badge.classList.add(`frame-${state.frameStyle}`);
     if (state.frameStyle !== 'default') badge.classList.add('author-styled');
-    badge.textContent = state.user.username || 'Мой ник';
+    if (isNitroStyle(state.frameStyle)) {
+      badge.classList.add('msg-nitro-badge');
+      const icon = document.createElement('span');
+      icon.className = 'msg-nick-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = NITRO_ICONS[state.frameStyle];
+      const textNode = document.createElement('i');
+      textNode.className = 'msg-author-text';
+      textNode.textContent = nickName;
+      badge.textContent = '';
+      badge.appendChild(icon);
+      badge.appendChild(textNode);
+    } else {
+      badge.textContent = nickName;
+    }
   }
   const previewText = $('framePreviewText');
   if (previewText) previewText.textContent = 'привет, куплю неона';

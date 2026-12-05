@@ -147,14 +147,20 @@ function waitForPort(ms) {
       JSON.stringify({ modal: geo.shell, closed: geo.baselineShell }));
     check('[' + name + '] modal card fits 760x676', geo.card && geo.card.top >= 0 && geo.card.bottom <= geo.card.h + 0.5 && geo.card.left >= 0 && geo.card.right <= geo.card.w + 0.5, JSON.stringify(geo.card));
     if (name === 'nick') {
-      check('[nick] 4 style bubbles render', geo.bubbleCount === 4, 'bubbles=' + geo.bubbleCount);
+      check('[nick] hero preview + 4 tiles render', geo.bubbleCount === 5, 'bubbles=' + geo.bubbleCount);
       check('[nick] bubble heights stay compact (<=34px)', geo.bubbleHeights.every((h) => h <= 34), JSON.stringify(geo.bubbleHeights));
       const fx = await evalExpr('document.querySelectorAll(".pv-msg .fx").length');
-      check('[nick] every bubble has exactly one .fx layer', fx === 4, 'fx=' + fx);
+      check('[nick] every bubble has exactly one .fx layer', fx === geo.bubbleCount, 'fx=' + fx);
       const icons = await evalExpr('document.querySelectorAll(".pv-msg .msg-nick-icon svg").length');
-      check('[nick] every bubble has a nick icon', icons === 4, 'icons=' + icons);
+      check('[nick] every bubble has a nick icon', icons === geo.bubbleCount, 'icons=' + icons);
       const grads = await evalExpr('[...document.querySelectorAll(".pv-msg .msg-author-text")].length');
-      check('[nick] gradient nick wrapper present in all bubbles', grads === 4, 'grads=' + grads);
+      check('[nick] gradient nick wrapper present in all bubbles', grads === geo.bubbleCount, 'grads=' + grads);
+      const badges = await evalExpr('document.querySelectorAll(".pv-msg .msg-nitro-badge").length');
+      check('[nick] every bubble carries the nick badge capsule', badges === geo.bubbleCount, 'badges=' + badges);
+      const tiles = await evalExpr('document.querySelectorAll(".pv-tile[data-tile-style]").length');
+      check('[nick] 2x2 grid has 4 selectable tiles', tiles === 4, 'tiles=' + tiles);
+      const heroText = await evalExpr('(document.querySelector(".pv-hero-msg .msg-text") || {}).textContent || ""');
+      check('[nick] hero message text is visible next to the badge', /привет, куплю неона/.test(heroText), JSON.stringify(heroText));
     } else {
       const cols = await evalExpr('document.querySelectorAll(".pv-compare-col").length');
       check('[trade] comparison has 2 columns', cols === 2, 'cols=' + cols);
@@ -163,6 +169,15 @@ function waitForPort(ms) {
       const banner = await evalExpr('document.querySelectorAll(".chat-enter-banner").length');
       check('[trade] enter banner present', banner === 1, 'banner=' + banner);
       check('[trade] body keeps no scrollbar (sh<=ch)', geo.bodyOverflow && geo.bodyOverflow.sh <= geo.bodyOverflow.ch + 0.5, JSON.stringify(geo.bodyOverflow));
+    }
+    if (name === 'nick') {
+      const beforeCls = await evalExpr('(document.querySelector(".pv-hero-msg") || {}).className || ""');
+      await evalExpr("document.querySelector('.pv-tile[data-tile-style=\"x_plasma\"]').click()");
+      await new Promise((r) => setTimeout(r, 260));
+      const afterCls = await evalExpr('(document.querySelector(".pv-hero-msg") || {}).className || ""');
+      check('[nick] clicking a tile switches the big preview', beforeCls !== afterCls && /x_plasma/.test(afterCls), beforeCls + ' -> ' + afterCls);
+      const appliedTitle = await evalExpr('(document.querySelector("[data-apply-style]") || {}).textContent || ""');
+      check('[nick] apply button names the previewed style', /Применить/.test(appliedTitle), JSON.stringify(appliedTitle));
     }
     await evalExpr('window.VoxlyShopPreview.close()');
     await new Promise((r) => setTimeout(r, 120));

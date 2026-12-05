@@ -354,18 +354,17 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       for (const cls of ['fx-petal', 'fx-scan', 'fx-laser', 'fx-wave', 'fx-rim', 'fx-sparks']) {
         assert.ok(body.includes(cls), `fx layer ${cls} missing`);
       }
-      assert.strictEqual((body.match(/data-select-style=/g) || []).length, 4, 'expected 4 select buttons');
-      assert.ok(body.includes('Активен'), 'current style must be marked as active');
-      assert.ok(!body.includes(' disabled\n              >Выбрать'), 'owned set must not lock the buttons');
+      // 0.9.54: набор куплен — кнопка «Применить стиль» не заблокирована.
+      assert.ok(!/data-apply-style="[^"]+"\s*disabled/.test(body), 'owned set must not lock the apply button');
     });
-
     check('styles preview locks selection when the set is not bought', () => {
       const locked = runShop({ profileData: profile({ balanceVc: 0 }) });
       locked.vmEval('window.VoxlyShopPreview.open("exclusive_nick_styles")');
-      const body = locked.els.get('shopPreviewBody').innerHTML;
-      assert.strictEqual((body.match(/data-select-style="[^"]*"?\s*disabled|data-select-style="[^"]+" disabled/g) || []).length >= 0, true);
-      assert.ok(/disabled/.test(body), 'buttons must be disabled without the purchase');
-      // Подсказка о покупке рендерится в футере модалки, не в body.
+      const lockedBody = locked.els.get('shopPreviewBody').innerHTML;
+      // 0.9.54: без набора кнопка «Применить стиль» заблокирована…
+      assert.ok(/data-apply-style="[^"]+"\s*disabled/.test(lockedBody), 'apply button must be disabled without the purchase');
+      // …но примерка разрешена: 4 карточки остаются кликабельными.
+      assert.strictEqual((lockedBody.match(/data-tile-style=/g) || []).length, 4, 'tiles must stay clickable when not owned');
       assert.ok(locked.els.get('shopPreviewFoot').innerHTML.includes('Купи «Эксклюзивные стили ника»'), 'upsell note missing');
     });
 
@@ -386,12 +385,12 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
     check('0.9.53 bug: Превью on «trade_highlight» opens the trade screen, NOT the nick styles', () => {
       preview.vmEval('window.VoxlyShopPreview.open("exclusive_nick_styles")');
-      assert.ok(preview.els.get('shopPreviewBody').innerHTML.includes('data-select-style='),
+      assert.ok(preview.els.get('shopPreviewBody').innerHTML.includes('data-tile-style='),
         'precondition: nick styles screen is open');
       // Ровно так решает shop.js::openPreview() — по полю preview каталога.
       preview.vmEval('window.VoxlyShopPreview.open("trade_highlight")');
       const body = preview.els.get('shopPreviewBody').innerHTML;
-      assert.ok(!body.includes('data-select-style='), 'trade preview must not show nick style selects');
+      assert.ok(!body.includes('data-tile-style='), 'trade preview must not show nick style tiles');
       assert.ok(body.includes('msg-trade-hl') && body.includes('chat-enter-banner'),
         'trade preview must render highlight + enter banner');
       assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Выделение трейда + анонс входа');
@@ -401,7 +400,7 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       preview.vmEval('window.VoxlyShopPreview.open("trade_highlight")');
       preview.vmEval('window.VoxlyShopPreview.open("exclusive_nick_styles")');
       const body = preview.els.get('shopPreviewBody').innerHTML;
-      assert.strictEqual((body.match(/data-select-style=/g) || []).length, 4, 'expected 4 select buttons');
+      assert.strictEqual((body.match(/data-tile-style=/g) || []).length, 4, 'expected 4 style tiles');
       assert.ok(!body.includes('chat-enter-banner'), 'nick styles screen must not carry the enter banner');
       assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Эксклюзивные стили ника');
     });
@@ -419,7 +418,7 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       // Эмулируем ровно то, что делает обработчик shop.js (data-preview → openPreview).
       preview.vmEval('openPreview("bubble-styles")');
       const nick = preview.els.get('shopPreviewBody').innerHTML;
-      assert.ok(nick.includes('data-select-style='), '1st Превью must open nick styles');
+      assert.ok(nick.includes('data-tile-style='), '1st Превью must open nick styles');
       preview.vmEval('openPreview("trade-highlight")');
       const trade = preview.els.get('shopPreviewBody').innerHTML;
       assert.ok(!trade.includes('data-select-style='), '2nd Превью must not open nick styles');

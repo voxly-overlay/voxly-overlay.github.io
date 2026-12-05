@@ -809,38 +809,7 @@ body {
 .pv-banner-stage .chat-enter-banner { position: static; transform: none; opacity: 1; }
 
 /* ===== 0.9.53: коллекционные Nitro-стили ника (x_*) ======================== */
-/* ID сохранены (x_aurora/x_prism/x_royal/x_plasma) — их пишет сервер и БД,
-   поэтому переработан только рендер: Sakura Drift / Cyber Glitch /
-   Solar Sovereign / Shadow Vortex.
 
-   Геометрия: .msg остаётся блочным элементом с той же высотой строки —
-   все декоративные слои (.fx) абсолютные, внутри пузыря, overflow: hidden,
-   pointer-events: none. Частицы рисует app.js (decorateNitroBubble), а ник —
-   .msg-nick-icon (SVG) + <i>.msg-author-text: градиент letters-режимом
-   (background-clip: text) не ломает клик-копирование ника. */
-
-.pv-msg.frame-x_aurora,
-.pv-msg.frame-x_prism,
-.pv-msg.frame-x_royal,
-.pv-msg.frame-x_plasma {
-  position: relative;
-  align-items: center;
-  min-height: 26px;
-  padding: 4px 9px 4px 8px;
-  overflow: hidden;
-  isolation: isolate;
-  border-radius: 8px;
-  transition: filter 0.18s ease;
-}
-.pv-msg.frame-x_aurora > *:not(.fx),
-.pv-msg.frame-x_prism > *:not(.fx),
-.pv-msg.frame-x_royal > *:not(.fx),
-.pv-msg.frame-x_plasma > *:not(.fx) {
-  position: relative;
-  z-index: 2;
-}
-
-/* Декоративный слой: никогда не участвует в раскладке и не ловит мышь. */
 .fx {
   position: absolute;
   inset: 0;
@@ -849,7 +818,15 @@ body {
   border-radius: inherit;
   pointer-events: none;
 }
-.fx > * {
+/* 0.9.54: слои эффектов — абсолютные, но НЕ обнуляются по размеру.
+   display:block без ширины/высоты делал лепестки 0×0 (их заливал только
+   background, а border-radius на нулевом боксе невидим). */
+.fx > span {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+.fx > span > i {
   position: absolute;
   display: block;
   pointer-events: none;
@@ -895,6 +872,9 @@ body {
 }
 
 /* ---------- Sakura Drift (x_aurora) — Сакура · Лепестки ------------------ */
+/* Контейнер пузыря: и герой/тайл (pv-msg), и живой чат в магазине (msg).
+   0.9.54: без голого .frame-x_* движок не применялся к .pv-msg. */
+.frame-x_aurora,
 .pv-msg.frame-x_aurora {
   background:
     radial-gradient(120% 150% at 8% -30%, rgba(255, 182, 213, 0.22), transparent 62%),
@@ -903,8 +883,8 @@ body {
   animation: voxly-aurora-glow 6.5s ease-in-out infinite;
 }
 .pv-msg.frame-x_aurora .author-styled { color: transparent; }
-.pv-msg.frame-x_aurora .pv-msg .msg-nick-icon { color: #ffc2da; }
-.pv-msg.frame-x_aurora .pv-msg .msg-author-text {
+.pv-msg.frame-x_aurora .msg-nick-icon { color: #ffc2da; }
+.pv-msg.frame-x_aurora .msg-author-text {
   background-image: linear-gradient(100deg, #ffffff 0%, #ffd9e7 24%, #ff9dc4 46%, #ffffff 68%, #ffc9dd 88%, #ffffff 100%);
   background-size: 220% 100%;
   -webkit-background-clip: text;
@@ -956,6 +936,7 @@ body {
 }
 
 /* ---------- Cyber Glitch (x_prism) — Киберпанк · Голограмма --------------- */
+.frame-x_prism,
 .pv-msg.frame-x_prism {
   background:
     linear-gradient(rgba(34, 211, 238, 0.055) 1px, transparent 1px) 0 0 / 100% 3px,
@@ -964,8 +945,8 @@ body {
   box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.34), inset 0 0 18px rgba(34, 211, 238, 0.10);
 }
 .pv-msg.frame-x_prism .author-styled { color: transparent; }
-.pv-msg.frame-x_prism .pv-msg .msg-nick-icon { color: #67e8f9; }
-.pv-msg.frame-x_prism .pv-msg .msg-author-text {
+.pv-msg.frame-x_prism .msg-nick-icon { color: #67e8f9; }
+.pv-msg.frame-x_prism .msg-author-text {
   background-image: linear-gradient(92deg, #67e8f9 0%, #a5f3fc 26%, #f0abfc 52%, #e879f9 74%, #67e8f9 100%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
@@ -1021,6 +1002,7 @@ body {
 }
 
 /* ---------- Solar Sovereign (x_royal) — Император · Жидкое золото --------- */
+.frame-x_royal,
 .pv-msg.frame-x_royal {
   background:
     radial-gradient(100% 160% at 100% 0%, rgba(251, 191, 36, 0.24), transparent 58%),
@@ -1031,8 +1013,8 @@ body {
     inset 0 0 0 3px rgba(251, 191, 36, 0.20);
 }
 .pv-msg.frame-x_royal .author-styled { color: transparent; }
-.pv-msg.frame-x_royal .pv-msg .msg-nick-icon { color: #fbbf24; }
-.pv-msg.frame-x_royal .pv-msg .msg-author-text {
+.pv-msg.frame-x_royal .msg-nick-icon { color: #fbbf24; }
+.pv-msg.frame-x_royal .msg-author-text {
   background-image: linear-gradient(96deg, #a16207 0%, #fde68a 18%, #fffbe6 32%, #fbbf24 48%, #b45309 62%, #fde68a 80%, #a16207 100%);
   background-size: 240% 100%;
   -webkit-background-clip: text;
@@ -1080,6 +1062,7 @@ body {
 }
 
 /* ---------- Shadow Vortex (x_plasma) — Бездна · Тёмная материя ------------ */
+.frame-x_plasma,
 .pv-msg.frame-x_plasma {
   background:
     radial-gradient(70% 120% at 50% 120%, rgba(139, 92, 246, 0.20), transparent 62%),
@@ -1087,8 +1070,8 @@ body {
   box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.40), inset 0 0 20px rgba(109, 40, 217, 0.22);
 }
 .pv-msg.frame-x_plasma .author-styled { color: transparent; }
-.pv-msg.frame-x_plasma .pv-msg .msg-nick-icon { color: #c4b5fd; }
-.pv-msg.frame-x_plasma .pv-msg .msg-author-text {
+.pv-msg.frame-x_plasma .msg-nick-icon { color: #c4b5fd; }
+.pv-msg.frame-x_plasma .msg-author-text {
   background-image: linear-gradient(102deg, #e2e8f0 0%, #c4b5fd 22%, #8b5cf6 44%, #e8e2ff 62%, #a78bfa 82%, #f1f5f9 100%);
   background-size: 230% 100%;
   -webkit-background-clip: text;
@@ -1148,7 +1131,7 @@ body {
 
 /* prefers-reduced-motion: гасим движение, оставляем статичную красоту. */
 @media (prefers-reduced-motion: reduce) {
-  .pv-msg.frame-x_aurora, .pv-msg.frame-x_aurora .fx-satin, .pv-msg.frame-x_aurora .fx-petal i,
+  .frame-x_aurora, .pv-msg.frame-x_aurora .fx-satin, .pv-msg.frame-x_aurora .fx-petal i,
   .pv-msg.frame-x_aurora .msg-author-text, .pv-msg.frame-x_prism .msg-author-text,
   .pv-msg.frame-x_prism .fx-scan, .pv-msg.frame-x_prism .fx-laser,
   .pv-msg.frame-x_royal .msg-author-text, .pv-msg.frame-x_royal .fx-wave, .pv-msg.frame-x_royal .fx-spark i,
@@ -1157,7 +1140,170 @@ body {
   }
 }
 
-/* Демо-бейдж стиля в списке превью (не часть пузыря) */
+/* ---------- Плашка ника (бейдж-капсула, как в «Настройках профиля») ------ */
+.msg-nitro-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1.5px 8px 1.5px 5px;
+  border-radius: 7px;
+  font-weight: 700;
+  line-height: 1.35;
+  position: relative;
+  z-index: 2;
+}
+.msg-nitro-badge .msg-nick-icon {
+  width: 12px;
+  height: 12px;
+  margin-right: 0;
+}
+.msg.frame-x_aurora > .msg-author,
+.msg.frame-x_prism > .msg-author,
+.msg.frame-x_royal > .msg-author,
+.msg.frame-x_plasma > .msg-author {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+}
+.msg.frame-x_aurora > .msg-author > .msg-nitro-badge,
+.msg.frame-x_prism > .msg-author > .msg-nitro-badge,
+.msg.frame-x_royal > .msg-author > .msg-nitro-badge,
+.msg.frame-x_plasma > .msg-author > .msg-nitro-badge {
+  background: transparent;
+  border: 0;
+}
+
+/* --- Sakura Drift: перламутрово-розовая плашка --------------------------- */
+.msg.frame-x_aurora .msg-nitro-badge {
+  background: linear-gradient(115deg, rgba(255, 235, 244, 0.26), rgba(255, 168, 202, 0.30) 45%, rgba(255, 226, 238, 0.20));
+  background-size: 220% 100%;
+  box-shadow: inset 0 0 0 1px rgba(255, 197, 221, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 0 10px rgba(255, 143, 187, 0.22);
+  border: 1px solid rgba(255, 183, 212, 0.60);
+  animation: nitro-aurora-badge 6s ease-in-out infinite;
+}
+/* --- Cyber Glitch: циановая техно-плашка --------------------------------- */
+.msg.frame-x_prism .msg-nitro-badge {
+  background: linear-gradient(115deg, rgba(8, 32, 52, 0.9), rgba(10, 44, 66, 0.85) 50%, rgba(6, 26, 44, 0.9));
+  border: 1px solid rgba(56, 217, 255, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.22), 0 0 12px rgba(34, 211, 238, 0.28);
+  animation: nitro-prism-badge 4.2s linear infinite;
+}
+/* --- Solar Sovereign: золотая металлическая плашка ----------------------- */
+.msg.frame-x_royal .msg-nitro-badge {
+  background: linear-gradient(115deg, #6b4a08 0%, #d9a83f 22%, #ffe9a8 40%, #d99a26 58%, #8a5c0e 78%, #e9c25a 100%);
+  background-size: 240% 100%;
+  border: 1px solid rgba(255, 216, 122, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.55), inset 0 -1px 0 rgba(90, 52, 0, 0.5), 0 0 12px rgba(250, 190, 60, 0.35);
+  animation: nitro-royal-badge 5s linear infinite;
+}
+.msg.frame-x_royal .msg-nitro-badge .msg-author-text {
+  filter: drop-shadow(0 1px 0 rgba(80, 45, 0, 0.85));
+}
+/* --- Shadow Vortex: обсидиановая плашка с аметистовой рамкой ------------- */
+.msg.frame-x_plasma .msg-nitro-badge {
+  background: linear-gradient(135deg, rgba(24, 14, 46, 0.95), rgba(40, 22, 72, 0.9));
+  border: 1px solid rgba(167, 139, 250, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(124, 82, 214, 0.35), 0 0 12px rgba(139, 92, 246, 0.30);
+  animation: nitro-plasma-badge 3.6s ease-in-out infinite;
+}
+@keyframes nitro-aurora-badge {
+  0%, 100% { background-position: 0% 50%; box-shadow: inset 0 0 0 1px rgba(255, 197, 221, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 8px rgba(255, 143, 187, 0.20); }
+  50% { background-position: 100% 50%; box-shadow: inset 0 0 0 1px rgba(255, 214, 232, 0.70), inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 0 14px rgba(255, 143, 187, 0.34); }
+}
+@keyframes nitro-prism-badge {
+  0%, 100% { border-color: rgba(56, 217, 255, 0.55); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.20), 0 0 10px rgba(34, 211, 238, 0.24); }
+  50% { border-color: rgba(56, 217, 255, 0.85); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.32), 0 0 16px rgba(34, 211, 238, 0.42); }
+}
+@keyframes nitro-royal-badge {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 240% 50%; }
+}
+@keyframes nitro-plasma-badge {
+  0%, 100% { border-color: rgba(167, 139, 250, 0.65); box-shadow: inset 0 0 0 1px rgba(124, 82, 214, 0.30), 0 0 10px rgba(139, 92, 246, 0.26); }
+  50% { border-color: rgba(196, 165, 255, 0.95); box-shadow: inset 0 0 0 1px rgba(124, 82, 214, 0.50), 0 0 18px rgba(139, 92, 246, 0.46); }
+}
+
+/* Текст сообщения — всегда поверх декора, не обрезается. */
+.msg.frame-x_aurora .msg-text,
+.msg.frame-x_prism .msg-text,
+.msg.frame-x_royal .msg-text,
+.msg.frame-x_plasma .msg-text {
+  position: relative;
+  z-index: 2;
+}
+
+/* ---------- Shop preview: большой предпросмотр + сетка 2×2 --------------- */
+.pv-hero { margin: 0 0 9px; }
+.pv-hero-caption {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.4px;
+  color: #64748b; margin: 0 0 5px;
+}
+.pv-hero-stage {
+  position: relative;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(0, 0, 0, 0.30);
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 58px;
+  overflow: hidden;
+}
+.pv-hero-stage .pv-msg { font-size: 12px; padding: 6px 10px; }
+.pv-hero-note { font-size: 9px; color: #94a3b8; }
+.pv-hero-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.pv-hero-name { font-size: 11px; font-weight: 700; color: #e2e8f0; }
+.pv-hero-name small { display: block; font-weight: 400; font-size: 9px; color: #64748b; }
+.pv-grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.pv-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.pv-tile:hover { border-color: rgba(255, 255, 255, 0.28); }
+.pv-tile.is-active {
+  border-color: rgba(250, 204, 21, 0.75);
+  background: rgba(250, 204, 21, 0.10);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.35);
+}
+.pv-tile.is-active .pv-tile-check { opacity: 1; }
+.pv-tile-msg { min-height: 30px; }
+.pv-tile-name { font-size: 10.5px; font-weight: 700; color: #e2e8f0; letter-spacing: 0.2px; }
+.pv-tile-sub { font-size: 8.5px; color: #a5b4fc; }
+.pv-tile-note { font-size: 8.5px; color: #64748b; }
+.pv-tile-check {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 800;
+  color: #111;
+  background: #fbbf24;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
 /* Демо выделенного трейда */
 .pv-msg.msg-trade-hl {
   position: relative;
