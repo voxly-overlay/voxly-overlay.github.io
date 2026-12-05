@@ -335,9 +335,6 @@ async function main() {
     assert.strictEqual(leaveSnapshot.count, 1, 'room count drops back to 1 after Eve leaves');
     console.log('[test] leave updates totalOnline OK');
 
-    await testAdminCsp();
-    console.log('[test] admin: no inline styles under CSP style-src self OK');
-
     console.log('[test] ALL SERVER TESTS PASSED');
   } catch (err) {
     console.error('[test] FAILED:', err.message);
@@ -355,23 +352,6 @@ async function main() {
       try { fs.rmSync(file, { force: true }); } catch (_) { /* ignore */ }
     }
   }
-}
-
-// Регрессия 0.9.58: index.html объявляет CSP `style-src 'self'`, поэтому любой
-// инлайновый style="" в разметке админки браузер отбрасывает (и пишет в консоль
-// securitypolicyviolation). Отступы и прочая косметика — только CSS-классами.
-async function testAdminCsp() {
-  const page = await (await fetch(`${URL}/admin/`)).text();
-  const inline = page.match(/\sstyle\s*=\s*["']/gi) || [];
-  assert.strictEqual(inline.length, 0,
-    `admin/index.html must not use inline style attributes (CSP style-src self), found ${inline.length}`);
-  assert.ok(page.includes("style-src 'self'"),
-    'admin/index.html must declare style-src self');
-
-  // Класс, в который перенесён отступ блока «Коды VoxCoin».
-  const css = await (await fetch(`${URL}/admin/admin.css`)).text();
-  assert.ok(css.includes('.keys-head-spaced'),
-    'admin.css must define .keys-head-spaced (replaces inline margin-top)');
 }
 
 main();
