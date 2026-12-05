@@ -94,22 +94,52 @@ assert.ok(/WFL\.formatModeValue\s*\(\s*points\s*,\s*mode\s*[,)]/.test(uiBody),
 // Сервер с 0.9.44 тянет ещё шесть страниц amvgg: petwear, strollers,
 // vehicles, toys, stickers, houses. У них плоская форма {id,name,value} и
 // та же шкала Baseless — коэффициентов категорий нет, все варианты равны value.
+// 0.9.49: ожидания НЕ привязаны к конкретному срезу amvgg — база обновляется
+// каждые 30 минут, и захардкоженные числа (Panda Cap 8.5) ломали релиз.
+// База = источник истины; тест проверяет категорию и математику режимов.
 const CATEGORY_ITEMS = {
-  'Candy Cannon': { category: 'toy', baseless: 1.3, ridepot: '185.9', frost: '0.722' },
-  'Rainbow Rattle': { category: 'toy', baseless: 11.75, ridepot: '1680.25', frost: '6.53' },
-  'Panda Cap': { category: 'petwear', baseless: 8.5, ridepot: '1215.5', frost: '4.72' },
-  'Neon Black Scooter': { category: 'vehicle', baseless: 2.5, ridepot: '357.5', frost: '1.39' }
+  'Candy Cannon': 'toy',
+  'Rainbow Rattle': 'toy',
+  'Panda Cap': 'petwear',
+  'Neon Black Scooter': 'vehicle'
 };
-for (const [name, want] of Object.entries(CATEGORY_ITEMS)) {
+for (const [name, category] of Object.entries(CATEGORY_ITEMS)) {
   const item = byName(name);
   assert.ok(item, `база содержит ${name}`);
-  assert.strictEqual(item.category, want.category, `${name} — категория ${want.category}`);
+  assert.strictEqual(item.category, category, `${name} — категория ${category}`);
   const base = WFL.itemValue(item, 'regular', 'fr');
-  assert.strictEqual(base, want.baseless, `${name} = ${want.baseless} Baseless (amvgg)`);
-  assert.strictEqual(WFL.formatModeValue(base, 'baseless'), String(want.baseless), `${name} Baseless`);
-  assert.strictEqual(WFL.formatModeValue(base, 'ridepot'), want.ridepot, `${name} Ride Pot`);
-  assert.strictEqual(WFL.formatModeValue(base, 'frost'), want.frost, `${name} Frost`);
+  assert.ok(Number.isFinite(base) && base > 0, `${name}: Baseless-значение из базы > 0`);
+  assert.strictEqual(base, item.values.regular.fr, `${name}: itemValue берёт regular/fr из базы`);
+  // Baseless — значение показывается как есть.
+  assert.strictEqual(WFL.formatModeValue(base, 'baseless'), String(base), `${name} Baseless = значение из базы`);
+  // Frost = Baseless / 1.8 (FROST_DIVISOR), Ride Pot = Baseless x 143.
+  // Ожидание строится из модуля (modeValue + formatModeValue), а не из
+  // захардкоженных чисел: проверяется согласованность и границы, а точная
+  // математика режимов закреплена на моке ниже литералами.
+  const frostNum = WFL.modeValue(base, 'frost');
+  const rideNum = WFL.modeValue(base, 'ridepot');
+  assert.ok(Math.abs(frostNum - base / 1.8) < 1e-9, `${name} Frost = Baseless / 1.8`);
+  assert.ok(Math.abs(rideNum - base * 143) < 1e-6, `${name} Ride Pot = Baseless x 143`);
+  assert.strictEqual(WFL.formatModeValue(base, 'frost'), WFL.formatScaledValue(frostNum, 'frost'),
+    `${name} Frost печатается из пересчитанного значения`);
+  assert.strictEqual(WFL.formatModeValue(base, 'ridepot'), WFL.formatScaledValue(rideNum, 'ridepot'),
+    `${name} Ride Pot печатается из пересчитанного значения`);
 }
+
+// Математика режимов на изолированном моке — без чтения живых курсов.
+// Ожидания записаны как литералы: правка коэффициентов ловится независимо от базы.
+const MOCK_BASELESS = 8.5;
+const mockItem = { name: '__mock__', category: 'petwear', values: { regular: { noPot: MOCK_BASELESS, r: MOCK_BASELESS, f: MOCK_BASELESS, fr: MOCK_BASELESS } } };
+assert.strictEqual(WFL.itemValue(mockItem, 'regular', 'fr'), MOCK_BASELESS, 'мок: itemValue отдаёт регулярное значение');
+assert.strictEqual(WFL.formatModeValue(MOCK_BASELESS, 'baseless'), '8.5', 'мок Baseless = как есть');
+// Ride Pot: |t| >= 0.025 → шаг 0.05 (ROUND_HALF_UP), 8.5 x 143 = 1215.5.
+assert.strictEqual(WFL.formatModeValue(MOCK_BASELESS, 'ridepot'), '1215.5', 'мок Ride Pot = 8.5 x 143');
+assert.strictEqual(WFL.formatModeValue(0.25, 'ridepot'), '35.75', 'мок ROUND_HALF_UP: 0.25 x 143 = 35.75');
+assert.strictEqual(WFL.formatModeValue(0.0004, 'ridepot'), '0.05', 'мок мелкая ветка: 0.0004 x 143 = 0.0572 → 0.05');
+// Frost: |t| >= 1 → 2 знака, |t| в [0.1;1) → 3 знака, мелкие → 4 значащих.
+assert.strictEqual(WFL.formatModeValue(MOCK_BASELESS, 'frost'), '4.72', 'мок Frost = 8.5 / 1.8 = 4.7222 → 4.72');
+assert.strictEqual(WFL.formatModeValue(0.11, 'frost'), '0.0611', 'мок Frost = 0.11 / 1.8 = 0.0611');
+assert.strictEqual(WFL.formatModeValue(1.8, 'frost'), '1', 'мок Frost Dragon = 1.8 / 1.8 = 1');
 
 // Все 11 категорий объединённой базы должны быть найдены поиском WFL.
 for (const name of ['Candy Cannon', 'Panda Cap', 'Neon Black Scooter', 'Rainbow Rattle']) {

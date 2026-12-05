@@ -21,6 +21,7 @@ const RENDERER = path.join(__dirname, 'renderer');
 const catalogSrc = fs.readFileSync(path.join(RENDERER, 'shop-catalog.js'), 'utf8');
 const shopSrc = fs.readFileSync(path.join(RENDERER, 'shop.js'), 'utf8');
 const css = fs.readFileSync(path.join(RENDERER, 'shop.css'), 'utf8');
+const shopHtml = fs.readFileSync(path.join(RENDERER, 'shop.html'), 'utf8');
 
 let passed = 0;
 const failures = [];
@@ -229,6 +230,43 @@ check('shop.css: close button is no-drag with pointer events', () => {
   const flat = css.replace(/\n/g, ' ');
   assert.ok(/\.shop-header (button|\.holo-btn)[^{]*\{[^}]*-webkit-app-region: no-drag/.test(flat), 'header controls missing no-drag rule');
   assert.ok(/pointer-events: auto/.test(css), 'pointer-events: auto missing');
+});
+
+
+/* ===== 5. CSS: секции магазина не должны наезжать друг на друга =========== */
+
+check('shop.css: shell scrolls instead of squeezing sections', () => {
+  const shell = (css.match(/\.shop-shell\s*\{[^}]*\}/) || [''])[0];
+  assert.ok(shell, '.shop-shell rule missing');
+  assert.ok(/overflow-y:\s*auto/.test(shell), 'shell must be the scroll container (overflow-y: auto)');
+  assert.ok(!/overflow:\s*hidden/.test(shell), 'shell must not hide overflow');
+  assert.ok(/height:\s*100%/.test(shell), 'shell height must follow the window');
+});
+
+check('shop.css: no flex-shrinkable body (cause of the 0.9.48 overlap)', () => {
+  const body = (css.match(/\.shop-body\s*\{[^}]*\}/) || [''])[0];
+  const vip = (css.match(/\.shop-section-vip\s*\{[^}]*\}/) || [''])[0];
+  const addons = (css.match(/\.shop-section-addons\s*\{[^}]*\}/) || [''])[0];
+  const footer = (css.match(/\.shop-footer\s*\{[^}]*\}/) || [''])[0];
+  assert.ok(/flex:\s*0 0 auto/.test(body), '.shop-body must not shrink');
+  assert.ok(/flex:\s*0 0 auto/.test(vip), '.shop-section-vip must not shrink');
+  assert.ok(addons && !/position:\s*(absolute|fixed)/.test(addons), '.shop-section-addons must stay in flow');
+  assert.ok(footer && !/position:\s*(absolute|fixed)/.test(footer), '.shop-footer must stay in flow');
+});
+
+check('shop geometry: sections pair up without overlap (layout model)', () => {
+  // shop.html: секции идут строго последовательно; каждая колонка VIP-секции
+  // (преимущества / тарифы) самостоятельная — их прямоугольники не пересекаются
+  // по построению, пока секции не сжимаются и не абсолютизируются.
+  const sections = ['shop-header', 'shopVipSection', 'shopAddonsGrid', 'shop-footer'];
+  let cursor = -1;
+  for (const id of sections) {
+    const at = shopHtml.indexOf(id);
+    assert.ok(at > cursor, id + ' out of order in shop.html');
+    cursor = at;
+  }
+  assert.ok(/grid-template-columns:\s*1fr\s+324px/.test(css), 'VIP section must stay two-column');
+  assert.ok(/grid-template-columns:\s*repeat\(3,\s*1fr\)/.test(css), 'addons grid must stay three-column');
 });
 
 /* ===== сводка ============================================================= */

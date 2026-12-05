@@ -8,7 +8,7 @@
  *     3 аддона, статус «FunPay · Скоро», отсутствие эмодзи.
  *  2. shop.html / shop.js / shop-catalog.js — нет системных эмодзи; иконки
  *     только inline-SVG; все иконки каталога описаны в ICONS.
- *  3. main.js: singleton shopWindow 760×540, центрирование, закрытие вместе
+ *  3. main.js: singleton shopWindow 760×678, центрирование, закрытие вместе
  *     с оверлеем, IPC shop:toggle/shop:close/shop:sync/shop:bootstrap.
  *  4. preload.js: мост shopAPI + chatAPI.toggleShop/syncShop/onShopState.
  *  5. app.js: #btnShop → openShopWindow, подсветка .is-open через
@@ -200,7 +200,7 @@ check('shop.js: closes via Esc and button', () => {
 check('main: shop window singleton + size', () => {
   assert.ok(/let shopWindow = null;/.test(mainJs), 'shopWindow variable missing');
   assert.ok(/const SHOP_WIDTH = 760;/.test(mainJs), 'SHOP_WIDTH missing');
-  assert.ok(/const SHOP_HEIGHT = 540;/.test(mainJs), 'SHOP_HEIGHT missing');
+  assert.ok(/const SHOP_HEIGHT = 678;/.test(mainJs), 'SHOP_HEIGHT missing');
   assert.ok(/function createShopWindow\(\)/.test(mainJs), 'createShopWindow missing');
   assert.ok(/function toggleShopWindow\(\)/.test(mainJs), 'toggleShopWindow missing');
   assert.ok(/function closeShopWindow\(\)/.test(mainJs), 'closeShopWindow missing');
@@ -237,6 +237,56 @@ check('main: IPC surface', () => {
   assert.ok(/ipcMain\.handle\('shop:get-state'/.test(mainJs), 'shop:get-state missing');
   assert.ok(/sendToShop\('shop:trader-status'/.test(mainJs), 'trader-status forwarding missing');
   assert.ok(/sendToShop\('shop:referral-status'/.test(mainJs), 'referral-status forwarding missing');
+});
+
+
+/* ===== 10. 0.9.49: вёрстка магазина не может снова «наехать» ============== */
+
+check('shop.css: shell is the single scroll container', () => {
+  const shell = (shopCss.match(/\.shop-shell\s*\{[^}]*\}/) || [''])[0];
+  assert.ok(shell, '.shop-shell rule missing');
+  assert.ok(/overflow-y:\s*auto/.test(shell), '.shop-shell must scroll vertically (overflow-y: auto)');
+  assert.ok(!/overflow:\s*hidden/.test(shell), '.shop-shell must not hide overflow — rows get clipped');
+  assert.ok(!/height:\s*\d+px/.test(shell), '.shop-shell must follow the window size, not a fixed height');
+});
+
+check('shop.css: shop-body never swallows the sections', () => {
+  const body = (shopCss.match(/\.shop-body\s*\{[^}]*\}/) || [''])[0];
+  assert.ok(body, '.shop-body rule missing');
+  assert.ok(/flex:\s*0 0 auto/.test(body), '.shop-body must not be flex-shrinkable (that caused the overlap)');
+  assert.ok(!/overflow:\s*hidden/.test(body), '.shop-body must not clip children');
+});
+
+check('shop.css: vip section does not shrink below its cards', () => {
+  const vip = (shopCss.match(/\.shop-section-vip\s*\{[^}]*\}/) || [''])[0];
+  assert.ok(vip, '.shop-section-vip rule missing');
+  assert.ok(/flex:\s*0 0 auto/.test(vip), '.shop-section-vip must not shrink (flex: 0 0 auto)');
+});
+
+check('shop.css: addon/footer sections stay in normal flow', () => {
+  const addons = (shopCss.match(/\.shop-section-addons\s*\{[^}]*\}/) || [''])[0];
+  const footer = (shopCss.match(/\.shop-footer\s*\{[^}]*\}/) || [''])[0];
+  for (const [name, rule] of [['.shop-section-addons', addons], ['.shop-footer', footer]]) {
+    assert.ok(rule, name + ' rule missing');
+    assert.ok(!/position:\s*(absolute|fixed)/.test(rule), name + ' must stay in normal flow');
+  }
+});
+
+check('shop.css: no fixed shell geometry (window size drives the layout)', () => {
+  const shell = (shopCss.match(/\.shop-shell\s*\{[^}]*\}/) || [''])[0];
+  assert.ok(/width:\s*100%/.test(shell) && /height:\s*100%/.test(shell), '.shop-shell must be 100%/100%');
+  const wrap = (shopCss.match(/\.shop-holo-wrap\s*\{[^}]*\}/) || [''])[0];
+  assert.ok(/position:\s*fixed/.test(wrap) && /inset:\s*0/.test(wrap), '.shop-holo-wrap must fill the window');
+});
+
+check('shop-element order in shop.html keeps sections sequential', () => {
+  const order = ['shop-header', 'shop-section-vip', 'shop-section-addons', 'shop-footer'];
+  let cursor = -1;
+  for (const cls of order) {
+    const at = shopHtml.indexOf(cls);
+    assert.ok(at > cursor, cls + ' is out of document order');
+    cursor = at;
+  }
 });
 
 /* ===== 6. preload bridges ================================================== */

@@ -8,6 +8,8 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  height: 100%;
   background: transparent;
   overflow: hidden;
   font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -23,7 +25,11 @@ body {
 }
 
 /* Внешняя оболочка — тот же градиент, что у .holo-wrap шапки */
+/* Оболочка растянута на окно целиком: размер окна задаёт main.js (SHOP_*),
+   а вёрстка подстраивается — так при DPI 125–150% ничего не обрезается. */
 .shop-holo-wrap {
+  position: fixed;
+  inset: 0;
   padding: 1px;
   border-radius: 14px;
   background: linear-gradient(135deg, #a3e635, #22d3ee, #a855f7, #a3e635);
@@ -40,11 +46,17 @@ body {
 .shop-shell {
   display: flex;
   flex-direction: column;
-  width: 758px;
-  height: 538px;
+  width: 100%;
+  height: 100%;
   background: #12121a;
   border-radius: 13px;
-  overflow: hidden;
+  /* 0.9.49: оболочка — единственный скроллер (overflow-y: auto). Раньше здесь
+     стоял overflow hidden, а .shop-body — flex 1 1 auto плюс overflow hidden:
+     при нехватке высоты body сжимался ниже содержимого, и секция «Дополнительные
+     улучшения» (flex 0 0 auto) вываливалась поверх 3-й и 4-й карточек TRADER.
+     Ищите причину повторного бага именно здесь. */
+  overflow-x: hidden;
+  overflow-y: auto;
   color: #f8fafc;
 }
 
@@ -245,13 +257,12 @@ body {
 /* ===== Тело окна: две секции ===== */
 
 .shop-body {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 14px 16px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .shop-section-title {
@@ -275,8 +286,11 @@ body {
   display: grid;
   grid-template-columns: 1fr 324px;
   gap: 14px;
-  flex: 1 1 auto;
-  min-height: 0;
+  /* 0.9.49: 1fr 1fr вместо auto — grid не сжимает ряды под контент колонок;
+     карточки TRADER их и раньше переполняли. */
+  grid-auto-rows: auto;
+  align-items: start;
+  flex: 0 0 auto;
 }
 
 .shop-vip-benefits {
