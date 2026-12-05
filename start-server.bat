@@ -11,8 +11,12 @@ set "RESTART_DELAY=5"
 set "npm_config_update_notifier=false"
 
 echo ============================================================
-echo   RobloxChat Server
+echo   RobloxChat Server   [manual / troubleshooting mode]
 echo   Server folder: %SERVER_DIR%
+echo ------------------------------------------------------------
+echo   Normal launch: Voxly-Server-Admin.exe (desktop panel).
+echo   Use this .bat only if the panel fails or you need raw
+echo   node output in the console.
 echo ============================================================
 echo.
 
@@ -59,11 +63,29 @@ if not exist "%SERVER_DIR%\node_modules" (
 
 :server_loop
 
+rem Voxly-Server-Admin.exe owns the server and restarts it itself. A second
+rem console copy only creates confusion, so stop early when the panel is up.
+rem NOTE: use findstr, not find - Git/MSYS "find.exe" shadows the Windows one.
+tasklist /FI "IMAGENAME eq Voxly-Server-Admin.exe" 2>nul | "%SystemRoot%\System32\findstr.exe" /I /C:"Voxly-Server-Admin.exe" >nul
+if not errorlevel 1 (
+  echo [INFO] Voxly-Server-Admin.exe is already running.
+  echo        It keeps the server on port 3000 and restarts it on crash.
+  echo.
+  echo        Open the admin panel in that window or at:
+  echo        http://localhost:3000/admin
+  echo.
+  echo        Nothing to do here. To use this .bat, close the panel first.
+  echo.
+  pause
+  endlocal
+  exit /b 0
+)
+
 rem Port 3000 may already be served by an instance started earlier (or by a
 rem second copy of this .bat). Never kill it and never spin node into an
 rem endless EADDRINUSE crash loop - just report it and exit cleanly.
 set "PORT_BUSY="
-for /f "tokens=*" %%L in ('netstat -aon ^| find ":3000" ^| find "LISTENING"') do set "PORT_BUSY=%%L"
+for /f "tokens=*" %%L in ('netstat -aon ^| "%SystemRoot%\System32\findstr.exe" /C:":3000" ^| "%SystemRoot%\System32\findstr.exe" /C:"LISTENING"') do set "PORT_BUSY=%%L"
 if not defined PORT_BUSY goto :start_node
 
 echo [OK] Server already running on port 3000.
