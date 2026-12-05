@@ -104,6 +104,8 @@
 
   /* 0.9.54: выбранный в сетке стиль — примерка разрешена и без покупки. */
   let heroStyle = null;
+  // 0.9.55: какой вариант трейда показан крупно (plain | hl | banner).
+  let heroTradeKind = 'hl';
 
   function heroStyleId() {
     const active = selectedStyle();
@@ -153,39 +155,73 @@
     }
   }
 
+  function tradeTileHtml(kind, nick, crown) {
+    if (kind === 'plain') {
+      return `<div class="pv-trade pv-msg msg">
+            <span class="pv-author msg-author author-styled">${escapeHtml(nick)}</span>
+            <span class="pv-text">Куплю неона за 2 фроста! Пишите в трейд-чат.</span>
+          </div>`;
+    }
+    if (kind === 'hl') {
+      return `<div class="pv-trade pv-msg msg msg-trade-hl">
+            <span class="msg-trade-hl-chip">Трейд</span>
+            <span class="msg-trade-hl-crown" aria-hidden="true">${crown}</span>
+            <span class="pv-author msg-author author-styled">${escapeHtml(nick)}</span>
+            <span class="pv-text">Куплю неона за 2 фроста! Пишите в трейд-чат.</span>
+          </div>`;
+    }
+    if (kind === 'banner') {
+      return `<div class="pv-banner-stage">
+            <div class="chat-enter-banner pv-banner visible">
+              <span class="chat-enter-crown" aria-hidden="true">${crown}</span>
+              <span class="chat-enter-text"><strong>${escapeHtml(nick)}</strong> вошёл в трейд-чат</span>
+            </div>
+          </div>`;
+    }
+    return '';
+  }
+
   function renderTradeHighlight(body, foot) {
     const title = $('shopPreviewTitle');
     if (title) title.textContent = 'Выделение трейда + анонс входа';
     const nick = (state().profile && state().profile.displayName) || 'Твой ник';
     const crown = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l1.5-9 4.5 3 3-6 3 6 4.5-3L21 17z"/><path d="M3 17h18v3H3z"/></svg>';
+    const heroKind = ['plain', 'hl', 'banner'].includes(heroTradeKind) ? heroTradeKind : 'hl';
     body.innerHTML = `
-      <p class="pv-lead">Слева обычный трейд, справа — твой с «Выделением»: его видят все участники чата.</p>
-      <div class="pv-compare">
-        <div class="pv-compare-col">
-          <div class="pv-caption">Обычный трейд</div>
-          <div class="pv-trade pv-msg msg">
-            <span class="pv-author msg-author author-styled">${escapeHtml(nick)}</span>
-            <span class="pv-text">Куплю неона за 2 фроста! Пишите в трейд-чат.</span>
-          </div>
-        </div>
-        <div class="pv-compare-col">
-          <div class="pv-caption">Выделенный трейд</div>
-          <div class="pv-trade pv-msg msg msg-trade-hl">
-            <span class="msg-trade-hl-chip">Трейд</span>
-            <span class="msg-trade-hl-crown" aria-hidden="true">${crown}</span>
-            <span class="pv-author msg-author author-styled">${escapeHtml(nick)}</span>
-            <span class="pv-text">Куплю неона за 2 фроста! Пишите в трейд-чат.</span>
-          </div>
+      <div class="pv-hero">
+        <div class="pv-hero-caption">Предпросмотр</div>
+        <div class="pv-hero-stage" data-hero-stage>
+          ${tradeTileHtml(heroKind, nick, crown)}
+          <span class="pv-hero-note">Жёлтая карточка с бейджем «Трейд» и короной — так сообщение видно всем участникам чата.</span>
         </div>
       </div>
-      <div class="pv-caption pv-caption--banner">Анонс входа в шапке чата</div>
-      <div class="pv-banner-stage">
-        <div class="chat-enter-banner pv-banner visible">
-          <span class="chat-enter-crown" aria-hidden="true">${crown}</span>
-          <span class="chat-enter-text"><strong>${escapeHtml(nick)}</strong> вошёл в трейд-чат</span>
+      <div class="pv-grid2" data-trade-grid>
+        <div class="pv-tile${heroKind === 'plain' ? ' is-active' : ''}" data-trade-tile="plain">
+          <span class="pv-tile-check" aria-hidden="true">✓</span>
+          <span class="pv-tile-msg">${tradeTileHtml('plain', nick, crown)}</span>
+          <span class="pv-tile-name">Обычный трейд</span>
+          <span class="pv-tile-note">без выделения — видят только те, кто смотрит канал</span>
         </div>
-      </div>
-      <p class="pv-hint">Плашка появляется у всех в шапке на несколько секунд (не чаще 1 раза в 10 минут) и не меняет высоту свёрнутого оверлея (46 px).</p>`;
+        <div class="pv-tile${heroKind === 'hl' ? ' is-active' : ''}" data-trade-tile="hl">
+          <span class="pv-tile-check" aria-hidden="true">✓</span>
+          <span class="pv-tile-msg">${tradeTileHtml('hl', nick, crown)}</span>
+          <span class="pv-tile-name">Выделенный трейд</span>
+          <span class="pv-tile-note">жёлтая рамка + корона — заметно всем</span>
+        </div>
+        <div class="pv-tile${heroKind === 'banner' ? ' is-active' : ''}" data-trade-tile="banner">
+          <span class="pv-tile-check" aria-hidden="true">✓</span>
+          <span class="pv-tile-msg">${tradeTileHtml('banner', nick, crown)}</span>
+          <span class="pv-tile-name">Анонс входа в шапке</span>
+          <span class="pv-tile-note">плашка «вошёл в трейд-чат» у всех, раз в 10 минут</span>
+        </div>
+        <div class="pv-tile pv-tile--static">
+          <span class="pv-tile-msg pv-tile-msg--note">
+            <span class="pv-hint-inline">Плашка видна всем в шапке и не меняет высоту свёрнутого оверлея (46 px).</span>
+          </span>
+          <span class="pv-tile-name">Всегда включено</span>
+          <span class="pv-tile-note">покупка постоянная, без подписки</span>
+        </div>
+      </div>`;
     if (foot) {
       foot.hidden = true;
       foot.innerHTML = '';
@@ -216,6 +252,7 @@
   function closePreview() {
     const modal = $('shopPreviewModal');
     heroStyle = null;
+    heroTradeKind = 'hl';
     if (!modal) return;
     modal.hidden = true;
     modal.classList.remove('open', 'visible');
@@ -272,6 +309,13 @@
         const tile = start.closest('[data-tile-style]');
         if (tile) {
           heroStyle = tile.getAttribute('data-tile-style');
+          rerenderIfOpen();
+          return;
+        }
+        // 0.9.55: плитки трейд-предпросмотра (обычный / выделенный / анонс входа).
+        const tradeTile = start.closest('[data-trade-tile]');
+        if (tradeTile && openKind === 'trade_highlight') {
+          heroTradeKind = tradeTile.getAttribute('data-trade-tile');
           rerenderIfOpen();
           return;
         }

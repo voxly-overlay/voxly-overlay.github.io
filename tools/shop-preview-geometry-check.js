@@ -162,12 +162,18 @@ function waitForPort(ms) {
       const heroText = await evalExpr('(document.querySelector(".pv-hero-msg .msg-text") || {}).textContent || ""');
       check('[nick] hero message text is visible next to the badge', /привет, куплю неона/.test(heroText), JSON.stringify(heroText));
     } else {
-      const cols = await evalExpr('document.querySelectorAll(".pv-compare-col").length');
-      check('[trade] comparison has 2 columns', cols === 2, 'cols=' + cols);
+      // 0.9.55: трейд-предпросмотр по образцу эксклюзивных стилей —
+      // hero-сцена + сетка плиток, без текстового лида и без колонок сравнения.
+      const lead = await evalExpr('document.querySelectorAll(".pv-lead").length');
+      check('[trade] no lead paragraph', lead === 0, 'lead=' + lead);
+      const hero = await evalExpr('document.querySelectorAll(".pv-hero-stage .msg-trade-hl").length');
+      check('[trade] hero shows the highlighted trade', hero === 1, 'hero=' + hero);
+      const tiles = await evalExpr('document.querySelectorAll(".pv-tile[data-trade-tile]").length');
+      check('[trade] 3 selectable tiles in the grid', tiles === 3, 'tiles=' + tiles);
       const crown = await evalExpr('document.querySelectorAll(".msg-trade-hl-crown").length');
       check('[trade] crown badge present', crown >= 1, 'crown=' + crown);
       const banner = await evalExpr('document.querySelectorAll(".chat-enter-banner").length');
-      check('[trade] enter banner present', banner === 1, 'banner=' + banner);
+      check('[trade] enter banner present', banner >= 1, 'banner=' + banner);
       check('[trade] body keeps no scrollbar (sh<=ch)', geo.bodyOverflow && geo.bodyOverflow.sh <= geo.bodyOverflow.ch + 0.5, JSON.stringify(geo.bodyOverflow));
     }
     if (name === 'nick') {
