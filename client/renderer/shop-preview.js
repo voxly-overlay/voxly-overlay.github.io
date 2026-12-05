@@ -157,7 +157,6 @@
     if (kind === 'hl') {
       return [
         '<div class="pv-trade pv-msg msg msg-trade-hl">',
-        '  <span class="msg-trade-hl-chip">ТРЕЙД 👑</span>',
         '  <span class="msg-trade-hl-crown" aria-hidden="true">' + crown + '</span>',
         '  <span class="pv-author msg-author author-styled"><i class="msg-author-text">' + escapeHtml(nick) + '</i></span>',
         '  <span class="pv-text">Куплю неона за 2 фроста! Пишите в трейд-чат.</span>',
@@ -209,25 +208,19 @@
       '<div class="pv-hero">',
       '  <div class="pv-hero-caption">Твой трейд в чате</div>',
       '  <div class="pv-hero-stage pv-hero-stage--trade" data-hero-stage>' + tradeCardHtml('hl', nick, crown) + '</div>',
-      '  <div class="pv-hero-note">В бейдже «ТРЕЙД» — ник из чата, золотая волна по пузырю и искры вокруг.</div>',
+      '  <div class="pv-hero-note">В бейдже трейда — ник из чата, золотая волна по пузырю и искры вокруг.</div>',
       '</div>',
       '<div class="pv-caption pv-caption--banner">Анонс входа в шапке</div>',
-      '<div class="pv-trade-pair" data-trade-pair>',
-      '  <div class="pv-trade-slot" data-trade-card="banner">',
-      '    <span class="pv-trade-slot-label">Без покупки</span>',
-      '    <div class="pv-trade-slot-stage pv-banner-stage">' + tradeCardHtml('banner', nick, crown) + '</div>',
-      '  </div>',
-      '  <div class="pv-trade-slot pv-trade-slot--on" data-trade-card="banner-on">',
-      '    <span class="pv-trade-slot-label">Выделение трейда</span>',
-      '    <div class="pv-trade-slot-stage pv-banner-stage">' + tradeCardHtml('banner', nick, crown) + '</div>',
-      '  </div>',
+      '<div class="pv-banner-solo" data-trade-card="banner-on">',
+      '  <div class="pv-hero-stage pv-banner-solo-stage">' + tradeCardHtml('banner', nick, crown) + '</div>',
+      '  <div class="pv-hero-note">При входе в комнату в шапке чата появляется золотая плашка с твоим ником.</div>',
       '</div>'
     ].join('');
     if (foot) {
       foot.hidden = false;
       foot.innerHTML = owned
         ? '<span class="pv-foot-note">Выделение трейда активно: любой твой трейд в чате подсвечен, ник в анонсе входа переливается золотом.</span>'
-        : '<span class="pv-foot-note">Так твой трейд и анонс входа выглядят после покупки «Выделения трейда в чате».</span>' +
+        : '<span class="pv-foot-note">Так твой трейд и анонс входа выглядят после покупки «Выделение трейда + анонс входа».</span>' +
           '<button type="button" class="shop-btn shop-btn-primary pv-apply" data-preview-buy="trade-highlight">Купить за 990 VC</button>';
     }
   }

@@ -3525,23 +3525,7 @@ body {
   0% { background-position: 0% 50%, 0% 50%; }
   100% { background-position: 200% 50%, 100% 50%; }
 }
-.msg-trade-hl-chip {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border-radius: 5px;
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  background: linear-gradient(90deg, #fbbf24, #fde047, #38bdf8);
-  background-size: 200% 100%;
-  color: #0b1020;
-  animation: voxly-trade-chip-sheen 3s linear infinite;
-}
-@keyframes voxly-trade-chip-sheen {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
-}
+/* 0.9.59: чип «ТРЕЙД» удалён (пузырь выделяется фоном, слово не дублируется). */
 
 /* Живое золотое свечение рамки + восходящие золотые искорки в .fx */
 .msg.msg-trade-hl::before {
@@ -3655,11 +3639,11 @@ body {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.24s ease, transform 0.24s ease;
-  -webkit-mask:
-    linear-gradient(#fff 0 0) padding-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+  /* 0.9.59: раньше здесь стояла двухслойная маска
+     (linear-gradient(#fff 0 0) padding-box + linear-gradient(#fff 0 0),
+     mask-composite: exclude) ради «золотой рамки». В Electron она режет
+     заливку капсулы целиком — включая текст и корону: плашка выходит пустым
+     контуром. Рамку даёт внешний box-shadow, заливку — background. */
   animation: voxly-enter-border-flow 4s linear infinite;
 }
 @keyframes voxly-enter-border-flow {
@@ -3676,19 +3660,17 @@ body {
   100% { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 
-/* Переливающийся золотой градиент текста ника */
+/* 0.9.59: ник в капсуле — явный золотой цвет вместо background-clip: text.
+   Капсула .chat-enter-banner держит mask + mask-composite: exclude и анимированный
+   двухслойный background; вместе с transform (translateX) это ломало
+   -webkit-background-clip: text в Electron — текст выходил прозрачным, видна
+   была только золотая рамка. Явный цвет + text-shadow рендерится всегда. */
 .chat-enter-banner .chat-enter-text strong {
-  background-image: linear-gradient(96deg,
-    #a16207 0%, #fde68a 18%, #fffbe6 32%, #fbbf24 48%,
-    #b45309 62%, #fde68a 80%, #a16207 100%
-  );
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 1px 0 rgba(120, 70, 0, 0.85)) drop-shadow(0 0 6px rgba(251, 191, 36, 0.45));
-  animation: voxly-enter-nick-gold 4.6s linear infinite;
+  color: #fff6d6;
+  -webkit-text-fill-color: currentColor;
+  background: none;
   font-weight: 800;
+  text-shadow: 0 1px 0 rgba(120, 70, 0, 0.85), 0 0 6px rgba(251, 191, 36, 0.55);
 }
 @keyframes voxly-enter-nick-gold {
   0% { background-position: 0% 50%; }
@@ -3703,7 +3685,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .msg.msg-trade-hl,
   .msg.msg-trade-hl::before,
-  .msg-trade-hl-chip,
   .msg.msg-trade-hl .fx-spark i,
   .msg.msg-trade-hl .msg-author-text,
   .chat-enter-banner,

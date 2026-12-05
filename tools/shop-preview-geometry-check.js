@@ -170,25 +170,28 @@ function waitForPort(ms) {
       check('[trade] hero shows the highlighted trade exactly once', hero === 1, 'hero=' + hero);
       const hlEverywhere = await evalExpr('document.querySelectorAll(".msg-trade-hl").length');
       check('[trade] highlighted card not duplicated', hlEverywhere === 1, 'hl=' + hlEverywhere);
-      const cards = await evalExpr('document.querySelectorAll(".pv-trade-pair .pv-trade-slot").length');
-      check('[trade] 2 cards side by side', cards === 2, 'cards=' + cards);
-      const plain = await evalExpr('document.querySelectorAll(".pv-trade .msg:not(.msg-trade-hl)").length');
-      check('[trade] plain trade card removed', plain === 0, 'plain=' + plain);
-      const pair = await evalExpr('(() => { const r = [...document.querySelectorAll(".pv-trade-pair .pv-trade-slot")].map(e => Math.round(e.getBoundingClientRect().height)); return r; })()');
-      check('[trade] cards have equal height', pair.length === 2 && pair[0] === pair[1], JSON.stringify(pair));
+      // 0.9.59: одноколоночная секция — один широкий блок с капсулой анонса.
+      const pair = await evalExpr('document.querySelectorAll(".pv-trade-pair, .pv-trade-slot, .pv-trade-slot-label").length');
+      check('[trade] old two-column compare section removed', pair === 0, 'leftovers=' + pair);
+      const solo = await evalExpr('document.querySelectorAll(".pv-banner-solo .chat-enter-banner").length');
+      check('[trade] single banner capsule in a solo block', solo === 1, 'solo=' + solo);
+      const soloNote = await evalExpr('(document.querySelector(".pv-banner-solo .pv-hero-note") || {}).textContent || ""');
+      check('[trade] banner note explains the header plaque', /При входе в комнату в шапке чата/.test(soloNote), JSON.stringify(soloNote));
+      const soloWidth = await evalExpr('(() => { const s = document.querySelector(".pv-banner-solo-stage"); const h = document.querySelector(".pv-hero-stage--trade"); if (!s || !h) return null; return [Math.round(s.getBoundingClientRect().width), Math.round(h.getBoundingClientRect().width)]; })()');
+      check('[trade] banner stage is as wide as the trade hero', Array.isArray(soloWidth) && Math.abs(soloWidth[0] - soloWidth[1]) <= 2, JSON.stringify(soloWidth));
       const crown = await evalExpr('document.querySelectorAll(".msg-trade-hl-crown").length');
       check('[trade] crown badge present', crown >= 1, 'crown=' + crown);
       const banner = await evalExpr('document.querySelectorAll(".chat-enter-banner").length');
-      check('[trade] 2 enter banners (before/after)', banner === 2, 'banner=' + banner);
+      check('[trade] exactly one enter banner', banner === 1, 'banner=' + banner);
       // Реальный ник вместо «Твой ник» и живой текст внутри капсулы анонса.
       const nickProbe = await evalExpr(`(() => {
         const texts = [...document.querySelectorAll('.chat-enter-banner .chat-enter-text')];
         const bad = texts.filter((el) => el.textContent.includes('Твой ник'));
         return { count: texts.length, bad: bad.length };
       })()`);
-      check('[trade] no placeholder nick in banners', nickProbe.count === 2 && nickProbe.bad === 0, JSON.stringify(nickProbe));
+      check('[trade] no placeholder nick in banners', nickProbe.count === 1 && nickProbe.bad === 0, JSON.stringify(nickProbe));
       const capGeo = await evalExpr(`(() => {
-        const caps = [...document.querySelectorAll('.pv-trade-slot .chat-enter-banner')];
+        const caps = [...document.querySelectorAll('.pv-banner-solo .chat-enter-banner')];
         return caps.map((cap) => {
           const r = cap.getBoundingClientRect();
           const t = cap.querySelector('.chat-enter-text');
@@ -210,7 +213,7 @@ function waitForPort(ms) {
           };
         });
       })()`);
-      check('[trade] banner capsule has non-zero size', capGeo.length === 2 && capGeo.every((c) => c.capW > 20 && c.capH > 10), JSON.stringify(capGeo));
+      check('[trade] banner capsule has non-zero size', capGeo.length === 1 && capGeo.every((c) => c.capW > 20 && c.capH > 10), JSON.stringify(capGeo));
       check('[trade] banner text has non-zero box', capGeo.every((c) => c.textW > 10 && c.textH > 8), JSON.stringify(capGeo));
       check('[trade] banner text carries the nick', capGeo.every((c) => /вошёл в трейд-чат/.test(c.text) && c.text.length > 20), JSON.stringify(capGeo));
       check('[trade] banner text is not overlapped', capGeo.every((c) => c.overlap === false), JSON.stringify(capGeo));

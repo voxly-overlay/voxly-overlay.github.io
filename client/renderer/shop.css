@@ -1385,18 +1385,7 @@ body {
   100% { background-position: 200% 50%, 100% 50%; }
 }
 
-.msg-trade-hl-chip {
-  flex: 0 0 auto; padding: 1px 6px; border-radius: 5px; font-size: 8.5px; font-weight: 800;
-  letter-spacing: 0.4px; text-transform: uppercase;
-  background: linear-gradient(90deg, #fbbf24, #fde047, #38bdf8);
-  background-size: 200% 100%;
-  color: #0b1020;
-  animation: voxly-trade-chip-sheen 3s linear infinite;
-}
-@keyframes voxly-trade-chip-sheen {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
-}
+/* 0.9.59: чип «ТРЕЙД» удалён вместе с .msg-trade-hl-chip в style.css. */
 
 /* Живое золотое свечение рамки */
 .pv-msg.msg-trade-hl::before {
@@ -1496,11 +1485,6 @@ body {
   font-size: 10.5px; color: #fef3c7; white-space: nowrap; overflow: hidden;
   opacity: 1;
   pointer-events: none;
-  -webkit-mask:
-    linear-gradient(#fff 0 0) padding-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
   animation: voxly-enter-border-flow 4s linear infinite;
 }
 @keyframes voxly-enter-border-flow {
@@ -1511,17 +1495,39 @@ body {
 .chat-enter-crown { display: inline-flex; width: 14px; height: 14px; color: #fbbf24; flex: 0 0 auto; }
 .chat-enter-crown svg { width: 100%; height: 100%; fill: currentColor; }
 .chat-enter-text { overflow: hidden; text-overflow: ellipsis; }
+/* 0.9.59: текст капсулы анонса входа — явный цвет, без background-clip: text.
+   Градиентный .msg-author-text внутри капсулы невидим в Electron: предок
+   .chat-enter-banner имеет mask/mask-composite + animated background, а превью
+   ещё и transform — цепочка paint-контекстов съедала clip: text (остаётся
+   прозрачный текст на тёмном фоне). Явный #ffe699 + text-shadow гарантированно. */
+.chat-enter-banner,
+.chat-enter-banner .chat-enter-text { color: #ffe699; }
+.chat-enter-banner .chat-enter-text strong,
+.chat-enter-banner .chat-enter-text strong .msg-author-text,
+.chat-enter-banner .chat-enter-text .msg-author-text {
+  background: none;
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentColor;
+  color: #fff6d6;
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(120, 70, 0, 0.85), 0 0 6px rgba(251, 191, 36, 0.55);
+  filter: none;
+  animation: none;
+}
+/* Одноколоночная секция «Анонс входа в шапке»: широкий блок как hero трейда. */
+.pv-banner-solo { display: flex; flex-direction: column; gap: 6px; }
+.pv-banner-solo-stage { align-items: center; justify-content: center; text-align: center; }
+.pv-banner-solo-stage .chat-enter-banner,
+.pv-banner-solo-stage .chat-enter-banner.is-preview {
+  position: static;
+  transform: none;
+  opacity: 1;
+  margin: 0 auto;
+  max-width: 100%;
+}
 .chat-enter-text strong {
-  background-image: linear-gradient(96deg,
-    #a16207 0%, #fde68a 18%, #fffbe6 32%, #fbbf24 48%,
-    #b45309 62%, #fde68a 80%, #a16207 100%
-  );
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 1px 0 rgba(120, 70, 0, 0.85)) drop-shadow(0 0 6px rgba(251, 191, 36, 0.45));
-  animation: voxly-enter-nick-gold 4.6s linear infinite;
   font-weight: 800;
 }
 @keyframes voxly-enter-nick-gold {
@@ -1533,7 +1539,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .pv-msg.msg-trade-hl,
   .pv-msg.msg-trade-hl::before,
-  .msg-trade-hl-chip,
   .pv-msg.msg-trade-hl .fx-spark i,
   .pv-msg.msg-trade-hl .msg-author-text,
   .chat-enter-banner,

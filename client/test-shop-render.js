@@ -460,13 +460,13 @@ function flush(ms = 25) {
       const body = run.els.get('shopPreviewBody').innerHTML;
       assert.ok(body.includes('msg-trade-hl'), 'trade highlight demo missing');
       assert.ok(body.includes('chat-enter-banner'), 'enter banner demo missing');
-      // 0.9.55: только визуальные блоки — hero + две карточки рядом, без текста.
+      // 0.9.59: hero-трейд + ОДИН широкий блок анонса входа (без колонок сравнения).
       assert.ok(body.includes('pv-hero-stage'), 'hero preview missing');
-      assert.ok((body.match(/data-trade-card=/g) || []).length === 2, 'expected 2 trade cards');
-      assert.ok(body.includes('data-trade-pair'), 'pair grid missing');
+      assert.ok((body.match(/data-trade-card=/g) || []).length === 1, 'expected 1 banner card');
+      assert.ok(body.includes('data-trade-card'), 'banner solo block missing');
       assert.ok(!body.includes('Обычный трейд'), 'plain trade caption must be removed');
       assert.ok(!body.includes('Выделенный трейд'), 'highlighted trade caption must be removed');
-      assert.ok(body.includes('msg-trade-hl-chip'), 'trade badge missing in the highlight demo');
+      assert.ok(!body.includes('msg-trade-hl-chip'), '«ТРЕЙД» chip must be removed from the highlight demo');
       assert.ok(body.includes('msg-trade-hl-crown'), 'crown badge missing in the highlight demo');
       assert.ok(body.includes('вошёл в трейд-чат'), 'enter banner text missing');
     });

@@ -265,11 +265,9 @@ function renderMessages() {
       // 0.9.50: «Выделение трейда» — яркий золотисто-голографический фон.
       // Флаг ставит сервер (channel === 'trade' + купленное улучшение).
       if (message.tradeHighlight === true) {
+        // 0.9.59: чип «Трейд» убран — он повторял слово «трейд» в каждом
+        // сообщении и спорил с золотой волной пузыря. Выделение видно по фону.
         row.classList.add('msg-trade-hl');
-        const hlChip = document.createElement('span');
-        hlChip.className = 'msg-trade-hl-chip';
-        hlChip.textContent = 'Трейд';
-        row.appendChild(hlChip);
       }
 
       // «Охота за петом»: подсветка сообщений с отслеживаемым предметом.

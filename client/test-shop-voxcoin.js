@@ -373,11 +373,10 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       const body = preview.els.get('shopPreviewBody').innerHTML;
       assert.ok(body.includes('msg-trade-hl'), 'highlight bubble missing');
       assert.ok(body.includes('chat-enter-banner'), 'enter banner missing');
-      // 0.9.55: только визуальные блоки — hero + 2 карточки, без пояснений и обычного трейда.
-      assert.ok(!body.includes('Обычный трейд'), 'plain trade caption must be removed');
-      assert.ok(!body.includes('Выделенный трейд'), 'highlighted trade caption must be removed');
-      assert.ok(!body.includes('46 px'), 'technical 46px note must be removed');
-      assert.ok((body.match(/data-trade-card=/g) || []).length === 2, 'expected 2 trade cards');
+      // 0.9.59: hero-трейд + один широкий блок анонса входа, без колонок сравнения.
+      assert.ok(!body.includes('Без покупки'), '«Без покупки» column must be removed');
+      assert.ok(!body.includes('msg-trade-hl-chip'), '«ТРЕЙД» chip must be removed');
+      assert.ok((body.match(/data-trade-card=/g) || []).length === 1, 'expected 1 banner card');
       assert.ok(body.includes('msg-trade-hl-crown'), 'crown badge missing');
       assert.ok(body.includes('вошёл в трейд-чат'), 'enter banner text missing');
       assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Выделение трейда + анонс входа',
