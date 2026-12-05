@@ -405,7 +405,7 @@ assertMatch(css, /\.holo-btn\.settings:hover \{[\s\S]{0,300}rotate\(30deg\);/, '
 assertMatch(css, /\.orb \{[\s\S]{0,240}animation: orb-pulse 2s/, '0.9.33: the status dot pulses');
 assertMatch(css, /\.holo-sep,[\s\S]{0,120}\.holo-divider \{[\s\S]{0,200}background: #27272a;/, '0.9.33: counters are split by 1 px #27272a separators');
 assertMatch(css, /\.holo-title \{[\s\S]{0,700}-webkit-background-clip: text;/, '0.9.32: the Voxly wordmark is a gradient');
-assertMatch(appJs, /\$\('btnShop'\)\.addEventListener\('click', openTraderModal\)/, '0.9.32: the shop button opens the subscription/VIP modal');
+assertMatch(appJs, /\$\('btnShop'\)\.addEventListener\('click', openShopWindow\)/, '0.9.46: the shop button opens the separate shop window');
 assertMatch(appJs, /function updateTraderButton\(\) \{[\s\S]{0,300}\$\('btnShop'\)/, '0.9.32: VIP status is mirrored onto the shop button');
 
 // 2) Discord — в нижнем футере, не в шапке; высоты учитывают футер.

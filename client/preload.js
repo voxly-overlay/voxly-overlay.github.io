@@ -151,6 +151,15 @@ contextBridge.exposeInMainWorld('chatAPI', {
   setFrameStyle: (frameStyle) => emitWithAck('set_frame_style', { frameStyle }),
   getReferralStatus: () => emitWithAck('referral_status', {}),
   reportPlaytime: (seconds) => emitWithAck('referral_playtime', { seconds }),
+  // 0.9.46: окно «Магазин Voxly» — отдельный BrowserWindow.
+  toggleShop: () => ipcRenderer.send('shop:toggle'),
+  syncShop: (payload) => ipcRenderer.send('shop:sync', payload),
+  onShopState: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on('shop:window-state', handler);
+    return () => ipcRenderer.removeListener('shop:window-state', handler);
+  },
   disconnect: () => {
     if (socket) socket.disconnect();
   },
@@ -233,3 +242,67 @@ ipcRenderer.on('auto-scan:result', (_event, data) => dispatchAll(autoScanResultL
 ipcRenderer.on('update_available', (_event, data) => dispatchAll(updateListeners.available, data));
 ipcRenderer.on('update_progress', (_event, data) => dispatchAll(updateListeners.progress, data));
 ipcRenderer.on('update_error', (_event, data) => dispatchAll(updateListeners.error, data));
+/* ===== 0.9.46: отдельное окно «Магазин Voxly» =============================
+   Отдельный мост shopAPI — оверлейный chatAPI не меняется. Сокет здесь
+   ПОДКЛЮЧАЕТСЯ (без него activate_trader / referral_status недоступны), но
+   auth собирает главный процесс и отдаёт его через shop:bootstrap, чтобы
+   HWID/ник совпадали с основным окном. */
+const shopTraderListeners = new Set();
+const shopReferralListeners = new Set();
+
+const shopReady = (async () => {
+  const bootstrap = await ipcRenderer.invoke('shop:bootstrap');
+  const auth = (bootstrap && bootstrap.auth) || {};
+  ensureSocket(auth).connect();
+  return auth;
+})();
+
+contextBridge.exposeInMainWorld('shopAPI', {
+  getState: () => ipcRenderer.invoke('shop:get-state'),
+  close: () => ipcRenderer.send('shop:close'),
+  getServerUrl: () => SERVER_URL,
+  activateTrader: async (payload) => {
+    await shopReady;
+    return emitWithAck('activate_trader', payload);
+  },
+  applyReferral: async (payload) => {
+    await shopReady;
+    const hwid = (socket && socket.auth && socket.auth.hwid) || '';
+    try {
+      const response = await fetch(`${SERVER_URL}/api/referral/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'tuna-skip-browser-warning': '1' },
+        body: JSON.stringify({ hwid, code: payload && payload.code })
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body.ok) {
+        return { ok: false, code: body.code || 'REJECTED', reason: body.reason || 'Код не принят.' };
+      }
+      return { ok: true, status: body.status || null };
+    } catch (err) {
+      return { ok: false, code: 'NETWORK', reason: 'Ошибка связи с сервером.' };
+    }
+  },
+  onTraderStatus: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    shopTraderListeners.add(callback);
+    return () => shopTraderListeners.delete(callback);
+  },
+  onReferralStatus: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    shopReferralListeners.add(callback);
+    return () => shopReferralListeners.delete(callback);
+  }
+});
+
+ipcRenderer.on('shop:trader-status', (_event, status) => {
+  for (const callback of [...shopTraderListeners]) {
+    try { callback(status); } catch (err) { console.error('[shop:trader]', err); }
+  }
+});
+
+ipcRenderer.on('shop:referral-status', (_event, status) => {
+  for (const callback of [...shopReferralListeners]) {
+    try { callback(status); } catch (err) { console.error('[shop:referral]', err); }
+  }
+});

@@ -1364,40 +1364,63 @@ function applyTraderStatus(status) {
   // 0.9.20: авто-сканер живёт только у VIP на вкладке WFL. Смена статуса —
   // единственная причина, по которой цикл в main гасится снаружи рендера.
   syncAutoScan();
-  if ($('traderModal').classList.contains('open')) renderTraderModal();
+  const traderModal = $('traderModal');
+  if (traderModal && traderModal.classList.contains('open')) renderTraderModal();
   renderFramePicker();
   syncSettingsModal();
+  // 0.9.46: окно магазина подписано на изменения статуса отдельно.
+  syncShopWindow();
 }
 
-function openTraderModal() {
-  if (state.collapsed) {
-    // Развёрнутый оверлей нужен, чтобы модальное окно поместилось в окно.
-    window.chatAPI.toggleCollapse();
-    setTimeout(openTraderModal, 160);
-    return;
-  }
-  // 0.9.33: подсветка кнопки «Магазин» загорается на время открытого окна.
-  $('btnShop').classList.add('is-open');
+/* ===== 0.9.46: отдельное окно «Магазин Voxly» =============================
+   #btnShop больше не открывает модалку внутри 384-px оверлея: главный процесс
+   создаёт центрированное окно 760×540. Здесь — только синхронизация состояния
+   (статус VIP, реферальный код, auth сокета) и подсветка кнопки. */
 
-  setTraderHint('', false);
-  renderTraderModal();
-  renderFramePicker();
-  setFrameHint('', false);
-  setReferralHint('', false);
-  $('traderModal').classList.add('open');
-  if (!state.trader.isTrader) $('traderKeyInput').focus();
+function syncShopWindow() {
+  if (!window.chatAPI || typeof window.chatAPI.syncShop !== 'function') return;
+  const referral = state.referral && typeof state.referral === 'object'
+    ? {
+      referralCode: state.referral.referralCode || null,
+      progress: Number(state.referral.progress) || 0,
+      invitedCount: Number(state.referral.invitedCount) || 0,
+      qualifiedCount: Number(state.referral.qualifiedCount) || 0,
+      friendsPerReward: Number(state.referral.friendsPerReward) || 3,
+      rewardHours: Number(state.referral.rewardHours) || 24
+    }
+    : null;
+  window.chatAPI.syncShop({
+    auth: buildAuth(),
+    trader: { ...state.trader },
+    referral
+  });
+}
+
+function openShopWindow() {
+  // Свёрнутый оверлей не мешает магазину, но подсветка кнопки должна быть
+  // видна: разворачиваем капсулу так же, как делали модалки.
+  if (state.collapsed) window.chatAPI.toggleCollapse();
+  syncShopWindow();
+  window.chatAPI.toggleShop();
   if (state.connected) {
     window.chatAPI.getTraderStatus()
       .then((result) => {
         if (result && result.ok && result.status) applyTraderStatus(result.status);
       })
-      .catch((err) => console.error('[trader:status]', err));
+      .catch((err) => console.error('[shop:trader-status]', err));
     window.chatAPI.getReferralStatus()
       .then((result) => {
         if (result && result.ok !== false) applyReferralStatus(result);
       })
-      .catch((err) => console.error('[referral:status]', err));
+      .catch((err) => console.error('[shop:referral-status]', err));
   }
+}
+
+function setShopButtonOpen(open) {
+  const button = $('btnShop');
+  if (!button) return;
+  button.classList.toggle('is-open', open === true);
+  button.setAttribute('aria-expanded', open === true ? 'true' : 'false');
 }
 
 function openDiscordInvite() {
@@ -2088,7 +2111,10 @@ function bindUi() {
   // 0.9.31: хоткей снят — скан запускается только кнопкой «⚡ Автоскан».
 
   $('btnDiscord').addEventListener('click', openDiscordInvite);
-  $('btnShop').addEventListener('click', openTraderModal);
+  $('btnShop').addEventListener('click', openShopWindow);
+  if (typeof window.chatAPI.onShopState === 'function') {
+    window.chatAPI.onShopState((stateMsg) => setShopButtonOpen(stateMsg && stateMsg.open === true));
+  }
   $('btnCloseTrader').addEventListener('click', closeTraderModal);
   $('btnSettings').addEventListener('click', openSettingsModal);
   $('btnCloseSettings').addEventListener('click', closeSettingsModal);

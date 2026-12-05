@@ -114,6 +114,13 @@ const BLOCKED_KEY_CODES = new Set([
   'Ctrl+U',
 ]);
 let mainWindow = null;
+// 0.9.46: отдельное центрированное окно «Магазин Voxly» (singleton).
+let shopWindow = null;
+// Последний известный снимок для нового окна магазина (обновляется из рендера).
+let shopSnapshot = { trader: null, referral: null };
+// Auth активной сокет-сессии рендера (нужен, чтобы магазин подключался тем же
+// HWID/ником, что и оверлей, и не открывал «второго» игрока на сервере).
+let activeAuth = null;
 let tray = null;
 let autostartEnabled = false;
 let logWatcher = null;
@@ -158,6 +165,115 @@ let updatePollTimer = null;
 
 function send(e, t) {
   mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(e, t);
+}
+
+/* ===== 0.9.46: окно Магазина ==============================================
+   Отдельный BrowserWindow 760×540 по центру активного экрана, тот же уровень
+   «поверх игры», что и оверлей. Singleton: повторный клик по #btnShop только
+   фокусирует. Геометрия основного окна (384 px) не меняется. */
+
+const SHOP_WIDTH = 760;
+const SHOP_HEIGHT = 540;
+// Запас под панель задач / DPI: окно всегда влезает в workArea.
+const SHOP_MIN_MARGIN = 24;
+
+function sendToShop(channel, payload) {
+  if (shopWindow && !shopWindow.isDestroyed()) shopWindow.webContents.send(channel, payload);
+}
+
+function resolveShopBounds(screenModule, display) {
+  const target = display || screenModule.getPrimaryDisplay();
+  const work = target.workAreaSize || { width: 1280, height: 720 };
+  const width = Math.min(SHOP_WIDTH, Math.max(320, work.width - SHOP_MIN_MARGIN));
+  const height = Math.min(SHOP_HEIGHT, Math.max(320, work.height - SHOP_MIN_MARGIN));
+  const origin = target.workArea || { x: 0, y: 0, width: work.width, height: work.height };
+  const x = Math.round(origin.x + (origin.width - width) / 2);
+  const y = Math.round(origin.y + (origin.height - height) / 2);
+  return { x, y, width, height };
+}
+
+function notifyShopState(open) {
+  send('shop:window-state', { open: open === true });
+}
+
+function createShopWindow() {
+  const { screen } = require('electron');
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor) || screen.getPrimaryDisplay();
+  const bounds = resolveShopBounds(screen, display);
+  const locked = isDevToolsLocked(app.isPackaged, DEVTOOLS_ALLOWED);
+
+  shopWindow = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    webPreferences: hardenWebPreferences(
+      {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        backgroundThrottling: false
+      },
+      locked
+    )
+  });
+
+  shopWindow.setMenuBarVisibility(false);
+  shopWindow.setAlwaysOnTop(true, 'screen-saver');
+  shopWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  shopWindow.loadFile(path.join(__dirname, 'renderer', 'shop.html'));
+
+  shopWindow.once('ready-to-show', () => {
+    if (!shopWindow || shopWindow.isDestroyed()) return;
+    shopWindow.show();
+    shopWindow.focus();
+    notifyShopState(true);
+  });
+
+  shopWindow.on('blur', () => {
+    if (!shopWindow || shopWindow.isDestroyed()) return;
+    // Магазин живёт поверх игры; по фокусу не закрываем — только при клике по
+    // крестику / Esc. Раньше скрытие по blur ломало ввод кода.
+  });
+
+  shopWindow.on('closed', () => {
+    shopWindow = null;
+    notifyShopState(false);
+  });
+
+  return shopWindow;
+}
+
+function closeShopWindow() {
+  if (!shopWindow || shopWindow.isDestroyed()) {
+    shopWindow = null;
+    notifyShopState(false);
+    return;
+  }
+  shopWindow.close();
+  shopWindow = null;
+  notifyShopState(false);
+}
+
+function toggleShopWindow() {
+  if (shopWindow && !shopWindow.isDestroyed()) {
+    closeShopWindow();
+    return;
+  }
+  createShopWindow();
 }
 function isDevToolsLocked(e, t) {
   return e === !0 && t !== !0;
@@ -1070,6 +1186,8 @@ function createWindow() {
       if (!collapsed) resetIgnoreMouseEvents();
     }),
     mainWindow.on('closed', () => {
+      // 0.9.46: магазин — дочернее окно оверлея, закрывается вместе с ним.
+      closeShopWindow();
       mainWindow = null;
     }));
 }
@@ -1132,6 +1250,27 @@ const et = app.requestSingleInstanceLock();
     })
   : app.quit(),
   ipcMain.on('overlay:toggle-collapse', () => toggleCollapse()),
+  /* ===== 0.9.46: магазин ================================================= */
+  ipcMain.on('shop:toggle', () => toggleShopWindow()),
+  ipcMain.on('shop:close', () => closeShopWindow()),
+  // Рендер оверлея присылает auth/снимок статуса — магазин берёт их отсюда.
+  ipcMain.on('shop:sync', (_e, payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    if (payload.auth && typeof payload.auth === 'object') activeAuth = payload.auth;
+    if (payload.trader !== undefined) {
+      shopSnapshot.trader = payload.trader;
+      sendToShop('shop:trader-status', payload.trader);
+    }
+    if (payload.referral !== undefined) {
+      shopSnapshot.referral = payload.referral;
+      sendToShop('shop:referral-status', payload.referral);
+    }
+  }),
+  ipcMain.handle('shop:bootstrap', () => ({ auth: activeAuth })),
+  ipcMain.handle('shop:get-state', () => ({
+    trader: shopSnapshot.trader,
+    referral: shopSnapshot.referral
+  })),
   // 0.9.45: click-through свёрнутой капсулы. Рендер присылает «курсор над
   // .overlay-header» (ignore=false) или «курсор вне шапки» (ignore=true с
   // forward=true, чтобы mousemove продолжал доходить до рендера).
@@ -1322,6 +1461,8 @@ ipcMain.handle('scan:trade', () => {
 });
 
 app.on('will-quit', () => {
+  // 0.9.46: магазин не должен переживать основной процесс.
+  if (shopWindow && !shopWindow.isDestroyed()) shopWindow.destroy();
   if (updateTimer) {
     clearTimeout(updateTimer);
     updateTimer = null;

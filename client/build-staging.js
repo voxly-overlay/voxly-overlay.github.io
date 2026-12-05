@@ -59,6 +59,8 @@ const RENDERER_FILES = [
   // 0.9.19: фильтр «Общего Трейд-чата» (поиск по пету, сторона сделки).
   'trade-filter-core.js',
   'join-link.js',
+  // 0.9.46: каталог магазина грузится до app.js (окно shop.html берёт его же).
+  'shop-catalog.js',
   'app.js'
 ];
 

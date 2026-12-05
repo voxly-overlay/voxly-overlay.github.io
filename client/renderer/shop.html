@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;">
+  <title>Магазин Voxly</title>
+  <link rel="stylesheet" href="shop.css">
+</head>
+<body>
+  <div class="shop-holo-wrap" id="shopHoloWrap">
+    <div class="shop-shell">
+      <header class="shop-header" id="shopHeader">
+        <div class="shop-header-left">
+          <span class="holo-icon-box" aria-hidden="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+          </span>
+          <div class="shop-title-block">
+            <h1 class="shop-title">Магазин Voxly</h1>
+            <span class="shop-payment-badge">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+              <span>Оплата через FunPay — в разработке</span>
+            </span>
+          </div>
+        </div>
+        <div class="shop-header-right">
+          <div class="shop-status" id="shopStatus">
+            <span class="shop-status-label">Статус:</span>
+            <span class="shop-status-value" id="shopStatusValue">Базовый</span>
+          </div>
+          <button type="button" class="holo-btn shop-close" id="btnShopClose" title="Закрыть" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="shop-body">
+        <!-- Секция 1: подписка TRADER (VIP) -->
+        <section class="shop-section shop-section-vip" id="shopVipSection">
+          <div class="shop-vip-benefits" id="shopVipBenefits">
+            <h2 class="shop-section-title">Подписка <span class="shop-vip-tag">TRADER</span></h2>
+            <ul class="shop-benefit-list" id="shopBenefitList"><!-- рендер из shop-catalog.js --></ul>
+          </div>
+          <div class="shop-vip-plans" id="shopVipPlans"><!-- рендер из shop-catalog.js --></div>
+        </section>
+
+        <!-- Секция 2: дополнительные улучшения -->
+        <section class="shop-section shop-section-addons">
+          <h2 class="shop-section-title">Дополнительные улучшения</h2>
+          <div class="shop-addons-grid" id="shopAddonsGrid"><!-- рендер из shop-catalog.js --></div>
+        </section>
+      </main>
+
+      <footer class="shop-footer">
+        <!-- Реферальная программа -->
+        <div class="shop-panel shop-referral">
+          <div class="shop-panel-head">
+            <span class="holo-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+            </span>
+            <span class="shop-panel-title">Пригласи друзей — получи VIP бесплатно</span>
+          </div>
+          <div class="shop-referral-code-row">
+            <code class="shop-referral-code" id="shopReferralCode">VOX-······</code>
+            <button type="button" class="shop-btn shop-btn-ghost" id="btnShopCopyReferral">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+              Копировать
+            </button>
+          </div>
+          <div class="shop-referral-progress" id="shopReferralProgress">Приглашено: 0 / 3 друзей → +24 ч. VIP</div>
+        </div>
+        <!-- Активация ключа / кода друга -->
+        <div class="shop-panel shop-activation">
+          <div class="shop-panel-head">
+            <span class="holo-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+            </span>
+            <span class="shop-panel-title">Активировать ключ или код друга</span>
+          </div>
+          <div class="shop-activation-row">
+            <input type="text" class="shop-input" id="shopActivationInput" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Введи ключ с FunPay или код друга (VOX-...)">
+            <button type="button" class="shop-btn shop-btn-primary" id="btnShopApply">Применить</button>
+          </div>
+          <div class="shop-hint" id="shopActivationHint"></div>
+        </div>
+      </footer>
+    </div>
+  </div>
+  <script src="shop-catalog.js"></script>
+  <script src="shop.js"></script>
+</body>
+</html>
