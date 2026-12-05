@@ -128,8 +128,7 @@
         </div>
         <p class="panel-update-hint">
           Чтобы выпустить обновление, положите новый <code>*.exe</code> с версией в имени
-          (например <code>Roblox-RU-Chat-Overlay-Portable-0.7.0-x64.exe</code>) в папку
-          <code id="updatesDir">server/updates/</code> и нажмите «Перезагрузить список».
+          в папку <code id="updatesDir">server/updates/</code> и нажмите «Перезагрузить список».
         </p>
         <ul class="update-files" id="updateFiles"></ul>
       </section>
@@ -190,9 +189,34 @@
         </div>
       </section>
 
-      <!-- ===== 0.9.50: VoxCoin (VC) — коды пополнения ===================== -->
+      <!-- ===== 0.9.57: VoxCoin (VC) — быстрое начисление + коды пополнения ==== -->
       <section class="panel vc-panel">
         <div class="keys-head">
+          <h2>⚡ Быстрое начисление VoxCoin по нику</h2>
+          <span class="dim">Выбери игрока из списка всех известных профилей. Онлайн-игроки помечены 🟢.</span>
+        </div>
+        <div class="vc-quick-form" id="vcQuickForm">
+          <label class="vc-quick-select">
+            <span>Игрок</span>
+            <select id="vcQuickUserSelect">
+              <option value="" disabled selected>— загрузка —</option>
+            </select>
+          </label>
+          <div class="vc-quick-amounts" id="vcQuickAmounts" hidden>
+            <button type="button" class="primary" data-delta="50">+50 VC</button>
+            <button type="button" class="primary" data-delta="500">+500 VC</button>
+            <button type="button" class="primary" data-delta="1000">+1000 VC</button>
+            <button type="button" class="primary" data-delta="2500">+2500 VC</button>
+            <label class="vc-quick-custom">
+              <input type="number" id="vcQuickCustom" min="1" max="100000" step="1" placeholder="Произвольная сумма">
+              <button type="button" class="primary" id="vcQuickApply">Начислить</button>
+            </label>
+            <button type="button" class="ghost danger" id="vcQuickResetUpgrades">Сбросить апгрейды (для теста)</button>
+          </div>
+          <p class="vc-quick-info" id="vcQuickInfo" hidden></p>
+        </div>
+
+        <div class="keys-head" style="margin-top: 14px;">
           <h2>Коды VoxCoin</h2>
           <span class="pill vc-pill" id="codesPill">активных: 0 · активировано: 0</span>
         </div>
@@ -251,53 +275,35 @@
       </section>
 
       <!-- ===== 0.9.50: пользователи и балансы ============================= -->
-      <section class="panel vc-panel">
+      <section class="panel vc-panel vc-users-panel">
         <div class="keys-head">
           <h2>Пользователи и балансы</h2>
-          <input type="search" id="vcUserSearch" placeholder="Ник / ID / HWID" autocomplete="off">
+          <span class="pill" id="vcUsersCount">0 / 0</span>
         </div>
-        <div class="table-wrap">
-          <table>
+        <div class="users-toolbar">
+          <input type="search" id="vcUserSearch" class="users-search" placeholder="Поиск: ник, ID или HWID" autocomplete="off">
+          <div class="vc-filters users-filters" id="vcUserFilters">
+            <button type="button" class="vc-filter active" data-sort="active">Активные сверху</button>
+            <button type="button" class="vc-filter" data-sort="name">По нику</button>
+            <button type="button" class="vc-filter" data-sort="recent">По активности</button>
+          </div>
+          <span class="dim users-hint" id="vcUsersHint">Показаны игроки с балансом, привилегиями и слотами</span>
+        </div>
+        <div class="table-wrap users-scroll">
+          <table class="users-table">
             <thead>
               <tr>
                 <th>Ник</th>
                 <th>Баланс</th>
                 <th>TRADER</th>
                 <th>Улучшения</th>
+                <th>Активность</th>
                 <th>Действия</th>
               </tr>
             </thead>
             <tbody id="vcUsersBody"></tbody>
           </table>
           <p class="empty" id="vcUsersEmpty" hidden>Пользователей пока нет.</p>
-        </div>
-      </section>
-
-      <!-- ===== 0.9.56: Быстрое начисление VoxCoin по нику ======================= -->
-      <section class="panel vc-panel">
-        <div class="keys-head">
-          <h2>Быстрое начисление VoxCoin по нику</h2>
-          <span class="dim">Выбери игрока из списка всех известных профилей. Онлайн-игроки помечены 🟢.</span>
-        </div>
-        <div class="vc-quick-form" id="vcQuickForm">
-          <label class="vc-quick-select">
-            <span>Игрок</span>
-            <select id="vcQuickUserSelect">
-              <option value="" disabled selected>— загрузка —</option>
-            </select>
-          </label>
-          <div class="vc-quick-amounts" id="vcQuickAmounts" hidden>
-            <button type="button" class="primary" data-delta="50">+50 VC</button>
-            <button type="button" class="primary" data-delta="500">+500 VC</button>
-            <button type="button" class="primary" data-delta="1000">+1000 VC</button>
-            <button type="button" class="primary" data-delta="2500">+2500 VC</button>
-            <label class="vc-quick-custom">
-              <input type="number" id="vcQuickCustom" min="1" max="100000" step="1" placeholder="Произвольная сумма">
-              <button type="button" class="primary" id="vcQuickApply">Начислить</button>
-            </label>
-            <button type="button" class="ghost danger" id="vcQuickResetUpgrades">Сбросить апгрейды (для теста)</button>
-          </div>
-          <p class="vc-quick-info" id="vcQuickInfo" hidden></p>
         </div>
       </section>
 

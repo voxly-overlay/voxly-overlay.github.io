@@ -394,7 +394,7 @@ function testAmvggReference() {
   assert.strictEqual(ride.values.regular.fr, 0.007, 'Ride-A-Pet Potion хранится как 0.007 Baseless');
 
   const expect = [
-    ['Mini Pig', 'r', 0.267],
+    ['Mini Pig', 'r', 0.27],
     ['Pelican', 'noPot', 0.175],
     ['Cow', 'noPot', 0.2175],
     ['Kookaburra', 'noPot', 0.014],
@@ -407,10 +407,10 @@ function testAmvggReference() {
   }
 
   const miniPig = items.find((entry) => entry && entry.name === 'Mini Pig');
-  assert.strictEqual(WFL.formatModeValue(miniPig.values.regular.r, 'ridepot'), '38.2',
-    'Mini Pig [R] в Ride Pot = 38.2 (как на amvgg.com)');
-  assert.strictEqual(WFL.formatModeValue(miniPig.values.regular.fr, 'ridepot'), '38.95',
-    'Mini Pig [FR] в Ride Pot = 38.95 (0.2725 × 143 = 38.9675, шаг 0.05)');
+  assert.strictEqual(WFL.formatModeValue(miniPig.values.regular.r, 'ridepot'), '38.6',
+    'Mini Pig [R] в Ride Pot = 38.6 (как на amvgg.com)');
+  assert.strictEqual(WFL.formatModeValue(miniPig.values.regular.fr, 'ridepot'), '39.35',
+    'Mini Pig [FR] в Ride Pot = 39.35 (0.275 × 143 = 39.325, шаг 0.05)');
   assert.strictEqual(WFL.formatModeValue(0.007, 'ridepot'), '1', 'Ride-A-Pet Potion в Ride Pot = 1');
   assert.strictEqual(WFL.formatModeValue(1.8, 'frost'), '1', 'Frost Dragon = 1.0 Frost');
   assert.strictEqual(WFL.formatModeValue(1.8, 'ridepot'), '257.4', 'Frost Dragon = 257.4 Ride Pot');

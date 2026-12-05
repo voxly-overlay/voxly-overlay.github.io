@@ -727,6 +727,7 @@ async function main() {
       PORT: String(PORT),
       REPORTS_FILE,
       REPORT_STATS_FILE: STATS_FILE,
+      SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-reports-shop-${process.pid}.json`),
       VALUES_DISABLE_REMOTE: '1',
       NODE_ENV: 'test'
     },

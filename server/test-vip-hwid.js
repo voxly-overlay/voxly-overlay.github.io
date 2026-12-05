@@ -279,6 +279,7 @@ async function main() {
       PORT: String(PORT),
       TRADER_KEYS_FILE: keysFile,
       VALUES_DISABLE_REMOTE: '1',
+      SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-vip-shop-${process.pid}.json`),
       NODE_ENV: 'test'
     },
     stdio: ['ignore', 'pipe', 'pipe'],

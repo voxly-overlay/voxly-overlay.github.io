@@ -207,7 +207,8 @@ async function main() {
       // файлы рядом с :3000. Баны/муты/история чата живут в памяти процесса.
       REPORTS_FILE: path.join(os.tmpdir(), `voxly-smoke-reports-${process.pid}.json`),
       REPORT_STATS_FILE: path.join(os.tmpdir(), `voxly-smoke-report-stats-${process.pid}.json`),
-      REFERRALS_FILE: path.join(os.tmpdir(), `voxly-smoke-referrals-${process.pid}.json`)
+      REFERRALS_FILE: path.join(os.tmpdir(), `voxly-smoke-referrals-${process.pid}.json`),
+      SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-smoke-shop-${process.pid}.json`)
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });

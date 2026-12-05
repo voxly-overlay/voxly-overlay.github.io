@@ -753,6 +753,21 @@ app.post('/api/admin/shop/users/:key/upgrade', requireAdmin, (req, res) => {
   res.status(result.ok ? 200 : 400).json(result);
 });
 
+app.post('/api/admin/shop/users/:key/delete', requireAdmin, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = clientShopService.deleteUser({
+    key: decodeURIComponent(req.params.key || ''),
+    hwid: body.hwid
+  });
+  res.status(result.ok ? 200 : (result.code === 'USER_NOT_FOUND' ? 404 : 400)).json(result);
+});
+
+app.post('/api/admin/shop/user/delete', requireAdmin, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = clientShopService.deleteUser({ hwid: body.hwid, key: body.key });
+  res.status(result.ok ? 200 : (result.code === 'USER_NOT_FOUND' ? 404 : 400)).json(result);
+});
+
 app.get('/api/admin/shop/catalog', requireAdmin, (_req, res) => {
   res.json(clientShopService.getCatalog());
 });

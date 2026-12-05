@@ -37,9 +37,13 @@ const MAX_ADJUST = 1000000;      // ручная правка баланса в 
 const LEDGER_LIMIT = 400;        // храним последние операции (журнал)
 
 const DEFAULT_FILE = path.join(__dirname, 'data', 'shop-economy.json');
-const DATA_FILE = process.env.SHOP_DATA_FILE
-  ? path.resolve(process.env.SHOP_DATA_FILE)
-  : DEFAULT_FILE;
+// SHOP_ECONOMY_FILE — актуальное имя (0.9.58), SHOP_DATA_FILE — историческое
+// (только для совместимости со старыми тестовыми прогонами).
+const DATA_FILE = process.env.SHOP_ECONOMY_FILE
+  ? path.resolve(process.env.SHOP_ECONOMY_FILE)
+  : (process.env.SHOP_DATA_FILE
+    ? path.resolve(process.env.SHOP_DATA_FILE)
+    : DEFAULT_FILE);
 
 // ----- Каталог по умолчанию ------------------------------------------------
 
@@ -816,6 +820,34 @@ function adjustBalance({ key, deltaVc, note } = {}) {
   });
 }
 
+/** Полное удаление пользователя (админ). По hwid или ключу профиля. */
+function deleteUser({ hwid, key } = {}) {
+  const targetHwid = String(hwid || '').trim();
+  const targetKey = String(key || '').trim();
+  if (!targetHwid && !targetKey) {
+    return { ok: false, code: 'NO_USER', reason: 'Нужен HWID или ключ пользователя.' };
+  }
+  return mutate(() => {
+    let foundKey = null;
+    for (const [k, profile] of state.users) {
+      if (targetHwid && profile.hwid === targetHwid) { foundKey = k; break; }
+      if (targetKey && k === targetKey) { foundKey = k; break; }
+    }
+    if (!foundKey) return { ok: false, code: 'USER_NOT_FOUND', reason: 'Пользователь не найден.' };
+    const profile = state.users.get(foundKey);
+    state.users.delete(foundKey);
+    ledgerPush({
+      type: 'admin_delete_user',
+      key: foundKey,
+      name: profile.displayName || profile.username || foundKey,
+      hwid: profile.hwid || '',
+      balanceVc: profile.balanceVc || 0,
+      note: 'пользователь удалён админом'
+    });
+    return { ok: true, deleted: { key: foundKey, hwid: profile.hwid || '', displayName: profile.displayName || profile.username || '' } };
+  });
+}
+
 /** Выдать/снять VIP вручную (bits: days>0 — выдать, days<0 — срезать). */
 function adminVip({ key, days } = {}) {
   const amount = clampInt(days, -traderService.MAX_DAYS, traderService.MAX_DAYS);
@@ -922,6 +954,7 @@ module.exports = {
   listUsers,
   findUserByKey,
   adjustBalance,
+  deleteUser,
   adminVip,
   adminUpgrade,
   listLedger,

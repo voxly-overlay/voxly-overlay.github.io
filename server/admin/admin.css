@@ -504,6 +504,16 @@ tbody td {
   vertical-align: middle;
 }
 
+/* Таблицы внутри .table-wrap рендерим штатным табличным layout.
+   Скоуп ограничен: глобальные table/tr/td-правила раньше ломали
+   блочные контейнеры (.panel, .card, .updates-list) и заголовки. */
+.table-wrap table { display: table; width: 100%; border-collapse: collapse; }
+.table-wrap thead { display: table-header-group; }
+.table-wrap tbody { display: table-row-group; }
+.table-wrap tr { display: table-row; }
+.table-wrap th,
+.table-wrap td { display: table-cell; vertical-align: middle; }
+
 tbody tr:hover {
   background: rgba(255, 255, 255, 0.025);
 }
@@ -935,6 +945,69 @@ tbody tr:hover {
 }
 
 /* ===== 0.9.56: Быстрое начисление VoxCoin =============================== */
+/* ===== 0.9.58: панель пользователей ====================================== */
+.users-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.users-search {
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 320px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: rgba(8, 9, 13, 0.7);
+  color: var(--text);
+  font-size: 12px;
+  font-family: inherit;
+}
+.users-search:focus { outline: none; border-color: var(--amber); }
+.users-filters { flex-wrap: wrap; }
+.users-hint { font-size: 11px; }
+
+.users-scroll {
+  max-height: 360px;
+  overflow-y: auto;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.users-scroll table { display: table; width: 100%; border-collapse: collapse; }
+.users-scroll thead { display: table-header-group; }
+.users-scroll tbody { display: table-row-group; }
+.users-scroll tr { display: table-row; }
+.users-scroll th,
+.users-scroll td { display: table-cell; vertical-align: middle; }
+.users-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #0f1117;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+.users-table td { padding: 8px 10px; }
+.users-table tr.is-idle td { opacity: 0.55; }
+.users-table tr.is-idle:hover td { opacity: 1; }
+.row-actions .btn-delete {
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: var(--red);
+  background: rgba(239, 68, 68, 0.08);
+}
+.row-actions .btn-delete:hover { background: rgba(239, 68, 68, 0.2); }
+.vc-user-activity { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.vc-user-flags { display: flex; gap: 4px; flex-wrap: wrap; }
+.vc-flag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.vc-flag.on { color: var(--gold); border-color: rgba(212, 175, 55, 0.45); background: rgba(212, 175, 55, 0.1); }
+
 .vc-quick-form { display: flex; flex-direction: column; gap: 12px; }
 .vc-quick-select { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: var(--muted); }
 .vc-quick-select select {

@@ -219,6 +219,7 @@ async function runIntegration() {
       ADMIN_PASSWORD,
       TRADER_KEYS_FILE: KEYS_FILE,
       REFERRALS_FILE: REF_FILE,
+      SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-referral-shop-${process.pid}.json`),
       VALUES_DISABLE_REMOTE: '1'
     },
     stdio: ['ignore', 'pipe', 'pipe']

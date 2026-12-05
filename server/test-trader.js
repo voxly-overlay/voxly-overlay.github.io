@@ -263,6 +263,7 @@ async function runIntegrationTests() {
       PORT: String(PORT),
       ADMIN_PASSWORD,
       TRADER_KEYS_FILE: liveFile,
+      SHOP_DATA_FILE: tmpFile('trader-shop'),
       VALUES_DISABLE_REMOTE: '1'
     },
     stdio: ['ignore', 'pipe', 'pipe']

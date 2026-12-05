@@ -337,6 +337,46 @@ check('purchased VIP is visible to traderService by the same HWID', () => {
   assert.strictEqual(traderService.isTraderHwid(HWID), true, 'shop VIP shares the trader key store');
 });
 
+/* ===== deleteUser (0.9.58) ================================================ */
+
+check('deleteUser: удаляет по hwid, профиль исчезает, база на диске обновлена', () => {
+  fresh();
+  shop.ensureUser({ hwid: 'del-hw-1', username: 'DelMe' });
+  assert.strictEqual(shop.listUsers('DelMe').users.length, 1);
+  const res = shop.deleteUser({ hwid: 'del-hw-1' });
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(res.deleted.hwid, 'del-hw-1');
+  assert.strictEqual(shop.listUsers('DelMe').users.length, 0);
+  const onDisk = JSON.parse(fs.readFileSync(process.env.SHOP_DATA_FILE, 'utf8'));
+  assert.strictEqual(onDisk.users.filter((u) => u.hwid === 'del-hw-1').length, 0, 'запись удалена с диска');
+});
+
+check('deleteUser: неизвестный hwid → USER_NOT_FOUND, без падения', () => {
+  fresh();
+  const res = shop.deleteUser({ hwid: 'no-such-hwid' });
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.code, 'USER_NOT_FOUND');
+});
+
+check('deleteUser: без hwid и key → NO_USER', () => {
+  fresh();
+  const res = shop.deleteUser({});
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.code, 'NO_USER');
+});
+
+check('deleteUser: удаление по key работает и пишет в журнал', () => {
+  fresh();
+  const profile = shop.ensureUser({ hwid: 'del-hw-2', username: 'ByKey' });
+  const key = 'hwid:del-hw-2'; // userKeyOf → hwid:<hwid>
+  const res = shop.deleteUser({ key });
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(res.deleted.key, key);
+  const ledger = shop.listLedger(10);
+  assert.ok(ledger.entries.some((e) => e.type === 'admin_delete_user' && e.key === key), 'журнал содержит admin_delete_user');
+  assert.strictEqual(shop.findUserByKey(key), null);
+});
+
 /* ===== сводка ============================================================ */
 
 try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (_) {}

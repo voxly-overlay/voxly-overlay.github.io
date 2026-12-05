@@ -931,6 +931,8 @@ const vcState = {
   catalog: null,
   ledger: [],
   filter: 'all',
+  sort: 'active',
+  total: 0,
   loadedOnce: false,
   bound: false
 };
@@ -1076,7 +1078,38 @@ async function vcLoadUsers() {
   const data = await api(`/api/admin/shop/users${q ? `?q=${encodeURIComponent(q)}` : ''}`);
   if (!data || !data.ok) return;
   vcState.users = Array.isArray(data.users) ? data.users : [];
+  vcState.total = typeof data.total === 'number' ? data.total : vcState.users.length;
   vcRenderUsers();
+}
+
+// «Активность» пользователя: баланс, привилегии,и улучшения. Активные — сверху.
+function vcUserWeight(user) {
+  let w = 0;
+  if ((user.balanceVc || 0) > 0) w += 1000 + Math.min(user.balanceVc, 500);
+  if (user.trader && user.trader.isTrader) w += 500;
+  const ups = Object.keys(user.upgrades || {}).filter((id) => user.upgrades[id]);
+  w += ups.length * 50;
+  if (user.selectedNickStyle) w += 20;
+  if (user.online) w += 200;
+  return w;
+}
+
+function vcSortUsers(users) {
+  const list = users.slice();
+  const sort = vcState.sort || 'active';
+  if (sort === 'name') {
+    return list.sort((a, b) => String(a.displayName || a.username || '').localeCompare(String(b.displayName || b.username || ''), 'ru'));
+  }
+  if (sort === 'recent') {
+    return list.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+  }
+  // active: сначала «живые» профили, затем по свежести
+  return list.sort((a, b) => (vcUserWeight(b) - vcUserWeight(a)) || (new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0)));
+}
+
+function vcUpdateUsersCount(shown) {
+  const pill = $('vcUsersCount');
+  if (pill) pill.textContent = `${shown} / ${vcState.total || shown}`;
 }
 
 function vcRenderUsers() {
@@ -1086,10 +1119,13 @@ function vcRenderUsers() {
   body.textContent = '';
   if (!vcState.users.length) {
     if (empty) empty.hidden = false;
+    vcUpdateUsersCount(0);
     return;
   }
   if (empty) empty.hidden = true;
-  for (const user of vcState.users) {
+  const sorted = vcSortUsers(vcState.users);
+  vcUpdateUsersCount(sorted.length);
+  for (const user of sorted) {
     const tr = el('tr');
     const nameCell = el('td');
     const name = el('span', 'vc-user-name', user.displayName || user.username || user.id);
@@ -1105,7 +1141,18 @@ function vcRenderUsers() {
     tr.appendChild(el('td', trader ? 'vc-trader yes' : 'vc-trader',
       trader ? `до ${formatDate(user.trader.expiresAt)} (${user.trader.daysLeft} дн.)` : '—'));
     const upgrades = Object.keys(user.upgrades || {}).filter((id) => user.upgrades[id]);
-    tr.appendChild(el('td', 'dim', upgrades.length ? upgrades.join(', ') : '—'));
+    const flags = el('td', 'vc-user-flags');
+    for (const [id, label] of [['hunt_slots_2', 'Слоты'], ['exclusive_nick_styles', 'Стили'], ['trade_highlight', 'Анонс']]) {
+      const on = user.upgrades && user.upgrades[id] === true;
+      flags.appendChild(el('span', on ? 'vc-flag on' : 'vc-flag', label));
+    }
+    tr.appendChild(flags);
+
+    const activity = el('td', 'vc-user-activity',
+      `${user.online ? '🟢 онлайн · ' : ''}${formatDate(user.updatedAt)}`);
+    tr.appendChild(activity);
+    const weight = vcUserWeight(user);
+    if (weight === 0) tr.classList.add('is-idle');
 
     const actions = el('td', 'row-actions');
     const mkInput = (placeholder, cls) => {
@@ -1171,6 +1218,35 @@ function vcRenderUsers() {
       });
       actions.appendChild(btn);
     }
+
+    const delBtn = el('button', 'ghost small btn-delete', 'Удалить');
+    delBtn.type = 'button';
+    delBtn.title = 'Удалить пользователя из экономики';
+    delBtn.addEventListener('click', async () => {
+      const nick = user.displayName || user.username || user.id;
+      const hwidHint = user.hwid || 'без HWID';
+      const ok = window.confirm(`Удалить пользователя «${nick}»?
+HWID: ${hwidHint}
+
+Баланс ${user.balanceVc} VC будет потерян безвозвратно.`);
+      if (!ok) return;
+      delBtn.disabled = true;
+      try {
+        const result = await api(`/api/admin/shop/users/${encodeURIComponent(user.key)}/delete`, {
+          method: 'POST', body: { hwid: user.hwid }
+        });
+        if (result && result.ok) {
+          showToast(`Удалён: ${nick}`);
+          await vcLoadUsers();
+          if (typeof vcQuickLoadUsers === 'function') vcQuickLoadUsers().catch(() => {});
+        } else {
+          showToast((result && result.reason) || 'Не удалось удалить пользователя');
+        }
+      } finally {
+        delBtn.disabled = false;
+      }
+    });
+    actions.appendChild(delBtn);
 
     tr.appendChild(actions);
     body.appendChild(tr);
@@ -1313,6 +1389,14 @@ function bindVcUi() {
       vcUsersTimer = setTimeout(() => { vcLoadUsers().catch(() => {}); }, 350);
     });
   }
+  document.querySelectorAll('#vcUserFilters .vc-filter').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('#vcUserFilters .vc-filter').forEach((other) => other.classList.remove('active'));
+      button.classList.add('active');
+      vcState.sort = button.dataset.sort || 'active';
+      vcRenderUsers();
+    });
+  });
   const save = $('btnVcSaveCatalog');
   if (save) save.addEventListener('click', () => { vcSaveCatalog().catch(() => {}); });
   const ledger = $('btnVcLedgerRefresh');
