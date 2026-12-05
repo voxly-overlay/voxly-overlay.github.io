@@ -1,3 +1,22 @@
+## 2026-12-05 — v0.9.52: кнопка сворачивания `^` снова работает, надёжный реконнект, честный `hwid`, явная загрузка VoxCoin в админке
+
+### 1. Что сделано
+
+1. **Причина, почему `^` не сворачивала окно (найдена живьём через CDP).** `preload.js::on()` бросал `Error: Unknown socket event: enter_announce`: рендерер подписывается на это событие в `bindSocketEvents()`, а в списке `SOCKET_EVENTS` его не было. Исключение вылетало из `bindSocketEvents()` и **убивало `init()` уже после `bindUi()`** — обработчики кнопок (`^`, настройки, магазин) навешивались, но последующие шаги не доезжали, а окно оставалось с нерабочей кнопкой в некоторых сценариях. Теперь `on()` для неизвестного события регистрирует набор на месте (`socketListeners.set(event, new Set())` + `socket.on(...)`), а `enter_announce` добавлен в `SOCKET_EVENTS` явно.
+2. **`bindUi()` перенесён в самое начало `init()` — до любых `await`/IPC.** Раньше он стоял после `await getConfig()`; любой сбой на цепочке инициализации оставлял шапку без рабочих обработчиков. Теперь кнопки привязываются мгновенно и гарантированно.
+3. **CSS: клик по иконке внутри кнопки шапки всегда попадает в `<button>`.** `svg`/`path` внутри `.overlay-header button` получили `pointer-events: none`, а сами кнопки шапки — `-webkit-app-region: no-drag` (шапка остаётся `drag`, кнопки — `no-drag`).
+4. **Надёжный реконнект сокета** (`client/preload.js`, `client/renderer/app.js`): `SOCKET_EVENTS` теперь включает `reconnect`, `reconnect_attempt`, `reconnect_failed`; статус в шапке (зелёная точка + скрытие «Восстанавливаем связь…») обновляется и по `connect`, и по `reconnect`. Если клиент стартовал раньше сервера — `connect()` перезапускает попытки при `disconnected && !active` (раньше `socket.connect()` на reconnecting-сокете был no-op).
+5. **`hwid` никогда не уходит строкой `"undefined"`/`"null"`.** В `buildAuth()` появился `normalizeHwid()`: не строка, пустая или `"undefined"`/`"null"` → `""`.
+6. **Админка: VoxCoin грузится явно** (`server/admin/admin.js`): убран хрупкий перехват `showDashboard`; `loadVoxCoin()` вызывается при успешном логине, при восстановлении desktop-сессии и в `init()`; флаг `vcState.bound` защищает от двойной привязки UI.
+7. **Анти-кэш для `/admin/*`** (`server/server.js`): `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma`/`Expires` — окно `Voxly-Server-Admin.exe` всегда получает свежие `admin.js`/`index.html`.
+8. **Проверки:** `node tools/overlay-geometry-check.js` — exit 0; `npm --prefix client test` — exit 0 (добавлен `test/test-collapse-btn.js`: 13 проверок, включая живой клик по `#btnCollapse` в реальном Electron); `cd server && VALUES_DISABLE_REMOTE=1 npm test` — exit 0.
+
+### 2. Сборка
+
+- Файл: `client/dist/rel952/Voxly-Overlay.exe`
+
+---
+
 ## 2026-12-05 — v0.9.51: Магазин больше не зависит от сети — CSP `connect-src`, офлайн-витрина и порядок подписок
 
 ### 1. Что сделано

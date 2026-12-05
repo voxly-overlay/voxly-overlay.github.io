@@ -216,6 +216,7 @@ async function handleLogin(event) {
     $('passwordInput').value = '';
     showDashboard();
     await refresh();
+    loadVoxCoin();
   } catch (err) {
     const error = $('loginError');
     error.textContent = err.message;
@@ -761,6 +762,7 @@ async function tryDesktopLogin() {
     setToken(payload.token);
     showDashboard();
     await refresh();
+    loadVoxCoin();
   } catch (err) {
     state.desktopAttempted = false;
     console.warn('[admin:desktop-login]', err.message);
@@ -917,7 +919,7 @@ async function init() {
   }
 
   showDashboard();
-  if (window.VoxlyAdminShop) window.VoxlyAdminShop.boot();
+  loadVoxCoin();
 }
 
 init();
@@ -929,7 +931,8 @@ const vcState = {
   catalog: null,
   ledger: [],
   filter: 'all',
-  loadedOnce: false
+  loadedOnce: false,
+  bound: false
 };
 
 function vcEscape(value) {
@@ -1326,14 +1329,18 @@ async function vcLoadAll() {
   vcState.loadedOnce = true;
 }
 
-// Лениво подгружаем секцию VoxCoin при первом показе дашборда — перехватом
-// DOM-события не получится (showDashboard вызывается напрямую), поэтому
-// подключаемся из точки старта через window.VoxlyAdminShop.
-window.VoxlyAdminShop = {
-  boot() {
-    if (vcState.loadedOnce) return;
+// 0.9.52: секция VoxCoin грузится ЯВНО при успешном логине и восстановлении
+// сессии (см. loadVoxCoin() ниже), а не через перехват showDashboard.
+function loadVoxCoin() {
+  if (!state.token) return Promise.resolve();
+  if (!vcState.bound) {
     bindVcUi();
-    vcLoadAll().catch(() => {});
-  },
+    vcState.bound = true;
+  }
+  return vcLoadAll().catch(() => {});
+}
+
+window.VoxlyAdminShop = {
+  boot: loadVoxCoin,
   refresh: vcLoadAll
 };

@@ -10,6 +10,11 @@ const SOCKET_EVENTS = [
   'connect',
   'disconnect',
   'connect_error',
+  // 0.9.52: восстановление связи — status в шапке обязан гаснуть и по
+  // reconnect, а не только по connect (socket.io его не эмитит как connect).
+  'reconnect',
+  'reconnect_attempt',
+  'reconnect_failed',
   'chat_message',
   'system_warn',
   'online_count',
@@ -22,7 +27,8 @@ const SOCKET_EVENTS = [
   'connection_rejected',
   'trader_status',
   'frame_style',
-  'referral_progress'
+  'referral_progress',
+  'enter_announce'
 ];
 
 const socketListeners = new Map();
@@ -135,7 +141,10 @@ contextBridge.exposeInMainWorld('chatAPI', {
   connect: (auth) => {
     const instance = ensureSocket(auth);
     instance.auth = auth;
-    instance.connect();
+    // 0.9.52: если клиент стартовал РАНЬШЕ сервера, socket.io уходит в
+    // бэкофф-ретрай с reconnection:true. connect() нужен только когда сокет
+    // отсоединён и не пытается подключиться; на активном сокете — no-op.
+    if (instance.disconnected && !instance.active) instance.connect();
   },
   updateAuth: (auth) => {
     if (socket) socket.auth = auth;
@@ -189,7 +198,18 @@ contextBridge.exposeInMainWorld('chatAPI', {
   onUpdateProgress: (callback) => subscribe(updateListeners.progress, callback),
   onUpdateError: (callback) => subscribe(updateListeners.error, callback),
   on: (event, callback) => {
-    if (!socketListeners.has(event)) throw new Error(`Unknown socket event: ${event}`);
+    // 0.9.52: renderer подписывается на события, которых может не быть в
+    // SOCKET_EVENTS (enter_announce). Раньше здесь бросалось исключение —
+    // оно вылетало из bindSocketEvents() и убивало init() ПОСЛЕ bindUi(),
+    // из-за чего шапка/статус/остальная инициализация молча не доезжали.
+    // Неизвестное событие (если сервер его эмитит) всё равно нужно
+    // обрабатывать: регистрируем набор на месте.
+    if (!socketListeners.has(event)) {
+      socketListeners.set(event, new Set());
+      if (socket) {
+        socket.on(event, (payload) => dispatchSocketEvent(event, payload));
+      }
+    }
     socketListeners.get(event).add(callback);
     return () => socketListeners.get(event).delete(callback);
   },

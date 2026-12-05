@@ -545,9 +545,20 @@ app.post('/api/shop/nick-style', (req, res) => {
 const ADMIN_DIR = path.join(__dirname, 'admin');
 
 app.get('/admin', (_req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.sendFile(path.join(ADMIN_DIR, 'index.html'));
 });
-app.use('/admin', express.static(ADMIN_DIR, { index: 'index.html' }));
+// 0.9.52: окно Voxly-Server-Admin.exe — evergreen (Electron-окно или обычный
+// браузер), поэтому файлы админки всегда отдаём без кэша — иначе правки
+// admin.js/index.html не доезжают до пользователя без ручного сброса кэша.
+app.use('/admin', express.static(ADMIN_DIR, {
+  index: 'index.html',
+  setHeaders: (res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
+}));
 
 function requireAdmin(req, res, next) {
   const header = req.get('authorization') || '';

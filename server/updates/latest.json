@@ -1,7 +1,19 @@
 {
-  "version": "0.9.39",
+  "version": "0.9.52",
   "fileName": "Voxly-Overlay.exe",
-  "size": 74648099,
-  "sha256": "3eddfc1c283a26dfe6b7cc1535b14bb349c13134ee0d557fa7aa764dcdbcca2f",
-  "notes": "0.9.39: выравнивание фона слота под эталон базы, обязательный светлый контур бейджа, отсечка просвечивания Spectate (просвет α=0.18…0.30 → 0 ложных срабатываний на 944 иконках)."
+  "size": 74665549,
+  "sha256": "8fbdaa124d00e77cc21ec4eafe2a2e3d016acc6ef8f55eed36e62148035a1957",
+  "vtUrl": "https://www.virustotal.com/gui/file/8fbdaa124d00e77cc21ec4eafe2a2e3d016acc6ef8f55eed36e62148035a1957",
+  "vtStats": {
+    "malicious": 0,
+    "suspicious": 0,
+    "undetected": 61,
+    "harmless": 0,
+    "timeout": 6,
+    "confirmed-timeout": 0,
+    "failure": 0,
+    "type-unsupported": 6
+  },
+  "vtScannedAt": "2026-12-05T07:16:32.000Z",
+  "notes": "0.9.52: кнопка сворачивания ^ снова работает (preload.on больше не падает на enter_announce, bindUi в начале init), надёжный реконнект сокета (reconnect/reconnect_attempt в шапке), hwid не уходит \"undefined\", VoxCoin в админке грузится явно, /admin/* без кэша."
 }

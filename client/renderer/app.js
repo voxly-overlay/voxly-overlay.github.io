@@ -77,13 +77,24 @@ function placeLabel(placeId) {
   return PLACE_NAMES[String(placeId)] || (placeId ? `Place ${placeId}` : 'Roblox');
 }
 
+// 0.9.52: hwid никогда не уходит строкой "undefined"/"null" или пустотой.
+// Раньше `state.user.hwid` мог быть undefined на первом join (preload ещё не
+// отдал HWID), и сервер видел буквальную строку — ломалось сопоставление
+// аккаунта по HWID. Только валидная непустая строка или "".
+function normalizeHwid(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === 'undefined' || trimmed === 'null') return '';
+  return trimmed;
+}
+
 function buildAuth() {
   return {
     username: state.user.username || 'Guest_RU',
     userId: String(state.user.userId || '0'),
     placeId: String(state.user.placeId || '0'),
     jobId: String(state.user.jobId || 'local-test-server'),
-    hwid: state.user.hwid,
+    hwid: normalizeHwid(state.user.hwid),
     frameStyle: state.frameStyle
   };
 }
@@ -2012,6 +2023,23 @@ function bindSocketEvents() {
     showConnectionStatus();
   });
 
+  // 0.9.52: реконнект socket.io. `connect` тоже приходит после успешного
+  // reconnect в socket.io v4, но полагаться на это нельзя — состояние в шапке
+  // (зелёная точка + скрытие плашки) обязано обновляться по ЛЮБОМУ событию
+  // восстановления, включая reconnect после потери связи.
+  const onRestored = () => {
+    state.connected = true;
+    syncItemVisualsServerBase();
+    updateHeader();
+    hideConnectionStatus();
+  };
+  window.chatAPI.on('reconnect', onRestored);
+  window.chatAPI.on('reconnect_attempt', () => {
+    state.connected = false;
+    updateHeader();
+    showConnectionStatus();
+  });
+
   window.chatAPI.on('joined', (data) => {
     if (data && Number(data.totalOnline) > 0) state.totalOnline = Number(data.totalOnline);
     if (data && data.user) {
@@ -2282,6 +2310,14 @@ function bindUi() {
 }
 
 async function init() {
+  // 0.9.52: bindUi() — САМЫМ ПЕРВЫМ, до любых await/IPC. Раньше он стоял ниже
+  // после `await getConfig()` и chain-инициализации: любой сбой на этой цепочке
+  // оставлял кнопки `^`, настроек, магазина и закрытия без обработчиков —
+  // элемент виден и не перекрыт, но клик ничего не делает.
+  bindUi();
+  if (window.__VOXLY_TEST_ENV) window.__voxlyBound = true;
+  window.__voxlyBoundMark = 1;
+
   state.user.hwid = window.chatAPI.getHwid();
   // 0.9.7: страница живёт на file://, поэтому иконки предметов обязаны быть
   // абсолютными URL. Сначала узнаём адрес сервера и отдаём его рендереру
@@ -2318,10 +2354,6 @@ async function init() {
   renderFramePicker();
   startPlaytimeTracker();
 
-  bindUi();
-  // Тестовый мост: Electron-тест (test-trade-chat.js) подменяет chatAPI/WFLUI
-  // до init(), поэтому здесь отдаём флаг «обработчики навешены».
-  if (window.__VOXLY_TEST_ENV) window.__voxlyBound = true;
   bindAutoFade();
   bindSocketEvents();
   bindUpdateBanner();

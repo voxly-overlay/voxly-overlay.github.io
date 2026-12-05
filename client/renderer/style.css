@@ -277,6 +277,19 @@ body {
   position: relative;
   z-index: 1;
 }
+/* 0.9.52: клик по иконке внутри кнопки шапки обязан попадать ровно в <button>.
+   Без этого клик по `<path>` внутри SVG мог уходить мимо обработчика (или
+   тратился drag-зоной шапки). Кнопка — no-drag, иконка — не ловит мышь. */
+.overlay-header button,
+.overlay-header button svg,
+.overlay-header button svg path {
+  -webkit-app-region: no-drag;
+}
+.overlay-header button svg,
+.overlay-header button svg path {
+  pointer-events: none;
+}
+
 
 .holo-btn::before {
   content: '';
