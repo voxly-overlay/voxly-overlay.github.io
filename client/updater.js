@@ -486,6 +486,38 @@ function isValidPeFile(filePath) {
  * Stream an update `.exe` to disk. Resolves with `{ ok, path, size }` or
  * `{ ok:false, code, reason }` — never throws.
  */
+/**
+ * Хвосты прошлых попыток скачивания: `.part` (текущая/оборванная загрузка),
+ * `.tmp` и `.old` от .bat-скрипта. Набор совпадает с тем, что создаём мы и
+ * скрипт подмены, поэтому перед новым скачиванием папку обновления чистим.
+ */
+const STALE_UPDATE_SUFFIXES = ['.part', '.tmp', '.old'];
+
+function staleUpdatePaths(destPath) {
+  if (!destPath) return [];
+  return STALE_UPDATE_SUFFIXES.map((suffix) => `${destPath}${suffix}`);
+}
+
+/**
+ * Удаляет остатки неудачных обновлений рядом с `destPath`.
+ * Никогда не бросает: занятый файл (другой процесс держит `.old`) —
+ * не повод валить всё обновление.
+ * Возвращает массив удалённых путей (для лога/теста).
+ */
+function cleanupStaleDownloadFiles(destPath) {
+  const removed = [];
+  for (const candidate of staleUpdatePaths(destPath)) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      fs.rmSync(candidate, { force: true });
+      removed.push(candidate);
+    } catch (err) {
+      console.warn(`[updater] не удалось удалить остаток ${path.basename(candidate)}: ${err.message}`);
+    }
+  }
+  return removed;
+}
+
 function downloadUpdate({
   serverUrl,
   downloadUrl,
@@ -516,16 +548,27 @@ function downloadUpdate({
       return { ok: false, code: 'FS_ERROR', reason: `Не удалось создать папку: ${err.message}` };
     }
 
+    // 0.9.48: остатки прошлой (неудачной) попытки не должны лежать рядом с
+    // новым файлом — иначе .bat подмены видит старый `.old`/`.tmp`.
+    const removedStale = cleanupStaleDownloadFiles(destPath);
+    if (removedStale.length) {
+      console.log(`[updater] очищены остатки прошлого обновления: ${removedStale.map((p) => path.basename(p)).join(', ')}`);
+    }
+
     let response;
     try {
       ({ response } = await requestStream(target, { timeoutMs }));
     } catch (err) {
-      return { ok: false, code: 'NETWORK', reason: `Не удалось скачать обновление: ${err.message}` };
+      const reason = `Не удалось скачать обновление с ${target}: ${err.message}`;
+      console.error(`[updater:download] ${reason}`);
+      return { ok: false, code: 'NETWORK', reason };
     }
 
     if ((response.statusCode || 0) !== 200) {
       response.resume();
-      return { ok: false, code: `HTTP_${response.statusCode}`, reason: `Сервер вернул ${response.statusCode} при скачивании.` };
+      const reason = `Сервер вернул ${response.statusCode} при скачивании ${target}.`;
+      console.error(`[updater:download] ${reason}`);
+      return { ok: false, code: `HTTP_${response.statusCode}`, reason };
     }
 
     const total = Number(response.headers['content-length']) || Number(expectedSize) || 0;
@@ -609,12 +652,11 @@ function downloadUpdate({
           throw Object.assign(new Error(actual.reason || 'Не удалось посчитать SHA-256.'), { code: actual.code });
         }
         if (actual.sha256 !== hashExpected) {
-          throw Object.assign(
-            new Error(
-              `SHA-256 не совпал: ожидался ${hashExpected.slice(0, 12)}…, получен ${actual.sha256.slice(0, 12)}…`
-            ),
-            { code: 'HASH_MISMATCH' }
-          );
+          const reason =
+            `SHA-256 не совпал: ожидался ${hashExpected.slice(0, 12)}…, получен ${actual.sha256.slice(0, 12)}… ` +
+            'Скорее всего на сервере уже вышел новый релиз — обновление будет перезапрошено.';
+          console.error(`[updater:download] ${reason}`);
+          throw Object.assign(new Error(reason), { code: 'HASH_MISMATCH' });
         }
       }
 
@@ -922,6 +964,8 @@ module.exports = {
   fetchVersionInfo,
   checkForUpdate,
   downloadUpdate,
+  cleanupStaleDownloadFiles,
+  staleUpdatePaths,
   fileNameFromUrl,
   defaultFileName,
   normalizeUpdateFileName,

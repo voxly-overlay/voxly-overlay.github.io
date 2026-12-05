@@ -337,6 +337,9 @@ function getUpdateState() {
   };
 }
 async function checkForUpdates() {
+  // 0.9.48: во время скачивания фоновый поллинг не перезаписывает updateInfo,
+  // но и не блокирует проверку навсегда (раньше здесь возвращался кэш, и
+  // после смены релиза клиент жил со старым снимком).
   if (updateInFlight) return getUpdateState();
   const e = await updater.checkForUpdate({
     serverUrl: SERVER_URL,
@@ -363,6 +366,57 @@ async function checkForUpdates() {
       : ((updateInfo = null), getUpdateState())
     : (console.error('[updater] проверка не удалась:', e.reason), getUpdateState());
 }
+/**
+ * 0.9.48: манифест ПЕРЕД скачиванием.
+ *
+ * Причина бага: installUpdate() брал downloadUrl/size/sha256 из снимка,
+ * сделанного checkForUpdates(). Между проверкой и кликом по «Обновить»
+ * сервер мог выпустить следующий релиз и перезаписать
+ * server/updates/Voxly-Overlay.exe — тогда свежий файл не совпадал с
+ * закэшированным sha256, verify падал с HASH_MISMATCH и кнопка уходила в
+ * «Повторить» навсегда (снимок так и оставался старым). Теперь каждый заход
+ * заново спрашивает /api/version и качает ровно то, что сервер отдаёт сейчас.
+ * Возвращает { ok, code, reason } либо обновлённый updateInfo.
+ */
+async function refreshUpdateInfoBeforeDownload() {
+  const result = await updater.checkForUpdate({
+    serverUrl: SERVER_URL,
+    currentVersion: app.getVersion(),
+    timeoutMs: UPDATE_CHECK_TIMEOUT_MS,
+  });
+  if (!result.ok) {
+    console.error(`[updater] не удалось перепроверить обновление (${result.code}): ${result.reason}`);
+    return { ok: !1, code: result.code || 'CHECK_FAILED', reason: result.reason || 'Не удалось проверить обновление.' };
+  }
+  if (!result.available) {
+    // Сервер обогнал сам себя: то, что предлагали, уже не новее нас.
+    updateInfo = null;
+    return { ok: !1, code: 'UP_TO_DATE', reason: 'Обновление больше не требуется — вы на актуальной версии.' };
+  }
+  if (!result.downloadUrl) {
+    return { ok: !1, code: 'NO_DOWNLOAD', reason: `Версия ${result.version} опубликована без файла обновления.` };
+  }
+  const previous = updateInfo;
+  updateInfo = {
+    version: result.version,
+    downloadUrl: result.downloadUrl,
+    size: result.size,
+    sha256: result.sha256 || null,
+    notes: result.notes,
+    fileName: result.fileName,
+  };
+  if (!previous || previous.version !== updateInfo.version || previous.sha256 !== updateInfo.sha256) {
+    console.log(
+      `[updater] манифест обновлён перед скачиванием: ${previous ? previous.version : '—'} -> ${updateInfo.version} (${String(updateInfo.sha256 || 'без sha256').slice(0, 12)}…)`,
+    );
+    send('update_available', { version: updateInfo.version, size: updateInfo.size, notes: updateInfo.notes });
+  }
+  return { ok: !0 };
+}
+
+/** Число повторов при HASH_MISMATCH/SIZE_MISMATCH: сервер мог обновиться на лету. */
+const UPDATE_DOWNLOAD_ATTEMPTS = 2;
+
 async function installUpdate() {
   if (!updateInfo)
     return {
@@ -377,11 +431,47 @@ async function installUpdate() {
       reason: 'Обновление уже загружается.',
     };
   updateInFlight = !0;
+  try {
+    let lastFailure = null;
+    for (let attempt = 1; attempt <= UPDATE_DOWNLOAD_ATTEMPTS; attempt += 1) {
+      // Свежий манифест на каждой попытке — прыжок через любое число версий
+      // и смена релиза «на лету» лечатся именно здесь.
+      const refreshed = await refreshUpdateInfoBeforeDownload();
+      if (!refreshed.ok) {
+        return {
+          ok: !1,
+          code: refreshed.code,
+          reason: refreshed.reason,
+        };
+      }
+      const result = await downloadAndInstallOnce();
+      if (result.ok) return result;
+      lastFailure = result;
+      const retryable = result.code === 'HASH_MISMATCH' || result.code === 'SIZE_MISMATCH' || result.code === 'HTTP_404';
+      if (!retryable || attempt === UPDATE_DOWNLOAD_ATTEMPTS) return result;
+      console.error(
+        `[updater] попытка ${attempt}/${UPDATE_DOWNLOAD_ATTEMPTS} не удалась (${result.code}): ${result.reason} — перезапрашиваю манифест и качаю заново.`,
+      );
+      send('update_progress', { version: updateInfo ? updateInfo.version : '', percent: 0 });
+    }
+    return lastFailure || { ok: !1, code: 'DOWNLOAD_FAILED', reason: 'Не удалось скачать обновление.' };
+  } finally {
+    updateInFlight = !1;
+  }
+}
+
+/**
+ * Одна полная попытка: скачать по updateInfo, проверить PE/размер/sha256 и
+ * запустить .bat подмены. Возвращает { ok } либо { ok:!1, code, reason }.
+ */
+async function downloadAndInstallOnce() {
   const e = updateInfo.version;
   try {
-    const t = updater.prepareDownloadDir(),
-      o = updater.normalizeUpdateFileName(updateInfo.fileName || updater.defaultFileName()),
-      s = path.join(t, path.basename(o));
+    // 0.9.48: свежая папка под каждую попытку — старая (с .part/.old от
+    // отклонённого файла) удаляется ниже, чтобы .bat подмены не путался.
+    const t = updater.prepareDownloadDir();
+    const o = updater.normalizeUpdateFileName(updateInfo.fileName || updater.defaultFileName());
+    const s = path.join(t, path.basename(o));
     send('update_progress', {
       version: e,
       percent: 0,
@@ -510,8 +600,6 @@ async function installUpdate() {
         reason: o,
       }
     );
-  } finally {
-    updateInFlight = !1;
   }
 }
 function isAdoptMeActive() {

@@ -28,6 +28,7 @@ const crypto = require('crypto');
 const ROOT = path.join(__dirname, '..', '..');
 const ENV_PATH = path.join(ROOT, 'server', '.env');
 const API_HOST = 'www.virustotal.com';
+const API_PREFIX = '/api/v3';
 const POLL_INTERVAL_MS = 20000;
 const POLL_MAX_ATTEMPTS = 30; // до 10 минут ожидания анализа
 // /files/{id} принимает до 32 МБ напрямую; для больших файлов VT даёт upload_url.
@@ -47,13 +48,32 @@ function readApiKey(env = process.env) {
   }
 }
 
+/**
+ * 0.9.48: VT отдаёт абсолютные URL — upload_url для файлов >32 МБ живёт на
+ * bigfiles.virustotal.com. Раньше такой адрес клался в `path` при жёстком
+ * `host: API_HOST`, и загрузка уходила на www.virustotal.com/api/v3/files/2026/…
+ * => 404 (именно так падали релизы 0.9.46/0.9.47).
+ * Абсолютный адрес разбираем целиком, относительный — с префиксом /api/v3.
+ */
+function buildTarget(pathname) {
+  const raw = String(pathname || '');
+  if (/^https?:\/\//i.test(raw)) {
+    const url = new URL(raw);
+    const fullPath = `${url.pathname}${url.search || ''}`;
+    return { protocol: url.protocol, hostname: url.hostname, path: fullPath, hostHeader: url.host };
+  }
+  const normalized = raw.startsWith('/api/') ? raw : `${API_PREFIX}${raw.startsWith('/') ? '' : '/'}${raw}`;
+  return { protocol: 'https:', hostname: API_HOST, path: normalized, hostHeader: API_HOST };
+}
+
 /** HTTP(S)-запрос. Тело ответа всегда строкой; ключ в ошибках не упоминаем. */
 function httpRequest({ method = 'GET', pathname, body = null, headers = {}, timeoutMs = 60000 }) {
+  const target = buildTarget(pathname);
   return new Promise((resolve, reject) => {
     const req = https.request({
-      host: API_HOST,
+      host: target.hostname,
       method,
-      path: pathname,
+      path: target.path,
       headers: {
         'User-Agent': 'Voxly-Deploy/1.0',
         ...(body && Buffer.isBuffer(body)
@@ -164,12 +184,13 @@ async function scanVirusTotal({ exePath, sha256 = null, log = console }) {
           return null;
         }
         const parsed = parseJson(urlRes.text);
-        const bigUrl = parsed && parsed.data;
+        const bigUrl = parsed && (typeof parsed.data === 'string' ? parsed.data : parsed.data && parsed.data.url);
         if (!bigUrl) {
           log.log && log.log('[vt-scan] upload_url пуст в ответе — скан пропущен');
           return null;
         }
         uploadPath = bigUrl;
+        log.log && log.log(`[vt-scan] файл > 32 МБ — особый upload_url (${new URL(bigUrl).hostname})`);
       }
 
       const fileBuf = fs.readFileSync(exePath);
@@ -195,7 +216,10 @@ async function scanVirusTotal({ exePath, sha256 = null, log = console }) {
         timeoutMs: 15 * 60 * 1000
       });
       if (uploadRes.status !== 200 && uploadRes.status !== 201) {
-        log.log && log.log(`[vt-scan] загрузка не удалась: HTTP ${uploadRes.status} ${shortError(uploadRes.text)} — скан пропущен`);
+        const hint = uploadRes.status === 404
+          ? ' (upload_url одноразовый, ~10 минут жизни: истёк или запрос ушёл не на тот хост)'
+          : '';
+        log.log && log.log(`[vt-scan] загрузка не удалась: HTTP ${uploadRes.status} ${shortError(uploadRes.text)}${hint} — скан пропущен`);
         return null;
       }
 
@@ -271,4 +295,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { scanVirusTotal, readApiKey, vtFileUrl, normalizeStats, API_HOST };
+module.exports = { scanVirusTotal, readApiKey, vtFileUrl, normalizeStats, buildTarget, API_HOST };

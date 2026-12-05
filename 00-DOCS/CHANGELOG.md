@@ -1,3 +1,19 @@
+## 2026-12-05 — v0.9.48: автообновление через несколько версий + VirusTotal для файлов >32 МБ
+
+### 1. Что сделано
+
+1. **Причина ошибки «ПОВТОРИТЬ ↻» (подтверждена тестом).** `installUpdate()` в `client/main.js` скачивал обновление по снимку, сделанному в последний `checkForUpdates()`. Если между проверкой и кликом по «Обновить» сервер выпускал следующий релиз, `server/updates/Voxly-Overlay.exe` уже перезаписан: свежий файл не совпадал с закэшированным `sha256`, `verifyDownloadedFile` падал с `HASH_MISMATCH`, а `updateInfo` оставался старым — кнопка уходила в «Повторить» навсегда. Воспроизведено в `client/test-update-jumps.js` на живом HTTP-сервере: снимок 0.9.46 → сервер переключён на 0.9.48 → скачивание → `HASH_MISMATCH`.
+2. **`client/main.js` — манифест перед каждой попыткой.** Новый `refreshUpdateInfoBeforeDownload()` перечитывает `/api/version` (`checkForUpdate`) и перезаписывает `updateInfo`; при «available=false» честно отвечает `UP_TO_DATE`. `installUpdate()` делает до `UPDATE_DOWNLOAD_ATTEMPTS = 2` попыток: свежий манифест → `downloadAndInstallOnce()`, и повторяет только на `HASH_MISMATCH` / `SIZE_MISMATCH` / `HTTP_404`. `downloadAndInstallOnce()` — бывшее тело `installUpdate` (скачивание, PE/размер/sha256, `.bat` подмены), с `finally { updateInFlight = false }`, вынесенным наружу.
+3. **`client/updater.js` — чистые папки и читаемые причины.** `cleanupStaleDownloadFiles()` удаляет `.part`/`.tmp`/`.old` рядом с целью перед новым скачиванием (занятый файл — не ошибка); причина сетевого сбоя и HTTP-кода теперь с URL, а `HASH_MISMATCH` прямо говорит «на сервере уже вышел новый релиз — обновление будет перезапрошено». Сравнение версий (`parseSemver`/`compareSemver`) проверено тестами на всей лестнице `0.9.45 → … → 0.9.48 → 0.10.0 → 1.0.0` — код был корректен, ограничений на прыжок нет.
+4. **`server/scripts/vt-scan.js` — загрузка >32 МБ.** Причина 404 на релизах 0.9.46/0.9.47: VT отдаёт одноразовый `upload_url` на **bigfiles.virustotal.com**, а `httpRequest()` жёстко слал путь на `www.virustotal.com` — адрес `https://bigfiles…/_ah/upload/…` уходил в `path` того же хоста и упирался в 404. Новый `buildTarget()` разбирает абсолютный URL (свой хост, путь и query), относительные пути дополняет префиксом `/api/v3`; `uploadRes` при 404 печатает подсказку про ~10 минут жизни upload_url. Файлы ≤32 МБ по-прежнему идут на `/api/v3/files` напрямую. Ключ нигде не печатается.
+5. **Тесты.** `client/test-update-jumps.js` (9 проверок, в `npm test`): лестница версий, воспроизведение бага 0.9.47, успешная верификация 0.9.48 по свежему манифесту, очистка остатков, читаемый `HTTP_404`, структурные проверки `main.js`. `server/test-vt-scan.js` (7 проверок, в `npm test`): bigfiles-хост не переписывается, query сохраняется, старая форма «абсолютный URL в path» исключена.
+6. **Проверки:** `node tools/overlay-geometry-check.js` — exit 0; `npm --prefix client test` — exit 0 (включая update-jumps 9/9); `cd server && VALUES_DISABLE_REMOTE=1 npm test` — exit 0 (включая vt-scan 7/7).
+
+### 2. Сборка
+
+- Файл: `client/dist/rel948/Voxly-Overlay.exe`
+
+---
 ## 2026-12-05 — v0.9.47: исправление окна Магазина — рендер каталога, кнопка закрытия, синхронизация статуса
 
 ### 1. Причина бага (подтверждена Electron-пробой)
