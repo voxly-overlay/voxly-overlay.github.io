@@ -422,6 +422,81 @@ img { max-width: 100%; display: block; }
 
 .trust-badge--vt .trust-badge__icon { fill: #60a5fa; }
 
+/* Плашка безопасности под кнопками скачивания: два коротких факта простым языком */
+.safety-plate {
+  margin: 22px auto 0;
+  max-width: 560px;
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid rgba(34, 197, 94, .28);
+  border-left: 3px solid #22c55e;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, .55);
+  text-align: left;
+}
+
+.safety-plate__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.safety-plate__row b { color: #e2e8f0; font-weight: 650; }
+
+.safety-plate__icon {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  fill: #22c55e;
+}
+
+/* Вторая строка ссылок hero: релизы + метка актуальности */
+.hero__links {
+  margin: 14px auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 13.5px;
+}
+
+.hero__link {
+  color: #bfdbfe;
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(191, 219, 254, .4);
+  transition: color .2s ease, border-color .2s ease;
+}
+
+.hero__link:hover,
+.hero__link:focus-visible {
+  color: #dbeafe;
+  border-bottom-color: currentColor;
+  outline: none;
+}
+
+.hero__link-fresh {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(148, 163, 184, .1);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .3px;
+}
+
+/* ---------- Блок «Почему можно доверять» ---------- */
+.section--trust { padding-top: 64px; }
+
+.cards--trust { grid-template-columns: repeat(2, 1fr); }
+
 /* Инлайн-ссылка на отчёт VT в FAQ */
 .vt-report-link {
   color: #86efac;
