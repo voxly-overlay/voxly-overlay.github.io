@@ -1329,6 +1329,141 @@ async function vcLoadAll() {
   vcState.loadedOnce = true;
 }
 
+// ===== 0.9.56: Быстрое начисление VoxCoin по нику ========================
+let vcQuickSelectedKey = null;
+
+async function vcQuickLoadUsers() {
+  const select = $('vcQuickUserSelect');
+  if (!select) return;
+  const data = await api('/api/admin/shop/users');
+  if (!data || !data.ok) return;
+  const users = Array.isArray(data.users) ? data.users : [];
+  select.textContent = '';
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  placeholder.textContent = '— выбери игрока —';
+  select.appendChild(placeholder);
+  for (const u of users) {
+    const opt = document.createElement('option');
+    opt.value = u.key;
+    const online = u.online ? '🟢' : '⚪';
+    const name = u.displayName || u.username || u.id || u.key;
+    opt.textContent = `${online} ${name} — ${u.balanceVc} VC`;
+    opt.dataset.balance = u.balanceVc;
+    opt.dataset.online = u.online ? '1' : '0';
+    opt.dataset.hwid = u.hwid || '';
+    opt.dataset.upgrades = Object.keys(u.upgrades || {}).filter((k) => u.upgrades[k]).join(', ');
+    select.appendChild(opt);
+  }
+}
+
+function vcQuickShowSelected() {
+  const select = $('vcQuickUserSelect');
+  const amounts = $('vcQuickAmounts');
+  const info = $('vcQuickInfo');
+  if (!select || !amounts || !info) return;
+  const key = select.value;
+  if (!key) {
+    amounts.hidden = true;
+    info.hidden = true;
+    vcQuickSelectedKey = null;
+    return;
+  }
+  const opt = select.options[select.selectedIndex];
+  vcQuickSelectedKey = key;
+  amounts.hidden = false;
+  info.hidden = false;
+  const online = opt.dataset.online === '1' ? '<span class="online">онлайн</span>' : 'офлайн';
+  const balance = parseInt(opt.dataset.balance, 10) || 0;
+  const upgrades = opt.dataset.upgrades || '—';
+  info.innerHTML = `Баланс: <span class="balance">${balance} VC</span> · ${online} · HWID: ${opt.dataset.hwid || '—'} · Апгрейды: <span class="upgrades">${upgrades || '—'}</span>`;
+}
+
+async function vcQuickGrant(delta) {
+  if (!vcQuickSelectedKey) { showToast('Сначала выбери игрока'); return; }
+  try {
+    const result = await api(`/api/admin/shop/users/${encodeURIComponent(vcQuickSelectedKey)}/balance`, {
+      method: 'POST',
+      body: { deltaVc: delta, note: 'quick grant' }
+    });
+    if (result && result.ok) {
+      showToast(`+${delta} VC → баланс ${result.balanceVc} VC`);
+      await vcQuickLoadUsers();
+      const select = $('vcQuickUserSelect');
+      if (select) {
+        select.value = vcQuickSelectedKey;
+        vcQuickShowSelected();
+      }
+    } else {
+      showToast((result && result.reason) || 'Не удалось начислить');
+    }
+  } catch (err) {
+    console.error('[vc-quick:grant]', err);
+    showToast('Ошибка связи с сервером');
+  }
+}
+
+async function vcQuickResetUpgrades() {
+  if (!vcQuickSelectedKey) { showToast('Сначала выбери игрока'); return; }
+  const btn = $('vcQuickResetUpgrades');
+  if (btn) btn.disabled = true;
+  try {
+    for (const upgradeId of ['hunt_slots_2', 'exclusive_nick_styles', 'trade_highlight']) {
+      await api(`/api/admin/shop/users/${encodeURIComponent(vcQuickSelectedKey)}/upgrade`, {
+        method: 'POST',
+        body: { upgradeId, grant: false }
+      });
+    }
+    showToast('Апгрейды сброшены (для теста)');
+    await vcQuickLoadUsers();
+    const select = $('vcQuickUserSelect');
+    if (select) {
+      select.value = vcQuickSelectedKey;
+      vcQuickShowSelected();
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function bindVcQuickUi() {
+  const select = $('vcQuickUserSelect');
+  if (select) select.addEventListener('change', vcQuickShowSelected);
+
+  document.querySelectorAll('#vcQuickAmounts [data-delta]').forEach((btn) => {
+    btn.addEventListener('click', () => vcQuickGrant(Number(btn.dataset.delta)));
+  });
+
+  const apply = $('vcQuickApply');
+  if (apply) {
+    apply.addEventListener('click', () => {
+      const input = $('vcQuickCustom');
+      const value = Number(input && input.value);
+      if (!Number.isFinite(value) || value === 0) { showToast('Введи сумму'); return; }
+      vcQuickGrant(value);
+    });
+  }
+
+  const reset = $('vcQuickResetUpgrades');
+  if (reset) reset.addEventListener('click', vcQuickResetUpgrades);
+}
+
+// Wrap bindVcUi to also bind quick UI
+const originalBindVcUi = bindVcUi;
+bindVcUi = function() {
+  if (typeof originalBindVcUi === 'function') originalBindVcUi();
+  bindVcQuickUi();
+};
+
+// Wrap vcLoadAll to also load quick users
+const originalVcLoadAll = vcLoadAll;
+vcLoadAll = async function() {
+  if (typeof originalVcLoadAll === 'function') await originalVcLoadAll();
+  await vcQuickLoadUsers().catch(() => {});
+};
+
 // 0.9.52: секция VoxCoin грузится ЯВНО при успешном логине и восстановлении
 // сессии (см. loadVoxCoin() ниже), а не через перехват showDashboard.
 function loadVoxCoin() {

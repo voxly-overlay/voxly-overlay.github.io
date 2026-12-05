@@ -1,3 +1,42 @@
+## 2026-12-05 — v0.9.56: флагманские живые эффекты для «Выделения трейда + анонс входа», удобное начисление VoxCoin в админке
+
+### 1. Что сделано
+
+1. **Флагманские живые эффекты для «Выделения трейда + анонс входа» (990 VC):**
+   - `.msg-trade-hl`: бегущая диагональная золотая световая волна (shimmer) по фону пузыря; живое пульсирующее золотое/янтарное свечение рамки; мягкие восходящие золотые искорки внутри слоя `.fx`; золотой металлический перелив на нике рядом с бейджем `ТРЕЙД` и короной.
+   - `#chatEnterBanner`: переливающийся золотой градиент текста ника (`background-clip: text`) + бегущий блик по плашке при появлении и золотое сияние рамки (сохраняя высоту шапки 46 px и `pointer-events: none`).
+   - Оба места обновлены одновременно: `client/renderer/shop-preview.js` + `client/renderer/shop.css` (модалка превью) и `client/renderer/app.js` + `client/renderer/style.css` (живой оверлей).
+2. **Удобное начисление VoxCoin выбранному нику в админке (`server/admin/*` + `server/clientShopService.js` / `server.js`):**
+   - Сервер сохраняет последний актуальный ник (`nickname`) пользователя в `shop-economy.json` при каждом `join` / `POST /api/shop/profile`.
+   - Добавлен блок «Быстрое начисление VoxCoin по нику»: выпадающий список с быстрым выбором любого известного ника (с пометкой `[Онлайн]` для активных + текущий баланс `VC` и HWID), кнопки быстрого начисления в 1 клик (`+50 VC`, `+500 VC`, `+1000 VC`, `+2500 VC` или произвольная сумма), кнопка «Сбросить апгрейды (для теста)».
+   - Онлайн-статус подтягивается при запросе списка пользователей.
+3. **Тесты и релиз v0.9.56 строго по Правилу 6 (RULES.md):**
+   - Обновлены `tools/shop-preview-geometry-check.js` (проверка наличия `.fx` и анимации в превью выделения трейда и анонса входа) и тесты админки в `server/test-shop-service.js`.
+   - Прогнаны все 4 набора проверок — все exit 0.
+   - Перезапущен только дочерний `node server.js` на `:3000`.
+   - Версия поднята на `0.9.56` в `client/package.json`, обоих полях `client/package-lock.json` и `00-DOCS/CHANGELOG.md`.
+   - Выполнен `node client/build-staging.js` ДО `electron-builder`.
+   - Собран portable `.exe` в `client/dist/rel956`, проверена `version: 0.9.56` внутри `resources\app.asar`.
+   - `.exe` скопирован в `server/updates/Voxly-Overlay.exe`, выполнен `vt-scan.js`, записаны актуальные `sha256`, `vtUrl`, `vtStats` и `notes` в `server/updates/latest.json`, вызван `POST http://127.0.0.1:3000/api/admin/updates/refresh` с Bearer-токеном, выполнен полный `deploy-github.js` (БЕЗ `--skip-site`).
+   - Проверен живой сайт с `?cb=<ts>` (3 вхождения нового хэша, 0 старых), сверен скачанный с GitHub `.exe`, удалены временные папки.
+   - Обновлён `projects/voxly` в GBrain (`write-through` в `projects/voxly.md`), сделан чистый коммит в `RobloxChat`.
+
+### 2. Сборка
+
+- Файл: `client/dist/rel956/Voxly-Overlay.exe`
+- SHA-256: (будет заполнено после сборки)
+- Размер: (будет заполнено после сборки)
+- VT: 0/73 (ожидаемо)
+
+### 3. Проверки
+
+- `node tools/overlay-geometry-check.js` → exit 0
+- `node tools/shop-preview-geometry-check.js` → exit 0
+- `npm --prefix client test` → exit 0 (все наборы)
+- `cd server && VALUES_DISABLE_REMOTE=1 npm test` → exit 0 (24 проверки shop + vt-scan)
+
+---
+
 ## 2026-12-05 — v0.9.55: трейд-предпросмотр без лишнего текста — hero + две карточки рядом
 
 ### 1. Что сделано

@@ -378,6 +378,10 @@ function ensureUser(rawIdentity) {
     if (!ident) return guestProfile();
     let profile = state.users.get(ident.key);
     const now = Date.now();
+    // Используем displayName из rawIdentity, если он передан
+    const incomingDisplayName = rawIdentity && rawIdentity.displayName
+      ? String(rawIdentity.displayName).slice(0, 24)
+      : null;
     if (!profile) {
       profile = normalizeUserProfile({
         key: ident.key,
@@ -385,7 +389,7 @@ function ensureUser(rawIdentity) {
         hwid: ident.hwid,
         username: ident.username,
         userId: rawIdentity && rawIdentity.userId ? String(rawIdentity.userId).slice(0, 32) : null,
-        displayName: ident.username,
+        displayName: incomingDisplayName || ident.username,
         balanceVc: 0,
         upgrades: {},
         createdAt: iso(now),
@@ -395,11 +399,17 @@ function ensureUser(rawIdentity) {
       ledgerPush({ type: 'user_created', key: profile.key, name: profile.displayName, balanceVc: 0 });
     } else {
       let changed = false;
+      // Обновляем username
       if (ident.username && profile.username !== ident.username) {
         profile.username = ident.username;
-        profile.displayName = ident.username;
         changed = true;
       }
+      // Обновляем displayName — всегда берем актуальный ник
+      if (incomingDisplayName && profile.displayName !== incomingDisplayName) {
+        profile.displayName = incomingDisplayName;
+        changed = true;
+      }
+      // Заполняем HWID если его не было
       if (ident.hwid && !profile.hwid) {
         profile.hwid = ident.hwid;
         changed = true;
@@ -747,7 +757,7 @@ function hasTradeHighlight(rawIdentity) {
 
 // ----- Админка --------------------------------------------------------------
 
-function listUsers(query) {
+function listUsers(query, onlineSet) {
   ensureLoaded();
   const now = Date.now();
   const q = String(query || '').trim().toLowerCase();
@@ -761,6 +771,7 @@ function listUsers(query) {
     upgrades: { ...profile.upgrades },
     selectedNickStyle: profile.selectedNickStyle,
     trader: profile.hwid ? traderService.getStatusForHwid(profile.hwid) : { isTrader: false, expiresAt: null, daysLeft: 0 },
+    online: onlineSet ? onlineSet.has(profile.key) : false,
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt
   }));

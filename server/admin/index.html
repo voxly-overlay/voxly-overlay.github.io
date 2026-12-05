@@ -273,6 +273,34 @@
         </div>
       </section>
 
+      <!-- ===== 0.9.56: Быстрое начисление VoxCoin по нику ======================= -->
+      <section class="panel vc-panel">
+        <div class="keys-head">
+          <h2>Быстрое начисление VoxCoin по нику</h2>
+          <span class="dim">Выбери игрока из списка всех известных профилей. Онлайн-игроки помечены 🟢.</span>
+        </div>
+        <div class="vc-quick-form" id="vcQuickForm">
+          <label class="vc-quick-select">
+            <span>Игрок</span>
+            <select id="vcQuickUserSelect">
+              <option value="" disabled selected>— загрузка —</option>
+            </select>
+          </label>
+          <div class="vc-quick-amounts" id="vcQuickAmounts" hidden>
+            <button type="button" class="primary" data-delta="50">+50 VC</button>
+            <button type="button" class="primary" data-delta="500">+500 VC</button>
+            <button type="button" class="primary" data-delta="1000">+1000 VC</button>
+            <button type="button" class="primary" data-delta="2500">+2500 VC</button>
+            <label class="vc-quick-custom">
+              <input type="number" id="vcQuickCustom" min="1" max="100000" step="1" placeholder="Произвольная сумма">
+              <button type="button" class="primary" id="vcQuickApply">Начислить</button>
+            </label>
+            <button type="button" class="ghost danger" id="vcQuickResetUpgrades">Сбросить апгрейды (для теста)</button>
+          </div>
+          <p class="vc-quick-info" id="vcQuickInfo" hidden></p>
+        </div>
+      </section>
+
       <!-- ===== 0.9.50: витрина и журнал =================================== -->
       <section class="panel vc-panel">
         <div class="keys-head">

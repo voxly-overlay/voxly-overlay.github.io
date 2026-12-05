@@ -3504,21 +3504,26 @@ body {
   transition: opacity 0.15s ease;
 }
 
-/* ===== 0.9.50: выделение трейда (.msg-trade-hl) =========================== */
-
+/* ===== 0.9.56: выделение трейда (.msg-trade-hl) — флагманский эффект =============== */
+/* .fx слой внутри пузыря: overflow: hidden в .msg, pointer-events: none */
 .msg.msg-trade-hl {
   position: relative;
-  background: linear-gradient(90deg, rgba(250, 204, 21, 0.16), rgba(56, 189, 248, 0.14), rgba(250, 204, 21, 0.10));
+  background:
+    radial-gradient(120% 140% at 50% -20%, rgba(251, 191, 36, 0.18), transparent 55%),
+    linear-gradient(90deg, rgba(250, 204, 21, 0.14), rgba(56, 189, 248, 0.12), rgba(250, 204, 21, 0.10));
   background-size: 200% 100%;
-  border: 1px solid rgba(250, 204, 21, 0.40);
+  border: 1px solid rgba(250, 204, 21, 0.55);
   border-radius: 6px;
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.18), 0 0 12px rgba(250, 204, 21, 0.12);
-  animation: voxly-trade-hl 4s linear infinite;
+  box-shadow:
+    inset 0 0 0 1px rgba(56, 189, 248, 0.22),
+    inset 0 1px 0 rgba(255, 243, 199, 0.18),
+    0 0 18px rgba(250, 204, 21, 0.18);
+  animation: voxly-trade-hl-bg 5s linear infinite;
   padding: 4px 8px 4px 7px;
 }
-@keyframes voxly-trade-hl {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
+@keyframes voxly-trade-hl-bg {
+  0% { background-position: 0% 50%, 0% 50%; }
+  100% { background-position: 200% 50%, 100% 50%; }
 }
 .msg-trade-hl-chip {
   flex: 0 0 auto;
@@ -3528,13 +3533,101 @@ body {
   font-weight: 800;
   letter-spacing: 0.4px;
   text-transform: uppercase;
-  background: linear-gradient(90deg, #fbbf24, #38bdf8);
+  background: linear-gradient(90deg, #fbbf24, #fde047, #38bdf8);
+  background-size: 200% 100%;
   color: #0b1020;
+  animation: voxly-trade-chip-sheen 3s linear infinite;
+}
+@keyframes voxly-trade-chip-sheen {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
 }
 
-/* ===== 0.9.50: плашка анонса входа (под шапкой) =========================== */
-/* position:absolute — высота окна и COLLAPSED_HEIGHT=46 не меняются. */
+/* Живое золотое свечение рамки + восходящие золотые искорки в .fx */
+.msg.msg-trade-hl::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(90deg, #fbbf24, #fde047, #fff8dc, #fde047, #fbbf24) border-box;
+  background-size: 200% 100%;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) padding-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.7;
+  animation: voxly-trade-border-flow 4s linear infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+@keyframes voxly-trade-border-flow {
+  0% { background-position: 0% 50%; opacity: 0.5; }
+  50% { opacity: 0.9; }
+  100% { background-position: 200% 50%; opacity: 0.5; }
+}
 
+/* Слой .fx с золотыми искорками внутри пузыря */
+.msg.msg-trade-hl .fx { z-index: 1; }
+.msg.msg-trade-hl .fx-spark {
+  inset: 0;
+}
+.msg.msg-trade-hl .fx-spark i {
+  bottom: -2px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #fde68a;
+  box-shadow: 0 0 5px rgba(251, 191, 36, 0.95);
+  opacity: 0;
+  animation: voxly-trade-spark var(--d, 4s) linear var(--delay, 0s) infinite;
+}
+.msg.msg-trade-hl .fx-spark i:nth-child(1) { left: 8%;  --d: 3.8s; --delay: -0.5s; }
+.msg.msg-trade-hl .fx-spark i:nth-child(2) { left: 22%; --d: 4.4s; --delay: -1.8s; }
+.msg.msg-trade-hl .fx-spark i:nth-child(3) { left: 36%; --d: 3.6s; --delay: -3.2s; }
+.msg.msg-trade-hl .fx-spark i:nth-child(4) { left: 50%; --d: 4.2s; --delay: -0.9s; }
+.msg.msg-trade-hl .fx-spark i:nth-child(5) { left: 64%; --d: 3.9s; --delay: -2.5s; }
+.msg.msg-trade-hl .fx-spark i:nth-child(6) { left: 78%; --d: 4.1s; --delay: -4.1s; }
+.msg.msg-trade-hl .fx-spark i:nth-child(7) { left: 92%; --d: 3.7s; --delay: -1.2s; }
+@keyframes voxly-trade-spark {
+  0%   { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0; }
+  15%  { opacity: 1; }
+  70%  { opacity: 0.7; }
+  100% { transform: translate3d(1px, -22px, 0) scale(1.15); opacity: 0; }
+}
+
+/* Золотой металлический перелив на нике (в .msg-author-text) */
+.msg.msg-trade-hl .msg-author-text {
+  background-image: linear-gradient(96deg,
+    #a16207 0%, #fde68a 18%, #fffbe6 32%, #fbbf24 48%,
+    #b45309 62%, #fde68a 80%, #a16207 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(120, 70, 0, 0.85)) drop-shadow(0 0 6px rgba(251, 191, 36, 0.45));
+  animation: voxly-trade-nick-gold 4.6s linear infinite;
+}
+@keyframes voxly-trade-nick-gold {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 240% 50%; }
+}
+
+/* Корона рядом с бейджем ТРЕЙД — мягкое дыхание золота */
+.msg.msg-trade-hl .msg-trade-hl-crown {
+  filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.75));
+  animation: voxly-trade-crown-breathe 2.6s ease-in-out infinite;
+}
+@keyframes voxly-trade-crown-breathe {
+  0%, 100% { filter: drop-shadow(0 0 3px rgba(250, 204, 21, 0.55)); opacity: 0.9; }
+  50%    { filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.95)); opacity: 1; }
+}
+
+/* ===== 0.9.56: плашка анонса входа (#chatEnterBanner) — флагманский эффект ===== */
+/* position:absolute — высота окна 46px не меняется, pointer-events: none */
 .chat-enter-banner {
   position: absolute;
   top: 44px;
@@ -3547,10 +3640,14 @@ body {
   max-width: calc(100% - 24px);
   padding: 5px 12px;
   border-radius: 8px;
-  background: linear-gradient(90deg, rgba(250, 204, 21, 0.20), rgba(56, 189, 248, 0.16));
-  /* 0.9.55: рамка плашки видна так же явно, как у карточки выделенного трейда. */
-  border: 1px solid rgba(250, 204, 21, 0.86);
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.22), 0 0 16px rgba(250, 204, 21, 0.30);
+  background:
+    linear-gradient(90deg, rgba(250, 204, 21, 0.22), rgba(56, 189, 248, 0.18)) border-box,
+    linear-gradient(90deg, #fbbf24, #fde047, #fff8dc, #fde047, #fbbf24);
+  background-size: 200% 100%, 200% 100%;
+  border: 1px solid transparent;
+  box-shadow:
+    inset 0 0 0 1px rgba(56, 189, 248, 0.28),
+    0 0 20px rgba(250, 204, 21, 0.35);
   font-size: 10.5px;
   color: #fef3c7;
   white-space: nowrap;
@@ -3558,12 +3655,59 @@ body {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.24s ease, transform 0.24s ease;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) padding-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: voxly-enter-border-flow 4s linear infinite;
+}
+@keyframes voxly-enter-border-flow {
+  0% { background-position: 0% 50%, 0% 50%; }
+  100% { background-position: 200% 50%, 100% 50%; }
 }
 .chat-enter-banner.visible {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+  animation: voxly-enter-banner-in 0.6s ease-out forwards, voxly-enter-border-flow 4s linear infinite;
 }
+@keyframes voxly-enter-banner-in {
+  0% { opacity: 0; transform: translateX(-50%) translateY(-10px); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+/* Переливающийся золотой градиент текста ника */
+.chat-enter-banner .chat-enter-text strong {
+  background-image: linear-gradient(96deg,
+    #a16207 0%, #fde68a 18%, #fffbe6 32%, #fbbf24 48%,
+    #b45309 62%, #fde68a 80%, #a16207 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(120, 70, 0, 0.85)) drop-shadow(0 0 6px rgba(251, 191, 36, 0.45));
+  animation: voxly-enter-nick-gold 4.6s linear infinite;
+  font-weight: 800;
+}
+@keyframes voxly-enter-nick-gold {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 240% 50%; }
+}
+
 .chat-enter-crown { display: inline-flex; width: 14px; height: 14px; color: #fbbf24; flex: 0 0 auto; }
 .chat-enter-crown svg { width: 100%; height: 100%; fill: currentColor; }
 .chat-enter-text { overflow: hidden; text-overflow: ellipsis; }
-.chat-enter-text strong { color: #fde047; font-weight: 800; }
+
+/* prefers-reduced-motion: гасим движение */
+@media (prefers-reduced-motion: reduce) {
+  .msg.msg-trade-hl,
+  .msg.msg-trade-hl::before,
+  .msg-trade-hl-chip,
+  .msg.msg-trade-hl .fx-spark i,
+  .msg.msg-trade-hl .msg-author-text,
+  .chat-enter-banner,
+  .chat-enter-banner .chat-enter-text strong {
+    animation: none !important;
+  }
+}

@@ -459,7 +459,8 @@ function shopIdentity(req) {
   return {
     hwid: body.hwid || query.hwid,
     userId: body.userId || query.userId,
-    username: body.username || query.username
+    username: body.username || query.username,
+    displayName: body.displayName || query.displayName || body.username || query.username || null
   };
 }
 
@@ -711,7 +712,15 @@ app.delete('/api/admin/shop/codes/:code', requireAdmin, (req, res) => {
 
 app.get('/api/admin/shop/users', requireAdmin, (req, res) => {
   try {
-    res.json(clientShopService.listUsers(req.query && req.query.q));
+    // Собираем ключи профилей онлайн-игроков
+    const onlineSet = new Set();
+    for (const [, user] of users) {
+      // shopIdentity key: hwid:* / uid:* / name:*
+      if (user.hwid) onlineSet.add(`hwid:${user.hwid}`);
+      else if (user.userId) onlineSet.add(`uid:${user.userId}`);
+      else if (user.username) onlineSet.add(`name:${String(user.username).toLowerCase()}`);
+    }
+    res.json(clientShopService.listUsers(req.query && req.query.q, onlineSet));
   } catch (err) {
     console.error('[admin] GET /api/admin/shop/users failed:', err.message);
     res.status(500).json({ ok: false, error: 'shop_unavailable' });
@@ -1050,11 +1059,17 @@ io.on('connection', (socket) => {
 
   users.set(socket.id, user);
 
-  // 0.9.50: профиль VoxCoin (баланс, улучшения). Стартовый баланс — 0 VC,
-  // выдаётся только кодами VOXLY-... и реферальной схемой.
+  // 0.9.56: профиль VoxCoin (баланс, улучшения). Стартовый баланс — 0 VC,
+  // выдаётся только кодами VOXLY-... и реферальной схемой. Сохраняем актуальный
+  // nickname (displayName), чтобы в админке у игрока не висел голый HWID.
   let shopProfile = null;
   try {
-    shopProfile = clientShopService.ensureUser({ hwid: user.hwid, userId: user.userId, username: user.username });
+    shopProfile = clientShopService.ensureUser({
+      hwid: user.hwid,
+      userId: user.userId,
+      username: user.username,
+      displayName: user.username || user.displayName || null
+    });
   } catch (err) {
     console.error('[shop] профиль не создан:', err.message);
   }
