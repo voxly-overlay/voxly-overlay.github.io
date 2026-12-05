@@ -460,9 +460,10 @@ function flush(ms = 25) {
       const body = run.els.get('shopPreviewBody').innerHTML;
       assert.ok(body.includes('msg-trade-hl'), 'trade highlight demo missing');
       assert.ok(body.includes('chat-enter-banner'), 'enter banner demo missing');
-      // 0.9.55: hero-сцена + плитки-макеты без подписей (по образцу стилей ника).
+      // 0.9.55: только визуальные блоки — hero + две карточки рядом, без текста.
       assert.ok(body.includes('pv-hero-stage'), 'hero preview missing');
-      assert.ok((body.match(/data-trade-tile=/g) || []).length === 3, 'expected 3 trade tiles');
+      assert.ok((body.match(/data-trade-card=/g) || []).length === 2, 'expected 2 trade cards');
+      assert.ok(body.includes('data-trade-pair'), 'pair grid missing');
       assert.ok(!body.includes('Обычный трейд'), 'plain trade caption must be removed');
       assert.ok(!body.includes('Выделенный трейд'), 'highlighted trade caption must be removed');
       assert.ok(body.includes('msg-trade-hl-chip'), 'trade badge missing in the highlight demo');

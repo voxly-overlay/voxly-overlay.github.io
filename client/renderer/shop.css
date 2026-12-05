@@ -1286,13 +1286,28 @@ body {
 .pv-tile-name { font-size: 10.5px; font-weight: 700; color: #e2e8f0; letter-spacing: 0.2px; }
 .pv-tile-sub { font-size: 8.5px; color: #a5b4fc; }
 .pv-tile-note { font-size: 8.5px; color: #64748b; }
-/* 0.9.55: четвёртая ячейка трейд-предпросмотра — пояснение, не выбирается. */
-.pv-tile--static { cursor: default; justify-content: center; }
-.pv-tile--static:hover { border-color: rgba(255, 255, 255, 0.08); }
-.pv-tile-msg--note { display: flex; align-items: center; min-height: 30px; }
-.pv-hint-inline { font-size: 9.5px; color: #94a3b8; line-height: 1.4; }
-/* 0.9.55: в трейд-предпросмотре плитки несут только макет — без подписей. */
-.pv-tile[data-trade-tile] { justify-content: center; }
+/* 0.9.55: трейд-предпросмотр — hero + две равные карточки по центру, без текста. */
+.pv-hero-stage[data-hero-stage] { align-items: center; }
+.pv-trade-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  align-items: stretch;
+}
+.pv-trade-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 74px;
+  padding: 12px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+}
+.pv-trade-slot > .pv-trade,
+.pv-trade-slot > .chat-enter-banner { width: 100%; }
+.pv-trade-slot--banner .chat-enter-banner.is-preview { width: auto; max-width: 100%; }
 .pv-tile-check {
   position: absolute;
   top: 6px;

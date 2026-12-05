@@ -1,19 +1,19 @@
 {
-  "version": "0.9.52",
+  "version": "0.9.55",
   "fileName": "Voxly-Overlay.exe",
-  "size": 74665549,
-  "sha256": "8fbdaa124d00e77cc21ec4eafe2a2e3d016acc6ef8f55eed36e62148035a1957",
-  "vtUrl": "https://www.virustotal.com/gui/file/8fbdaa124d00e77cc21ec4eafe2a2e3d016acc6ef8f55eed36e62148035a1957",
+  "size": 74671774,
+  "sha256": "1e73fddea05d3d8711ad1df8a388e8694ab50556c4c8cfbecbf74e8680d470aa",
+  "vtUrl": "https://www.virustotal.com/gui/file/1e73fddea05d3d8711ad1df8a388e8694ab50556c4c8cfbecbf74e8680d470aa",
   "vtStats": {
     "malicious": 0,
     "suspicious": 0,
-    "undetected": 61,
+    "undetected": 63,
     "harmless": 0,
-    "timeout": 6,
+    "timeout": 4,
     "confirmed-timeout": 0,
     "failure": 0,
     "type-unsupported": 6
   },
-  "vtScannedAt": "2026-12-05T07:16:32.000Z",
-  "notes": "0.9.52: кнопка сворачивания ^ снова работает (preload.on больше не падает на enter_announce, bindUi в начале init), надёжный реконнект сокета (reconnect/reconnect_attempt в шапке), hwid не уходит \"undefined\", VoxCoin в админке грузится явно, /admin/* без кэша."
+  "vtScannedAt": "2026-12-05T10:16:02.000Z",
+  "notes": "Трейд-предпросмотр без лишнего текста: hero + две карточки (выделенный трейд + анонс входа), убраны подписи обычного трейда, техническое описание 46 px и лид-абзац"
 }

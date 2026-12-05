@@ -162,14 +162,17 @@ function waitForPort(ms) {
       const heroText = await evalExpr('(document.querySelector(".pv-hero-msg .msg-text") || {}).textContent || ""');
       check('[nick] hero message text is visible next to the badge', /привет, куплю неона/.test(heroText), JSON.stringify(heroText));
     } else {
-      // 0.9.55: трейд-предпросмотр по образцу эксклюзивных стилей —
-      // hero-сцена + сетка плиток, без текстового лида и без колонок сравнения.
-      const lead = await evalExpr('document.querySelectorAll(".pv-lead").length');
-      check('[trade] no lead paragraph', lead === 0, 'lead=' + lead);
+      // 0.9.55: только визуальные блоки — hero + две равные карточки, без текста.
+      const lead = await evalExpr('document.querySelectorAll(".pv-lead, .pv-hero-note, .pv-tile-name, .pv-tile-note, .pv-hint, .pv-hint-inline").length');
+      check('[trade] no explanatory text left', lead === 0, 'texts=' + lead);
       const hero = await evalExpr('document.querySelectorAll(".pv-hero-stage .msg-trade-hl").length');
       check('[trade] hero shows the highlighted trade', hero === 1, 'hero=' + hero);
-      const tiles = await evalExpr('document.querySelectorAll(".pv-tile[data-trade-tile]").length');
-      check('[trade] 3 selectable tiles in the grid', tiles === 3, 'tiles=' + tiles);
+      const cards = await evalExpr('document.querySelectorAll(".pv-trade-pair .pv-trade-slot").length');
+      check('[trade] 2 cards side by side', cards === 2, 'cards=' + cards);
+      const plain = await evalExpr('document.querySelectorAll(".pv-trade .msg:not(.msg-trade-hl)").length');
+      check('[trade] plain trade card removed', plain === 0, 'plain=' + plain);
+      const pair = await evalExpr('(() => { const r = [...document.querySelectorAll(".pv-trade-pair .pv-trade-slot")].map(e => Math.round(e.getBoundingClientRect().height)); return r; })()');
+      check('[trade] cards have equal height', pair.length === 2 && pair[0] === pair[1], JSON.stringify(pair));
       const crown = await evalExpr('document.querySelectorAll(".msg-trade-hl-crown").length');
       check('[trade] crown badge present', crown >= 1, 'crown=' + crown);
       const banner = await evalExpr('document.querySelectorAll(".chat-enter-banner").length');
