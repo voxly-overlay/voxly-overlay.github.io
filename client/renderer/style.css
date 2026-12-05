@@ -3548,8 +3548,9 @@ body {
   padding: 5px 12px;
   border-radius: 8px;
   background: linear-gradient(90deg, rgba(250, 204, 21, 0.20), rgba(56, 189, 248, 0.16));
-  border: 1px solid rgba(250, 204, 21, 0.52);
-  box-shadow: 0 0 14px rgba(250, 204, 21, 0.22);
+  /* 0.9.55: рамка плашки видна так же явно, как у карточки выделенного трейда. */
+  border: 1px solid rgba(250, 204, 21, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.22), 0 0 16px rgba(250, 204, 21, 0.30);
   font-size: 10.5px;
   color: #fef3c7;
   white-space: nowrap;
