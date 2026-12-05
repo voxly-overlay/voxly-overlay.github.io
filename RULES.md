@@ -110,6 +110,10 @@ node server/scripts/deploy-github.js --skip-site
 - Скрипт создаёт/переиспользует релиз с тегом `vX.Y.Z`, заливает `client/dist/Voxly-Overlay.exe` как asset `Voxly-Overlay.exe` и ждёт пересборку Pages (6 попыток × 15 с).
 - Убедиться, что вечная ссылка `https://github.com/<repo>/releases/latest/download/Voxly-Overlay.exe` отдаёт актуальный билд: `curl -sIL ... | grep -Ei "HTTP|content-length"` → `302` → `200`, `content-length` = размер из шага 3.
 - Сайт (`site/index.html`) при обычном релизе **не меняется**: он без версий, ссылки ведут на `releases/latest/download/...`. Поэтому публикуется только релиз (`--skip-site`).
+- **⚠️ ЛОВУШКА `--skip-site` и SHA-256 бейдж сайта (проверено на v0.9.50).** `deploy-github.js --skip-site` публикует ТОЛЬКО релиз: синхронизация хеша на сайте (OpenTIP URL, `data-sha256`, короткая подпись) выполняется лишь в сценарии с сайтом. Поэтому при релизе с новым `.exe`:
+  1. **запускать полный `node server/scripts/deploy-github.js` БЕЗ `--skip-site`** — он синхронизирует хеш и перепубликует Pages;
+  2. после деплоя **проверять живой HTML с cache-busting**: `curl -s "https://voxly-overlay.github.io/?v=$(date +%s)"` и убедиться, что в файле есть новый `sha256` и НЕТ прошлого (иначе Pages отдал кэш: `Cache-Control: max-age=600`);
+  3. не считать доказательством собственный чек скрипта («VT-бейдж есть») — он лишь убеждается, что какой-то `vtUrl` присутствует. На v0.9.50 после `--skip-site` живой сайт показывал хеш 0.9.49 (`7ef93222…`) при уже опубликованном 0.9.50 (`f24d4c9c…`).
 
 ### Шаг 5 — Чистота секретов
 - **Никогда не коммитить** `server/github.secret.json` (он в `.gitignore`) и никогда не выводить токен в логи, в чат или в отчёт.
@@ -257,6 +261,10 @@ node server/scripts/deploy-github.js --skip-site
 - Скрипт создаёт/переиспользует релиз с тегом `vX.Y.Z`, заливает `client/dist/Voxly-Overlay.exe` как asset `Voxly-Overlay.exe` и ждёт пересборку Pages (6 попыток × 15 с).
 - Убедиться, что вечная ссылка `https://github.com/<repo>/releases/latest/download/Voxly-Overlay.exe` отдаёт актуальный билд: `curl -sIL ... | grep -Ei "HTTP|content-length"` → `302` → `200`, `content-length` = размер из шага 3.
 - Сайт (`site/index.html`) при обычном релизе **не меняется**: он без версий, ссылки ведут на `releases/latest/download/...`. Поэтому публикуется только релиз (`--skip-site`).
+- **⚠️ ЛОВУШКА `--skip-site` и SHA-256 бейдж сайта (проверено на v0.9.50).** `deploy-github.js --skip-site` публикует ТОЛЬКО релиз: синхронизация хеша на сайте (OpenTIP URL, `data-sha256`, короткая подпись) выполняется лишь в сценарии с сайтом. Поэтому при релизе с новым `.exe`:
+  1. **запускать полный `node server/scripts/deploy-github.js` БЕЗ `--skip-site`** — он синхронизирует хеш и перепубликует Pages;
+  2. после деплоя **проверять живой HTML с cache-busting**: `curl -s "https://voxly-overlay.github.io/?v=$(date +%s)"` и убедиться, что в файле есть новый `sha256` и НЕТ прошлого (иначе Pages отдал кэш: `Cache-Control: max-age=600`);
+  3. не считать доказательством собственный чек скрипта («VT-бейдж есть») — он лишь убеждается, что какой-то `vtUrl` присутствует. На v0.9.50 после `--skip-site` живой сайт показывал хеш 0.9.49 (`7ef93222…`) при уже опубликованном 0.9.50 (`f24d4c9c…`).
 
 ### Шаг 5 — Чистота секретов
 - **Никогда не коммитить** `server/github.secret.json` (он в `.gitignore`) и никогда не выводить токен в логи, в чат или в отчёт.
