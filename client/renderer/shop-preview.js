@@ -199,27 +199,19 @@
         <div class="pv-tile${heroKind === 'plain' ? ' is-active' : ''}" data-trade-tile="plain">
           <span class="pv-tile-check" aria-hidden="true">✓</span>
           <span class="pv-tile-msg">${tradeTileHtml('plain', nick, crown)}</span>
-          <span class="pv-tile-name">Обычный трейд</span>
-          <span class="pv-tile-note">без выделения — видят только те, кто смотрит канал</span>
         </div>
         <div class="pv-tile${heroKind === 'hl' ? ' is-active' : ''}" data-trade-tile="hl">
           <span class="pv-tile-check" aria-hidden="true">✓</span>
           <span class="pv-tile-msg">${tradeTileHtml('hl', nick, crown)}</span>
-          <span class="pv-tile-name">Выделенный трейд</span>
-          <span class="pv-tile-note">жёлтая рамка + корона — заметно всем</span>
         </div>
         <div class="pv-tile${heroKind === 'banner' ? ' is-active' : ''}" data-trade-tile="banner">
           <span class="pv-tile-check" aria-hidden="true">✓</span>
           <span class="pv-tile-msg">${tradeTileHtml('banner', nick, crown)}</span>
-          <span class="pv-tile-name">Анонс входа в шапке</span>
-          <span class="pv-tile-note">плашка «вошёл в трейд-чат» у всех, раз в 10 минут</span>
         </div>
         <div class="pv-tile pv-tile--static">
           <span class="pv-tile-msg pv-tile-msg--note">
             <span class="pv-hint-inline">Плашка видна всем в шапке и не меняет высоту свёрнутого оверлея (46 px).</span>
           </span>
-          <span class="pv-tile-name">Всегда включено</span>
-          <span class="pv-tile-note">покупка постоянная, без подписки</span>
         </div>
       </div>`;
     if (foot) {

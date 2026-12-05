@@ -1287,10 +1287,12 @@ body {
 .pv-tile-sub { font-size: 8.5px; color: #a5b4fc; }
 .pv-tile-note { font-size: 8.5px; color: #64748b; }
 /* 0.9.55: четвёртая ячейка трейд-предпросмотра — пояснение, не выбирается. */
-.pv-tile--static { cursor: default; }
+.pv-tile--static { cursor: default; justify-content: center; }
 .pv-tile--static:hover { border-color: rgba(255, 255, 255, 0.08); }
 .pv-tile-msg--note { display: flex; align-items: center; min-height: 30px; }
 .pv-hint-inline { font-size: 9.5px; color: #94a3b8; line-height: 1.4; }
+/* 0.9.55: в трейд-предпросмотре плитки несут только макет — без подписей. */
+.pv-tile[data-trade-tile] { justify-content: center; }
 .pv-tile-check {
   position: absolute;
   top: 6px;
