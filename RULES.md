@@ -62,6 +62,17 @@ npx electron-builder --win portable -c.directories.output=dist/rel<версия>
 - Проверить, что собран **`client/dist/rel<версия>/Voxly-Overlay.exe`** (имя постоянное, задано в `build.portable.artifactName`).
 - Проверить PE-версию и заголовок: `powershell.exe -NoProfile -Command "(Get-Item 'dist/rel<версия>/Voxly-Overlay.exe').VersionInfo.FileVersion"` → должно совпасть с новой версией; первые два байта — `MZ`.
 - Снять `sha256sum` и `stat`-размер — они понадобятся в шагах 3–4 и в CHANGELOG.
+- **⚠️ ЛОВУШКА `build-staging/` (проверено на v0.9.49).** В `client/package.json` поле `build.files` пакует НЕ `client/`, а пре-собранную директорию `client/build-staging/` (`{"from":"build-staging","to":".","filter":["**/*"]}`). Поэтому:
+  1. поднять версию в `client/package.json` + `client/package-lock.json` (оба поля);
+  2. **ОБЯЗАТЕЛЬНО** запустить `node client/build-staging.js` (из `client/` — `node build-staging.js`) — иначе в билд уйдёт `version` прошлого релиза;
+  3. только потом `npx electron-builder --win portable -c.directories.output=dist/rel<версия>`;
+  4. проверить `version` ВНУТРИ `resources/app.asar` через `7za` (не по `client/package.json`).
+  Симптом нарушения: сборка завершается `exit 0`, `Voxly-Overlay.exe` создан, но `app.asar` содержит старую версию — релиз публикуется под новым номером со старым кодом. Проверка `grep -m1 '"version"' client/build-staging/package.json` перед сборкой ловит это за секунду.
+- **⚠️ ЛОВУШКА `latest.json` / `publish-update.js` (проверено на v0.9.49).** VT-поля и `notes` сами НЕ появятся:
+  - `server/scripts/vt-scan.js` **не пишет** `latest.json` — он только печатает JSON (`vtUrl`, `vtStats`, `vtScannedAt`, `sha256`) в stdout;
+  - `server/scripts/publish-update.js` перезаписывает `latest.json` **только** полями `version`/`fileName`/`size`/`sha256`/`notes`, причём `notes` — жёстко зашитая константа `NOTES` (описание ДРУГОГО релиза), а полей `vtUrl`/`vtStats` в нём нет вовсе;
+  - итог: после `publish-update.js` нужно **вручную** дописать в `server/updates/latest.json` актуальные `vtUrl`, `vtStats`, `vtScannedAt` и корректный `notes`.
+  Порядок строго: сборка → копия в `server/updates/` → `vt-scan.js` → запись `latest.json` (version/size/sha256/vtUrl/vtStats/notes) → `POST /api/admin/updates/refresh` → `deploy-github.js`. Деплой ДО записи VT-полей публикует бейдж со ссылкой на отчёт ПРЕДЫДУЩЕГО exe, при этом собственная проверка скрипта («бейдж есть») проходит — она лишь убеждается, что какой-то `vtUrl` присутствует.
 - `server/scripts/publish-update-*.js` и `server/scripts/deploy-github.js` уже ищут свежий билд в `client/dist/rel<версия>/` первым кандидатом — публиковать из залоченной папки `dist/` нельзя (там остаётся старая версия).
 
 ### Шаг 3 — Публикация для авто-обновления существующих клиентов (`server/updates/`)
@@ -198,6 +209,17 @@ npx electron-builder --win portable -c.directories.output=dist/rel<версия>
 - Проверить PE-версию и заголовок: `powershell.exe -NoProfile -Command "(Get-Item 'dist
 el<версия>\Voxly-Overlay.exe').VersionInfo.FileVersion"` → должно совпасть с новой версией; первые два байта — `MZ`.
 - Снять `sha256sum` и `stat`-размер — они понадобятся в шагах 3–4 и в CHANGELOG.
+- **⚠️ ЛОВУШКА `build-staging/` (проверено на v0.9.49).** В `client/package.json` поле `build.files` пакует НЕ `client/`, а пре-собранную директорию `client/build-staging/` (`{"from":"build-staging","to":".","filter":["**/*"]}`). Поэтому:
+  1. поднять версию в `client/package.json` + `client/package-lock.json` (оба поля);
+  2. **ОБЯЗАТЕЛЬНО** запустить `node client/build-staging.js` (из `client/` — `node build-staging.js`) — иначе в билд уйдёт `version` прошлого релиза;
+  3. только потом `npx electron-builder --win portable -c.directories.output=dist/rel<версия>`;
+  4. проверить `version` ВНУТРИ `resources/app.asar` через `7za` (не по `client/package.json`).
+  Симптом нарушения: сборка завершается `exit 0`, `Voxly-Overlay.exe` создан, но `app.asar` содержит старую версию — релиз публикуется под новым номером со старым кодом. Проверка `grep -m1 '"version"' client/build-staging/package.json` перед сборкой ловит это за секунду.
+- **⚠️ ЛОВУШКА `latest.json` / `publish-update.js` (проверено на v0.9.49).** VT-поля и `notes` сами НЕ появятся:
+  - `server/scripts/vt-scan.js` **не пишет** `latest.json` — он только печатает JSON (`vtUrl`, `vtStats`, `vtScannedAt`, `sha256`) в stdout;
+  - `server/scripts/publish-update.js` перезаписывает `latest.json` **только** полями `version`/`fileName`/`size`/`sha256`/`notes`, причём `notes` — жёстко зашитая константа `NOTES` (описание ДРУГОГО релиза), а полей `vtUrl`/`vtStats` в нём нет вовсе;
+  - итог: после `publish-update.js` нужно **вручную** дописать в `server/updates/latest.json` актуальные `vtUrl`, `vtStats`, `vtScannedAt` и корректный `notes`.
+  Порядок строго: сборка → копия в `server/updates/` → `vt-scan.js` → запись `latest.json` (version/size/sha256/vtUrl/vtStats/notes) → `POST /api/admin/updates/refresh` → `deploy-github.js`. Деплой ДО записи VT-полей публикует бейдж со ссылкой на отчёт ПРЕДЫДУЩЕГО exe, при этом собственная проверка скрипта («бейдж есть») проходит — она лишь убеждается, что какой-то `vtUrl` присутствует.
 - `server/scripts/publish-update-*.js` и `server/scripts/deploy-github.js` уже ищут свежий билд в `client/dist/rel<версия>/` первым кандидатом — публиковать из залоченной папки `dist/` нельзя (там остаётся старая версия).
 
 ### Шаг 3 — Публикация для авто-обновления существующих клиентов (`server/updates/`)
