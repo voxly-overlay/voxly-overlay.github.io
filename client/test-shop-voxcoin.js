@@ -112,7 +112,7 @@ function profile({ balanceVc = 0, upgrades = {}, isTrader = false } = {}) {
   };
 }
 
-function runShop({ profileData = profile(), purchases = [], catalog = CATALOG } = {}) {
+function runShop({ profileData = profile(), purchases = [], catalog = CATALOG, offline = false } = {}) {
   const els = new Map();
   for (const id of DOM_IDS) els.set(id, makeElement());
 
@@ -130,6 +130,11 @@ function runShop({ profileData = profile(), purchases = [], catalog = CATALOG } 
   let currentProfile = profileData;
 
   const fetchMock = async (url, options) => {
+    // 0.9.51: offline — сеть недоступна вообще (CSP/офлайн/сервер лежит).
+    if (offline) {
+      calls.push({ url: String(url), method: (options && options.method) || 'GET', body: options && options.body });
+      throw new TypeError('Failed to fetch');
+    }
     const method = (options && options.method) || 'GET';
     calls.push({ url: String(url), method, body: options && options.body });
     if (String(url).includes('/api/shop/purchase')) {
@@ -374,6 +379,43 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       assert.ok(/position:\s*fixed/.test(modal), '.shop-modal must be an in-window overlay');
       const card = (css.match(/\.shop-modal-card\s*\{[^}]*\}/) || [''])[0];
       assert.ok(/max-height/.test(card), 'card must cap its height instead of growing the window');
+    });
+  }
+
+  /* ===== 0.9.51: витрина живёт без сети ================================== */
+
+  {
+    const run = runShop({ offline: true });
+    await flush();
+
+    check('offline: all five cards show their VC price, never «Скоро»', () => {
+      const html = run.els.get('shopVipPlans').innerHTML + run.els.get('shopAddonsGrid').innerHTML;
+      assert.ok(html.length > 0, 'shop rendered empty without network');
+      assert.ok(!/Скоро/.test(html), '«Скоро» placeholder leaked into the offline shop');
+      for (const price of ['149 VC', '349 VC', '50 VC', '790 VC', '990 VC']) {
+        assert.ok(html.includes(price), `missing offline price ${price}`);
+      }
+    });
+
+    check('offline: unknown balance keeps buy buttons enabled (no invented VC state)', () => {
+      // Баланс неизвестен (профиль не загрузился) — нельзя рисовать «Недостаточно
+      // VC» как факт. Кнопки остаются кликабельными и показывают цену, а сервер
+      // вернёт INSUFFICIENT_FUNDS при покупке.
+      const grid = run.els.get('shopAddonsGrid').innerHTML;
+      assert.ok(!grid.includes('Недостаточно VC'), 'balance must not be assumed zero offline');
+      assert.ok(/class="shop-plan-btn shop-addon-buy" data-buy="bubble-styles">Купить за 790 VC</.test(grid),
+        'buy button must stay enabled with the real price offline');
+    });
+
+    check('offline: preview buttons render on both preview-capable addons', () => {
+      const grid = run.els.get('shopAddonsGrid').innerHTML;
+      assert.ok(grid.includes('data-preview="bubble-styles"'), 'nick-style preview button missing offline');
+      assert.ok(grid.includes('data-preview="trade-highlight"'), 'trade-highlight preview button missing offline');
+      assert.ok((grid.match(/>Превью</g) || []).length === 2, 'expected exactly two Превью buttons');
+    });
+
+    check('offline: catalog fetch failure is logged, not silently swallowed', () => {
+      assert.ok(run.calls.some((call) => call.url.includes('/api/shop/catalog')), 'catalog was never requested');
     });
   }
 

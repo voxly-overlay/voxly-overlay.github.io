@@ -246,10 +246,16 @@ function renderShopBadge() {
 async function refreshCatalog() {
   try {
     const data = await shopFetch('/api/shop/catalog');
-    if (data && data.ok && Array.isArray(data.items)) remoteCatalog = data;
-    renderShopBadge();
+    if (data && data.ok && Array.isArray(data.items)) {
+      remoteCatalog = data;
+      renderShopBadge();
+      return { ok: true };
+    }
+    console.warn('[shop:catalog] сервер вернул пустой каталог, витрина на локальных ценах');
+    return { ok: false };
   } catch (err) {
-    console.error('[shop:catalog]', err);
+    console.error('[shop:catalog]', err && err.message ? err.message : err);
+    return { ok: false };
   }
 }
 
@@ -486,17 +492,20 @@ function bindClose() {
  */
 function loadState() {
   if (!window.shopAPI) return;
-  window.shopAPI.getState().then((snapshot) => {
-    if (!snapshot) return;
-    if (snapshot.trader) guard('renderTraderStatus', () => renderTraderStatus(snapshot.trader));
-    if (snapshot.referral) guard('renderReferralStatus', () => renderReferralStatus(snapshot.referral));
-  }).catch((err) => console.error('[shop:state]', err));
+  // 0.9.51: подписки — ДО любых await. Раньше onTraderStatus/onReferralStatus
+  // навешивались после интерактивного shop:get-state, и статус, пришедший
+  // между bootstrap и подпиской, терялся (рефералка оставалась VOX-......).
   window.shopAPI.onTraderStatus((status) => {
     guard('renderTraderStatus', () => renderTraderStatus(status));
     // VIP продлён из другого окна → обновляем кнопки.
     refreshProfile();
   });
   window.shopAPI.onReferralStatus((status) => guard('renderReferralStatus', () => renderReferralStatus(status)));
+  window.shopAPI.getState().then((snapshot) => {
+    if (!snapshot) return;
+    if (snapshot.trader) guard('renderTraderStatus', () => renderTraderStatus(snapshot.trader));
+    if (snapshot.referral) guard('renderReferralStatus', () => renderReferralStatus(snapshot.referral));
+  }).catch((err) => console.error('[shop:state]', err));
 }
 
 function init() {
@@ -513,6 +522,18 @@ function init() {
   bindClose();
 
   // 2) Витрина из каталога.
+  // 0.9.51: цены, кнопки покупки и «Превью» берём из локального дефолтного
+  // каталога СРАЗУ — до сети и IPC. Раньше без ответа /api/shop/catalog
+  // в itemById() возвращал null и все 5 карточек висели на «Скоро» без превью.
+  if (!remoteCatalog) {
+    try {
+      const api = window.VoxlyShopCatalog;
+      const fallback = api && typeof api.getDefaultCatalog === 'function' ? api.getDefaultCatalog() : null;
+      if (fallback && Array.isArray(fallback.items)) remoteCatalog = fallback;
+    } catch (err) {
+      console.error('[shop] локальный каталог не собран:', err);
+    }
+  }
   guard('renderVipBenefits', renderVipBenefits);
   guard('renderVipPlans', renderVipPlans);
   guard('renderAddons', renderAddons);

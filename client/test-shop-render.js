@@ -226,7 +226,8 @@ check('catalog works when handed as nested API (regression 0.9.46)', () => {
     return run;
   })();
   const shape = vm.runInContext('Object.keys(window.VoxlyShopCatalog).join(",")', sandbox);
-  assert.strictEqual(shape, 'shopCatalog,getCatalog,iconKeys', `unexpected catalog shape: ${shape}`);
+  // 0.9.51: getDefaultCatalog добавлен в публичную форму каталога (офлайн-витрина).
+  assert.strictEqual(shape, 'shopCatalog,getCatalog,iconKeys,getDefaultCatalog', `unexpected catalog shape: ${shape}`);
 });
 
 /* ===== 2. Клик по ✕ и Escape вызывают закрытие ============================ */

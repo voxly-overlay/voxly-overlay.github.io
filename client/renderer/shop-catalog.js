@@ -119,6 +119,28 @@ const SHOP_META = {
   }
 };
 
+/* ===== 0.9.51: локальный дефолтный каталог =================================
+   Цены и флаги превью обязаны быть на руках ДО первого кадра: fetch к
+   /api/shop/catalog может не прийти вовсе (CSP до 0.9.51 блокировала
+   connect-src, офлайн-запуск, гонка с bootstrap). Раньше витрина без ответа
+   сервера показывала «Скоро» на всех карточках и без кнопок «Превью».
+   Значения повторяют server/clientShopService.js (DEFAULT_ITEMS). */
+const DEFAULT_ITEMS = Object.freeze([
+  Object.freeze({ id: 'trader_7d', priceVc: 149, permanent: false, enabled: true }),
+  Object.freeze({ id: 'trader_30d', priceVc: 349, permanent: false, enabled: true }),
+  Object.freeze({ id: 'hunt_slots_2', priceVc: 50, permanent: true, enabled: true }),
+  Object.freeze({ id: 'exclusive_nick_styles', priceVc: 790, permanent: true, preview: 'nick-styles', enabled: true }),
+  Object.freeze({ id: 'trade_highlight', priceVc: 990, permanent: true, preview: 'trade-highlight', enabled: true })
+]);
+
+function getDefaultCatalog() {
+  return {
+    ok: true,
+    fallback: true,
+    items: DEFAULT_ITEMS.map((item) => ({ ...item }))
+  };
+}
+
 const shopCatalog = Object.freeze({
   meta: SHOP_META,
   vipPlans: Object.freeze(VIP_PLANS.map(Object.freeze)),
@@ -145,8 +167,8 @@ function iconKeys() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { shopCatalog, getCatalog, iconKeys };
+  module.exports = { shopCatalog, getCatalog, iconKeys, getDefaultCatalog };
 }
 if (typeof window !== 'undefined') {
-  window.VoxlyShopCatalog = { shopCatalog, getCatalog, iconKeys };
+  window.VoxlyShopCatalog = { shopCatalog, getCatalog, iconKeys, getDefaultCatalog };
 }

@@ -1,3 +1,20 @@
+## 2026-12-05 — v0.9.51: Магазин больше не зависит от сети — CSP `connect-src`, офлайн-витрина и порядок подписок
+
+### 1. Что сделано
+
+1. **Главная причина «Скоро» и `VOX-......` — `Content-Security-Policy` в `client/renderer/shop.html`.** Директивы `connect-src` не было, поэтому она наследовалась от `default-src 'self'` и **блокировала любой `fetch` к `SERVER_URL`** (другой origin) ещё до отправки. Ни `/api/shop/catalog`, ни `/api/shop/profile` не доходили до сервера; `shop.js` молча писал `console.error`, а HTML-заглушка оставалась на экране. Добавлено `connect-src 'self' https: http://127.0.0.1:* http://localhost:*` — это же чинит `applyReferral` в `client/preload.js`, который тоже ходит `fetch`-ем.
+2. **Витрина рендерится мгновенно из локального каталога.** В `client/renderer/shop-catalog.js` появился `getDefaultCatalog()` — цены `149 / 349 / 50 / 790 / 990 VC` и флаги `preview` (`nick-styles`, `trade-highlight`) ровно как в `server/clientShopService.js`. `shop.js::init()` подставляет его **до** первого рендера и до любых сетевых/IPC-вызовов. Раньше без `remoteCatalog` функция `itemById()` возвращала `null`, все 5 карточек уходили в ветку `!item` → «Скоро», а `canPreview` был ложным → кнопок `Превью` не было вообще.
+3. **Ошибки сети больше не тонут молча.** `refreshCatalog()` возвращает `{ ok }` и пишет в консоль `[shop:catalog] <причина>` вместо пустого `catch`; витрина остаётся на локальных ценах, а не превращается в заглушку.
+4. **Устранена гонка в `loadState()`.** Подписки `onTraderStatus`/`onReferralStatus` навешиваются **до** `await shopAPI.getState()`: статус, пришедший между `shop:bootstrap` и подпиской, больше не теряется и рефералка не остаётся `VOX-......`.
+5. **Баланс не выдумывается.** Если профиль не загрузился, кнопки покупки остаются активными с реальной ценой — «Недостаточно VC» рисуется только по достоверному балансу, иначе сервер вернёт `INSUFFICIENT_FUNDS` при покупке.
+6. **Проверки:** `node tools/overlay-geometry-check.js` — exit 0; `npm --prefix client test` — exit 0 (в `test-shop-voxcoin.js` +4 офлайн-проверки: все 5 цен без сети, отсутствие «Скоро», обе кнопки `Превью`, активная кнопка покупки); `cd server && VALUES_DISABLE_REMOTE=1 npm test` — exit 0.
+
+### 2. Сборка
+
+- Файл: `client/dist/rel951/Voxly-Overlay.exe`
+
+---
+
 ## 2026-12-05 — v0.9.50: VoxCoin (`1 VC = 1 ₽`), коды пополнения, живые превью Магазина, умный фокус окна и чистая админ-панель
 
 ### 1. Что сделано
