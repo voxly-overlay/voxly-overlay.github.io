@@ -191,7 +191,7 @@ check('shop.js: activation routes key vs friend code', () => {
 });
 
 check('shop.js: closes via Esc and button', () => {
-  assert.ok(/event\.key === 'Escape'/.test(shopJs), 'Escape handler missing');
+  assert.ok(/event\.key !== 'Escape'/.test(shopJs), 'Escape handler missing');
   assert.ok(/shopAPI\.close\(\)/.test(shopJs), 'shopAPI.close call missing');
 });
 
@@ -285,6 +285,36 @@ check('overlay geometry untouched', () => {
   assert.ok(/const OVERLAY_WIDTH = 404;/.test(mainJs), 'OVERLAY_WIDTH must stay 404');
   assert.ok(/const COLLAPSED_HEIGHT = 46;/.test(mainJs), 'COLLAPSED_HEIGHT must stay 46');
   assert.ok(/id="btnShop" class="holo-btn holo-shop shop"/.test(indexHtml), 'btnShop markup must stay');
+});
+
+/* ===== 9. 0.9.47: регресс на инициализацию shop.js ======================== */
+
+check('shop.js reads the catalog through one normaliser', () => {
+  assert.ok(/function getCatalogData\(\)/.test(shopJs), 'getCatalogData helper missing');
+  assert.ok(!/const catalog = window\.VoxlyShopCatalog\b/.test(shopJs), 'shop.js must not read window.VoxlyShopCatalog.vipPlans directly');
+  assert.ok(/if \(!catalog\) return;/.test(shopJs), 'renderers must bail out when the catalog is missing');
+});
+
+check('shop.js binds close before any IPC work', () => {
+  const initBody = shopJs.slice(shopJs.indexOf('function init()'));
+  const closeAt = initBody.indexOf('bindClose()');
+  const stateAt = initBody.indexOf('loadState');
+  assert.ok(closeAt > 0, 'bindClose() call missing in init');
+  assert.ok(stateAt > closeAt, 'close must be bound before state loading');
+  assert.ok(/event\.key !== 'Escape'/.test(shopJs), 'Escape guard missing');
+  assert.ok(/function closeShop\(\)/.test(shopJs), 'closeShop helper missing');
+});
+
+check('shop.js guards every render section', () => {
+  assert.ok(/function guard\(/.test(shopJs), 'guard() missing');
+  for (const label of ['renderVipBenefits', 'renderVipPlans', 'renderAddons', 'loadState']) {
+    assert.ok(shopJs.includes("guard('" + label + "'"), label + ' is not guarded');
+  }
+});
+
+check('shop.css: close button explicitly no-drag', () => {
+  assert.ok(/\.shop-close\s*\{[^}]*-webkit-app-region:\s*no-drag/.test(shopCss), '.shop-close missing no-drag');
+  assert.ok(/pointer-events:\s*auto/.test(shopCss), 'pointer-events: auto missing');
 });
 
 console.log(`\n[shop-window] ${passed} passed, ${failures.length} failed`);

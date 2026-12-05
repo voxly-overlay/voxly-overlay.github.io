@@ -70,6 +70,22 @@ body {
   min-width: 0;
 }
 
+/* 0.9.47: любая интерактивная зона шапки явно вне drag-региона.
+   Без этого клик по крестику мог считаться drag-зоной шапки и не доходить. */
+.shop-header .holo-btn,
+.shop-header button,
+.shop-header .shop-status,
+.shop-header .shop-payment-badge {
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+}
+
+.shop-close {
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
 .shop-header-right {
   display: flex;
   align-items: center;

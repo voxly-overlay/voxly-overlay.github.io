@@ -1,3 +1,27 @@
+## 2026-12-05 — v0.9.47: исправление окна Магазина — рендер каталога, кнопка закрытия, синхронизация статуса
+
+### 1. Причина бага (подтверждена Electron-пробой)
+
+`shop.js` читал каталог напрямую: `const catalog = window.VoxlyShopCatalog; ... catalog.vipPlans.map(...)`. Но `shop-catalog.js` экспортирует вложенную форму — `window.VoxlyShopCatalog = { shopCatalog, getCatalog, iconKeys }`, то есть данные лежат на уровень глубже (`shopCatalog.vipPlans`). В рантайме `catalog.vipPlans === undefined`, первый же `renderVipPlans()` падал с `TypeError: Cannot read properties of undefined (reading 'map')` **на DOMContentLoaded до любых остальных обработчиков** окна: секции тарифов/аддонов пустые, статус и реферальный код не подтягивались, клик по `✕` и `Esc` не работали. Воспроизведено в Electron (remote-debugging): `[console:3] shop.js:38 :: Uncaught TypeError …`, plans/addons/benefits = 0.
+
+### 2. Что сделано
+
+1. **`client/renderer/shop.js` — единая точка доступа к каталогу.** Новый `getCatalogData()`: принимает и вложенную форму (`api.getCatalog()` → `api.shopCatalog`), и плоскую (`api.vipPlans`); при отсутствии каталога пишет в консоль и возвращает `null`, а рендеры (`renderVipBenefits/VipPlans/Addons`) начинают с `if (!catalog) return;` — падение невозможно.
+2. **`client/renderer/shop.js` — закрытие окну гарантировано.** `init()` начинается с `bindClose()` (кнопка `✕` → `closeShop()` с `preventDefault`/`stopPropagation`, `Esc` через `document keydown`), до любых IPC/сетевых вызовов; фолбэк `window.close()` если `shopAPI` недоступен.
+3. **`client/renderer/shop.js` — изоляция секций.** `guard(label, fn)` оборачивает каждый шаг init: ошибка одной секции больше не убивает остальные. Статус VIP/рефералка грузятся из `shop:get-state` (снимок, который оверлей прислал через `shop:sync` до открытия) + живые события `shop:trader-status` / `shop:referral-status`.
+4. **`client/renderer/shop.css` — клики в шапке вне drag-зоны.** Правило `.shop-header .holo-btn, .shop-header button, .shop-header .shop-status, .shop-header .shop-payment-badge { -webkit-app-region: no-drag; pointer-events: auto; }` + отдельный `.shop-close` (no-drag, `cursor: pointer`).
+5. **Тесты.** `client/test-shop-render.js` (новый, в `npm test`): исполняет `shop-catalog.js` + `shop.js` в `vm`-контексте с мини-DOM — init не падает, контейнеры реально наполняются (2 плана `vip-7`/`vip-30` с бейджем «Популярный», 3 аддона с плашками FunPay, 4 преимущества с SVG), клик `✕` и `Esc` вызывают `shopAPI.close()`, статус и код `VOX-…` применяются из снимка, close живёт даже без каталога. `client/test-shop-window.js` дополнен 4 проверками (нормализатор каталога, порядок bind → loadState, guard-обёртки, no-drag крестика) — всего 33.
+6. **Проверено в Electron:** с обработчиками — 2 плана, 3 аддона, 4 преимущества, статус `TRADER до 26.12.2026 (21 дн.)`, код `VOX-A1B2C3`, прогресс «2 / 3 друзей», закрытие по `✕` и `Esc` доходит до main (2 события `shop:close`); без обработчиков IPC — витрина рендерится, ошибок в консоли рендера нет.
+
+### 3. Проверки
+
+- `node tools/overlay-geometry-check.js` — exit 0; `npm --prefix client test` — exit 0 (включая shop-render 10/10 и shop-window 33/33); `cd server && VALUES_DISABLE_REMOTE=1 npm test` — exit 0.
+
+### 4. Сборка
+
+- Файл: `client/dist/rel947/Voxly-Overlay.exe`
+
+---
 ## 2026-12-05 — v0.9.46: Магазин Voxly — отдельное широкое окно вместо модалки
 
 ### 1. Что сделано

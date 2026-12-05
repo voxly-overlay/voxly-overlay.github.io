@@ -20,6 +20,34 @@ const ICONS = {
   megaphone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 11-5.8-1.6"/></svg>'
 };
 
+/**
+ * Единая точка доступа к каталогу. shop-catalog.js отдаёт
+ * window.VoxlyShopCatalog = { shopCatalog, getCatalog, iconKeys }, т.е. данные
+ * лежат на уровень глубже (shopCatalog.vipPlans). В 0.9.46 shop.js читал
+ * window.VoxlyShopCatalog.vipPlans напрямую => undefined.map => падение init,
+ * пустые секции и не навешенные обработчики. Раннером ниже принимаем оба
+ * варианта (плоский и вложенный), поэтому loader может меняться.
+ */
+function getCatalogData() {
+  const api = (typeof window !== 'undefined' && window.VoxlyShopCatalog) || null;
+  if (!api) {
+    console.error('[shop] каталог не загружен: window.VoxlyShopCatalog отсутствует');
+    return null;
+  }
+  if (typeof api.getCatalog === 'function') {
+    try {
+      const data = api.getCatalog();
+      if (data && Array.isArray(data.vipPlans)) return data;
+    } catch (err) {
+      console.error('[shop] getCatalog() не отработал:', err);
+    }
+  }
+  if (api.shopCatalog && Array.isArray(api.shopCatalog.vipPlans)) return api.shopCatalog;
+  if (Array.isArray(api.vipPlans)) return api;
+  console.error('[shop] неподдерживаемая форма каталога:', Object.keys(api));
+  return null;
+}
+
 function escapeHtml(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;')
@@ -34,7 +62,8 @@ function escapeHtml(value) {
 function renderVipBenefits() {
   const host = $('shopBenefitList');
   if (!host) return;
-  const catalog = window.VoxlyShopCatalog;
+  const catalog = getCatalogData();
+  if (!catalog) return;
   host.innerHTML = catalog.vipBenefits.map((benefit) => {
     const icon = ICONS[benefit.icon] || '';
     return `
@@ -51,7 +80,8 @@ function renderVipBenefits() {
 function renderVipPlans() {
   const host = $('shopVipPlans');
   if (!host) return;
-  const catalog = window.VoxlyShopCatalog;
+  const catalog = getCatalogData();
+  if (!catalog) return;
   host.innerHTML = catalog.vipPlans.map((plan) => {
     const badge = plan.badge ? `<span class="shop-plan-badge">${escapeHtml(plan.badge)}</span>` : '';
     const title = escapeHtml(plan.title).replace('TRADER', '<span class="trader-mini">TRADER</span>');
@@ -68,7 +98,8 @@ function renderVipPlans() {
 function renderAddons() {
   const host = $('shopAddonsGrid');
   if (!host) return;
-  const catalog = window.VoxlyShopCatalog;
+  const catalog = getCatalogData();
+  if (!catalog) return;
   host.innerHTML = catalog.addons.map((addon) => {
     const icon = ICONS[addon.icon] || '';
     return `
@@ -206,45 +237,81 @@ async function applyActivation() {
 
 /* ===== Инициализация ====================================================== */
 
-function init() {
-  renderVipBenefits();
-  renderVipPlans();
-  renderAddons();
-
-  if (window.shopAPI) {
-    // Первичная отрисовка + обновления из главного процесса.
-    window.shopAPI.getState().then((snapshot) => {
-      if (!snapshot) return;
-      renderTraderStatus(snapshot.trader);
-      renderReferralStatus(snapshot.referral);
-    }).catch((err) => console.error('[shop:state]', err));
-
-    window.shopAPI.onTraderStatus((status) => renderTraderStatus(status));
-    window.shopAPI.onReferralStatus((status) => renderReferralStatus(status));
-
-    const apply = $('btnShopApply');
-    if (apply) apply.addEventListener('click', applyActivation);
-    const copy = $('btnShopCopyReferral');
-    if (copy) copy.addEventListener('click', copyReferralCode);
-    const input = $('shopActivationInput');
-    if (input) {
-      input.addEventListener('input', (event) => {
-        event.target.value = event.target.value.toUpperCase();
-      });
-      input.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          applyActivation();
-        }
-      });
-    }
+/** Безопасный вызов: падение одной секции не должно ломать остальные. */
+function guard(label, fn) {
+  try {
+    fn();
+  } catch (err) {
+    console.error('[shop] ' + label + ' упал:', err);
   }
+}
 
+function closeShop() {
+  if (window.shopAPI) window.shopAPI.close();
+  else window.close();
+}
+
+function bindClose() {
   const close = $('btnShopClose');
-  if (close) close.addEventListener('click', () => window.shopAPI.close());
+  if (close) {
+    close.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeShop();
+    });
+  }
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') window.shopAPI.close();
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    closeShop();
   });
+}
+
+/**
+ * Статус VIP и рефералка. Основной путь — снимок из main (shop:get-state),
+ * который оверлей прислал через shop:sync ещё до открытия окна; дальше —
+ * живые обновления событиями shop:trader-status / shop:referral-status.
+ */
+function loadState() {
+  if (!window.shopAPI) return;
+  window.shopAPI.getState().then((snapshot) => {
+    if (!snapshot) return;
+    if (snapshot.trader) guard('renderTraderStatus', () => renderTraderStatus(snapshot.trader));
+    if (snapshot.referral) guard('renderReferralStatus', () => renderReferralStatus(snapshot.referral));
+  }).catch((err) => console.error('[shop:state]', err));
+  window.shopAPI.onTraderStatus((status) => guard('renderTraderStatus', () => renderTraderStatus(status)));
+  window.shopAPI.onReferralStatus((status) => guard('renderReferralStatus', () => renderReferralStatus(status)));
+}
+
+function init() {
+  // 1) Закрытие — первым делом, до любых сетевых/IPC вызовов.
+  bindClose();
+
+  // 2) Витрина из каталога.
+  guard('renderVipBenefits', renderVipBenefits);
+  guard('renderVipPlans', renderVipPlans);
+  guard('renderAddons', renderAddons);
+
+  // 3) Данные профиля (статус VIP, реферальный код, счётчик).
+  guard('loadState', loadState);
+
+  // 4) Формы активации и копирования.
+  const apply = $('btnShopApply');
+  if (apply) apply.addEventListener('click', applyActivation);
+  const copy = $('btnShopCopyReferral');
+  if (copy) copy.addEventListener('click', copyReferralCode);
+  const input = $('shopActivationInput');
+  if (input) {
+    input.addEventListener('input', (event) => {
+      event.target.value = event.target.value.toUpperCase();
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        applyActivation();
+      }
+    });
+  }
 }
 
 document.addEventListener('DOMContentLoaded', init);
