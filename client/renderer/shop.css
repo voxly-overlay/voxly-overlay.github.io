@@ -1238,6 +1238,9 @@ body {
   font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.4px;
   color: #64748b; margin: 0 0 5px;
 }
+.pv-caption--banner {
+  margin-top: 12px;
+}
 .pv-hero-stage {
   position: relative;
   border-radius: 11px;
@@ -1308,6 +1311,42 @@ body {
 .pv-trade-slot > .pv-trade,
 .pv-trade-slot > .chat-enter-banner { width: 100%; }
 .pv-trade-slot--banner .chat-enter-banner.is-preview { width: auto; max-width: 100%; }
+
+/* ===== 0.9.58: «Выделение трейда + анонс входа» — один предпросмотр на эффект ===
+   Слот анонса входа держит .pv-banner-stage, поэтому плашка не наследует
+   opacity: 0 / translateX(-50%) из style.css и текст с ником реально виден. */
+.pv-hero-stage--trade { align-items: center; }
+.pv-trade-slot-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+}
+.pv-trade-slot-label {
+  display: block;
+  width: 100%;
+  margin: 0 0 6px;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #64748b;
+  text-align: center;
+}
+.pv-trade-slot--on { border-color: rgba(250, 204, 21, 0.55); background: rgba(250, 204, 21, 0.08); }
+.pv-trade-slot--on .pv-trade-slot-label { color: #fbbf24; }
+.pv-trade-slot .chat-enter-banner,
+.pv-trade-slot .chat-enter-banner.is-preview {
+  position: static;
+  transform: none;
+  opacity: 1;
+  max-width: 100%;
+}
+/* Нижняя панель модалки: подпись слева, кнопка действия справа. */
+.shop-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.shop-modal-foot .pv-foot-note { flex: 1 1 auto; min-width: 0; line-height: 1.4; }
+.shop-modal-foot .pv-apply { flex: 0 0 auto; padding: 5px 10px; font-size: 10.5px; }
 .pv-tile-check {
   position: absolute;
   top: 6px;

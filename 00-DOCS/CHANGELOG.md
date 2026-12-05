@@ -1,3 +1,27 @@
+## 2026-12-05 — v0.9.58: модалка «Выделение трейда + анонс входа» переделана под уровень окна стилей ника
+
+### 1. Что сделано
+
+1. **Реальный ник вместо заглушки.** `renderTradeHighlight()` брал `state().profile.displayName || 'Твой ник'` — профиль Магазина приходит с сервера асинхронно, и до ответа в модалке висел литерал. Добавлен `viewerNick()`: профиль → ник сокета из `__voxlyShopAuth.username` → «Игрок».
+2. **Убран дубль карточки трейда.** Выделенный трейд рендерился дважды (hero + левая колонка). Теперь ровно один hero-трейд, а ниже — пара «Без покупки / Выделение трейда».
+3. **Капсула анонса входа больше не пустая.** `.chat-enter-banner` из `style.css` несёт `opacity: 0` и `translateX(-50%)`; превью снимало это только внутри `.pv-banner-stage`. Оба слота теперь держат `.pv-banner-stage` / `.pv-trade-slot-stage`, плашка рендерится статично и текст с ником виден.
+4. **Нижняя панель как в окне стилей ника.** Футер модалки больше не скрыт: подпись `pv-foot-note` слева и кнопка действия «Купить за 990 VC» (`data-preview-buy`) справа; клик закрывает превью и передаёт покупку в `shop.js` через мост `window.shopConsumePreviewBuy`.
+5. **Геометрия закреплена тестом.** `tools/shop-preview-geometry-check.js` проверяет: hero-трейд ровно один, `msg-trade-hl` не дублируется, в капсулах нет «Твой ник», у текста капсулы ненулевые `getBoundingClientRect()` ширина/высота, текст не перекрывается, футер с кнопкой отрисован и кнопка работает.
+
+### 2. Состояние базы значений (не входит в коммит)
+
+- В рабочей копии `server/data/adoptme-values.json` появились данные amvgg в шкале `fraction` (Frost Dragon = 1.0, Ride-A-Pot Potion = 0.003944, 944 пета), тогда как `client/renderer/wfl-core.js` и `client/test-value-mode.js` ожидают `baseless` (Frost = 1.8, Ride Pot = 0.007, 1767 петов). Это делает `test-value-mode.js` красным независимо от релиза, поэтому база возвращена в состояние HEAD и в коммит не входит.
+
+### 3. Сборка
+
+- Версия: 0.9.58 (`client/package.json`, оба поля `client/package-lock.json`).
+- `node client/build-staging.js` выполнен ДО `electron-builder`; `build-staging/package.json` = 0.9.58.
+- Файл: `client/dist/rel958/Voxly-Overlay.exe`
+- SHA-256: `4bda9684834a7675291c7d0bc553c6342e9831f478724f6414c6887138261b7b`
+- Размер: 74 675 387 байт
+- `app.asar`: `version` 0.9.58 + маркеры `viewerNick`, `data-preview-buy`, `shopConsumePreviewBuy`
+- VT: 0/73 (undetected 63, timeout 3, failure 1, type-unsupported 6) — `https://www.virustotal.com/gui/file/4bda9684834a7675291c7d0bc553c6342e9831f478724f6414c6887138261b7b`
+
 ## 2026-12-05 — v0.9.56: флагманские живые эффекты для «Выделения трейда + анонс входа», удобное начисление VoxCoin в админке
 
 ### 1. Что сделано

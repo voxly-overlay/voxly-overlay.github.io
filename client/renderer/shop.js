@@ -556,7 +556,13 @@ function loadState() {
 
 function init() {
   // 0) 0.9.50: мост состояния для shop-preview.js (до первого рендера).
-  window.__voxlyShopState = () => ({ profile: shopProfile });
+  // 0.9.58: покупка из футера модалки превью. Модалка живёт в том же окне и
+// не знает ни баланса, ни очереди покупок — исполняет shop.js.
+window.shopConsumePreviewBuy = (itemId) => {
+  if (!itemId) return;
+  buyItem(itemId);
+};
+window.__voxlyShopState = () => ({ profile: shopProfile });
   window.__voxlyShopApplyProfile = (profile) => {
     if (profile && profile.ok) {
       shopProfile = profile;

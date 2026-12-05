@@ -162,11 +162,14 @@ function waitForPort(ms) {
       const heroText = await evalExpr('(document.querySelector(".pv-hero-msg .msg-text") || {}).textContent || ""');
       check('[nick] hero message text is visible next to the badge', /привет, куплю неона/.test(heroText), JSON.stringify(heroText));
     } else {
-      // 0.9.55: только визуальные блоки — hero + две равные карточки, без текста.
-      const lead = await evalExpr('document.querySelectorAll(".pv-lead, .pv-hero-note, .pv-tile-name, .pv-tile-note, .pv-hint, .pv-hint-inline").length');
-      check('[trade] no explanatory text left', lead === 0, 'texts=' + lead);
+      // 0.9.58: один наглядный hero-трейд + пара колонок «без покупки / с покупкой».
+      // Подписи и футер с кнопкой возвращены по образцу окна стилей ника.
+      const lead = await evalExpr('document.querySelectorAll(".pv-lead, .pv-tile-name, .pv-tile-note, .pv-hint, .pv-hint-inline").length');
+      check('[trade] no stray explanatory text left', lead === 0, 'texts=' + lead);
       const hero = await evalExpr('document.querySelectorAll(".pv-hero-stage .msg-trade-hl").length');
-      check('[trade] hero shows the highlighted trade', hero === 1, 'hero=' + hero);
+      check('[trade] hero shows the highlighted trade exactly once', hero === 1, 'hero=' + hero);
+      const hlEverywhere = await evalExpr('document.querySelectorAll(".msg-trade-hl").length');
+      check('[trade] highlighted card not duplicated', hlEverywhere === 1, 'hl=' + hlEverywhere);
       const cards = await evalExpr('document.querySelectorAll(".pv-trade-pair .pv-trade-slot").length');
       check('[trade] 2 cards side by side', cards === 2, 'cards=' + cards);
       const plain = await evalExpr('document.querySelectorAll(".pv-trade .msg:not(.msg-trade-hl)").length');
@@ -176,7 +179,47 @@ function waitForPort(ms) {
       const crown = await evalExpr('document.querySelectorAll(".msg-trade-hl-crown").length');
       check('[trade] crown badge present', crown >= 1, 'crown=' + crown);
       const banner = await evalExpr('document.querySelectorAll(".chat-enter-banner").length');
-      check('[trade] enter banner present', banner >= 1, 'banner=' + banner);
+      check('[trade] 2 enter banners (before/after)', banner === 2, 'banner=' + banner);
+      // Реальный ник вместо «Твой ник» и живой текст внутри капсулы анонса.
+      const nickProbe = await evalExpr(`(() => {
+        const texts = [...document.querySelectorAll('.chat-enter-banner .chat-enter-text')];
+        const bad = texts.filter((el) => el.textContent.includes('Твой ник'));
+        return { count: texts.length, bad: bad.length };
+      })()`);
+      check('[trade] no placeholder nick in banners', nickProbe.count === 2 && nickProbe.bad === 0, JSON.stringify(nickProbe));
+      const capGeo = await evalExpr(`(() => {
+        const caps = [...document.querySelectorAll('.pv-trade-slot .chat-enter-banner')];
+        return caps.map((cap) => {
+          const r = cap.getBoundingClientRect();
+          const t = cap.querySelector('.chat-enter-text');
+          const tr = t ? t.getBoundingClientRect() : null;
+          let overlap = null;
+          if (tr) {
+            const others = [...document.querySelectorAll('.shop-modal-card *')].filter((el) => el !== cap && !cap.contains(el) && !el.contains(cap));
+            overlap = others.some((el) => {
+              const o = el.getBoundingClientRect();
+              return o.width > 0 && o.height > 0 &&
+                tr.left < o.right - 0.5 && tr.right > o.left + 0.5 &&
+                tr.top < o.bottom - 0.5 && tr.bottom > o.top + 0.5;
+            });
+          }
+          return {
+            capW: Math.round(r.width), capH: Math.round(r.height),
+            textW: tr ? Math.round(tr.width) : 0, textH: tr ? Math.round(tr.height) : 0,
+            text: (t ? t.textContent : '').trim(), overlap
+          };
+        });
+      })()`);
+      check('[trade] banner capsule has non-zero size', capGeo.length === 2 && capGeo.every((c) => c.capW > 20 && c.capH > 10), JSON.stringify(capGeo));
+      check('[trade] banner text has non-zero box', capGeo.every((c) => c.textW > 10 && c.textH > 8), JSON.stringify(capGeo));
+      check('[trade] banner text carries the nick', capGeo.every((c) => /вошёл в трейд-чат/.test(c.text) && c.text.length > 20), JSON.stringify(capGeo));
+      check('[trade] banner text is not overlapped', capGeo.every((c) => c.overlap === false), JSON.stringify(capGeo));
+      const footNote = await evalExpr('document.querySelector(".shop-modal-foot .pv-foot-note") ? document.querySelector(".shop-modal-foot .pv-foot-note").textContent : ""');
+      check('[trade] footer note rendered', footNote.length > 20, JSON.stringify(footNote.slice(0, 60)));
+      const buyBtn = await evalExpr('document.querySelector(".shop-modal-foot [data-preview-buy]") ? document.querySelector(".shop-modal-foot [data-preview-buy]").textContent : ""');
+      check('[trade] footer action button rendered', /Купить за 990 VC/.test(buyBtn), JSON.stringify(buyBtn));
+      const buyClick = await evalExpr('(() => { const b = document.querySelector(".shop-modal-foot [data-preview-buy]"); if (!b) return "missing"; b.click(); return document.getElementById("shopPreviewModal").hidden; })()');
+      check('[trade] action button closes preview and hands off buy', buyClick === true, JSON.stringify(buyClick));
       check('[trade] body keeps no scrollbar (sh<=ch)', geo.bodyOverflow && geo.bodyOverflow.sh <= geo.bodyOverflow.ch + 0.5, JSON.stringify(geo.bodyOverflow));
     }
     if (name === 'nick') {

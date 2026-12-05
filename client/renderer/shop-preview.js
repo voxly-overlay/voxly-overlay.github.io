@@ -157,9 +157,9 @@
     if (kind === 'hl') {
       return [
         '<div class="pv-trade pv-msg msg msg-trade-hl">',
-        '  <span class="msg-trade-hl-chip">Трейд</span>',
+        '  <span class="msg-trade-hl-chip">ТРЕЙД 👑</span>',
         '  <span class="msg-trade-hl-crown" aria-hidden="true">' + crown + '</span>',
-        '  <span class="pv-author msg-author author-styled">' + escapeHtml(nick) + '</span>',
+        '  <span class="pv-author msg-author author-styled"><i class="msg-author-text">' + escapeHtml(nick) + '</i></span>',
         '  <span class="pv-text">Куплю неона за 2 фроста! Пишите в трейд-чат.</span>',
         '</div>'
       ].join('');
@@ -168,30 +168,67 @@
       return [
         '<div class="chat-enter-banner pv-banner is-preview">',
         '  <span class="chat-enter-crown" aria-hidden="true">' + crown + '</span>',
-        '  <span class="chat-enter-text"><strong>' + escapeHtml(nick) + '</strong> вошёл в трейд-чат</span>',
+        '  <span class="chat-enter-text"><strong><i class="msg-author-text">' + escapeHtml(nick) + '</i></strong> вошёл в трейд-чат</span>',
         '</div>'
       ].join('');
     }
     return '';
   }
 
+  /**
+   * Реальный ник зрителя — тот же источник, что у окна стилей ника.
+   * Профиль магазина приходит от сервера и до ответа displayName пуст;
+   * в этом случае берём ник сокета из shop:bootstrap, чтобы модалка никогда
+   * не показывала «Твой ник» (0.9.58).
+   */
+  function viewerNick() {
+    const profile = state().profile;
+    const fromProfile = profile && typeof profile.displayName === 'string' ? profile.displayName.trim() : '';
+    if (fromProfile) return fromProfile.slice(0, 24);
+    const auth = window.__voxlyShopAuth || {};
+    const fromAuth = String(auth.username || auth.displayName || '').trim();
+    if (fromAuth) return fromAuth.slice(0, 24);
+    return 'Игрок';
+  }
+
+  /**
+   * 0.9.58: один предпросмотр на эффект. Раньше трейд-карточка рисовалась
+   * дважды (в hero и в левой колонке), а плашка входа — без эталона
+   * «выключено/включено», из-за чего капсула выглядела пустой. Теперь:
+   *  - hero — выделенный трейд ровно один раз;
+   *  - ниже две колонки: «обычный трейд» против «твоё выделение»;
+   *  - футер с подписью и кнопкой, как в окне «Эксклюзивные стили ника».
+   */
   function renderTradeHighlight(body, foot) {
     const title = $('shopPreviewTitle');
     if (title) title.textContent = 'Выделение трейда + анонс входа';
-    const nick = (state().profile && state().profile.displayName) || 'Твой ник';
+    const nick = viewerNick();
     const crown = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l1.5-9 4.5 3 3-6 3 6 4.5-3L21 17z"/><path d="M3 17h18v3H3z"/></svg>';
+    const owned = Boolean(state().profile && state().profile.tradeHighlight);
     body.innerHTML = [
       '<div class="pv-hero">',
-      '  <div class="pv-hero-stage" data-hero-stage>' + tradeCardHtml('hl', nick, crown) + '</div>',
+      '  <div class="pv-hero-caption">Твой трейд в чате</div>',
+      '  <div class="pv-hero-stage pv-hero-stage--trade" data-hero-stage>' + tradeCardHtml('hl', nick, crown) + '</div>',
+      '  <div class="pv-hero-note">В бейдже «ТРЕЙД» — ник из чата, золотая волна по пузырю и искры вокруг.</div>',
       '</div>',
+      '<div class="pv-caption pv-caption--banner">Анонс входа в шапке</div>',
       '<div class="pv-trade-pair" data-trade-pair>',
-      '  <div class="pv-trade-slot pv-trade-slot--hl" data-trade-card="hl">' + tradeCardHtml('hl', nick, crown) + '</div>',
-      '  <div class="pv-trade-slot pv-trade-slot--banner" data-trade-card="banner">' + tradeCardHtml('banner', nick, crown) + '</div>',
+      '  <div class="pv-trade-slot" data-trade-card="banner">',
+      '    <span class="pv-trade-slot-label">Без покупки</span>',
+      '    <div class="pv-trade-slot-stage pv-banner-stage">' + tradeCardHtml('banner', nick, crown) + '</div>',
+      '  </div>',
+      '  <div class="pv-trade-slot pv-trade-slot--on" data-trade-card="banner-on">',
+      '    <span class="pv-trade-slot-label">Выделение трейда</span>',
+      '    <div class="pv-trade-slot-stage pv-banner-stage">' + tradeCardHtml('banner', nick, crown) + '</div>',
+      '  </div>',
       '</div>'
     ].join('');
     if (foot) {
-      foot.hidden = true;
-      foot.innerHTML = '';
+      foot.hidden = false;
+      foot.innerHTML = owned
+        ? '<span class="pv-foot-note">Выделение трейда активно: любой твой трейд в чате подсвечен, ник в анонсе входа переливается золотом.</span>'
+        : '<span class="pv-foot-note">Так твой трейд и анонс входа выглядят после покупки «Выделения трейда в чате».</span>' +
+          '<button type="button" class="shop-btn shop-btn-primary pv-apply" data-preview-buy="trade-highlight">Купить за 990 VC</button>';
     }
   }
 
@@ -260,6 +297,18 @@
     }
   }
 
+  /**
+   * 0.9.58: кнопка в футере превью. Покупку исполняет shop.js (единственный
+   * владелец профиля и баланса), здесь только закрываем модалку и отдаём
+   * клик через мост — превью не должно иметь своей копии логики покупки.
+   */
+  function buyFromPreview(itemId) {
+    closePreview();
+    if (typeof window.shopConsumePreviewBuy === 'function') {
+      window.shopConsumePreviewBuy(itemId);
+    }
+  }
+
   function init() {
     const close = $('btnShopPreviewClose');
     if (close) close.addEventListener('click', closePreview);
@@ -284,6 +333,12 @@
           heroStyle = apply.getAttribute('data-apply-style');
           selectStyle(heroStyle);
           rerenderIfOpen();
+          return;
+        }
+        // 0.9.58: кнопка действия в футере превью выделения трейда.
+        const buy = start.closest('[data-preview-buy]');
+        if (buy && !buy.disabled) {
+          buyFromPreview(buy.getAttribute('data-preview-buy'));
           return;
         }
         // Совместимость со старой разметкой.
