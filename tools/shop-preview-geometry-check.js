@@ -19,10 +19,23 @@ const port = 9500 + (process.pid % 300);
 
 const probeSrc = `
 const path = require('path');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
+// 0.9.61: проба рендерит витрину как живой shopWindow из main.js —
+// тот же preload.js (shopAPI/shopReady) и те же ответы shop:bootstrap /
+// shop:get-state. Сервер в пробе не нужен, сеть не трогаем.
 app.commandLine.appendSwitch('remote-debugging-port', '${port}');
+ipcMain.handle('shop:bootstrap', () => ({ auth: { hwid: 'PROBE-HWID', userId: 'probe-user', username: 'METADPS' } }));
+ipcMain.handle('shop:get-state', () => ({ trader: null, referral: null }));
 app.whenReady().then(() => {
-  const win = new BrowserWindow({ show: false, width: 760, height: 676, webPreferences: { contextIsolation: true } });
+  const win = new BrowserWindow({
+    width: 760, height: 674, show: false, frame: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(${JSON.stringify(clientDir)}, 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: false,
+      backgroundThrottling: false
+    }
+  });
   win.loadFile(path.join(${JSON.stringify(path.join(clientDir, 'renderer'))}, 'shop.html'));
 });
 `;
@@ -116,6 +129,36 @@ function waitForPort(ms) {
   })()`);
   console.log('baseline .shop-shell: ' + JSON.stringify(baselineShell));
 
+
+  // 0.9.61: витрину меряем ДО открытия превью — модалка растягивает
+  // .shop-modal-card и с последнего прохода страница остаётся «прокрученной».
+  async function measureBoard() {
+    return evalExpr(`(() => {
+      const body = document.querySelector('.shop-body');
+      const shell = document.querySelector('.shop-shell');
+      const cards = [...document.querySelectorAll('#shopAddonsGrid .shop-addon-card')];
+      const descs = cards.map((c) => c.querySelector('.shop-addon-desc'));
+      const prices = cards.map((c) => c.querySelector('.shop-addon-price'));
+      const actions = cards.map((c) => c.querySelector('.shop-addon-actions'));
+      const box = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) }; };
+      const low = (list) => Math.max(...list.map((el) => (el ? el.getBoundingClientRect().bottom : 0)));
+      const lowTop = (list) => Math.min(...list.map((el) => (el ? el.getBoundingClientRect().top : 1e9)));
+      const referral = document.querySelector('.shop-referral');
+      return {
+        body: body ? { sh: body.scrollHeight, ch: body.clientHeight } : null,
+        shell: shell ? { sh: shell.scrollHeight, ch: shell.clientHeight } : null,
+        addonBottom: Math.round(low(cards)),
+        priceBottom: Math.round(low(prices)),
+        priceTop: Math.round(lowTop(prices)),
+        actsBottom: Math.round(low(actions)),
+        descLines: descs.map((d) => (d ? Math.round(d.getBoundingClientRect().height / parseFloat(getComputedStyle(d).lineHeight)) : 0)),
+        descClipped: descs.map((d) => (d ? d.scrollHeight > d.clientHeight + 1 : null)),
+        descs: descs.map((d) => (d ? d.textContent.trim() : '')),
+        referral: referral ? box(referral) : null
+      };
+    })()`);
+  }
+
   for (const [name, openExpr] of scenarios) {
     await evalExpr(openExpr);
     await new Promise((r) => setTimeout(r, 350));
@@ -178,7 +221,6 @@ function waitForPort(ms) {
       const soloNote = await evalExpr('(document.querySelector(".pv-banner-solo .pv-hero-note") || {}).textContent || ""');
       check('[trade] banner note names both chats', /При входе на текущий сервер и в общий трейд-чат/.test(soloNote), JSON.stringify(soloNote));
       const soloWidth = await evalExpr('(() => { const s = document.querySelector(".pv-banner-solo-stage"); const h = document.querySelector(".pv-hero-stage--trade"); if (!s || !h) return null; return [Math.round(s.getBoundingClientRect().width), Math.round(h.getBoundingClientRect().width)]; })()');
-            // 0.9.60: ник в hero-трейде обязан нести коллекционный стиль (радужное мерцание).
       const heroStyle = await evalExpr('(() => { const b = document.querySelector(".pv-hero-stage .msg-trade-hl"); return b ? [...b.classList].filter((c) => c.startsWith("frame-x_")).join(",") : ""; })()');
       check('[trade] hero nick carries a collectible style', /frame-x_/.test(heroStyle), JSON.stringify(heroStyle));
       const rainbow = await evalExpr('(() => { const b = document.querySelector(".pv-hero-stage .msg-trade-hl"); if (!b) return null; const cs = getComputedStyle(b, "::before"); return { bg: cs.backgroundImage.slice(0, 20), mask: cs.maskImage.slice(0, 10), anim: cs.animationName }; })()');
@@ -222,13 +264,28 @@ function waitForPort(ms) {
       check('[trade] banner text has non-zero box', capGeo.every((c) => c.textW > 10 && c.textH > 8), JSON.stringify(capGeo));
       check('[trade] banner text carries the nick', capGeo.every((c) => /вошёл в трейд-чат/.test(c.text) && c.text.length > 20), JSON.stringify(capGeo));
       check('[trade] banner text is not overlapped', capGeo.every((c) => c.overlap === false), JSON.stringify(capGeo));
-      const footNote = await evalExpr('document.querySelector(".shop-modal-foot .pv-foot-note") ? document.querySelector(".shop-modal-foot .pv-foot-note").textContent : ""');
-      check('[trade] footer note rendered', footNote.length > 20, JSON.stringify(footNote.slice(0, 60)));
-      const buyBtn = await evalExpr('document.querySelector(".shop-modal-foot [data-preview-buy]") ? document.querySelector(".shop-modal-foot [data-preview-buy]").textContent : ""');
-      check('[trade] footer action button rendered', /Купить за 990 VC/.test(buyBtn), JSON.stringify(buyBtn));
-      const buyClick = await evalExpr('(() => { const b = document.querySelector(".shop-modal-foot [data-preview-buy]"); if (!b) return "missing"; b.click(); return document.getElementById("shopPreviewModal").hidden; })()');
-      check('[trade] action button closes preview and hands off buy', buyClick === true, JSON.stringify(buyClick));
+      // 0.9.61: нижний футер модалки убран — покупка только из карточки витрины.
+      // Модалка закрывается крестиком сверху справа.
+      const footVisible = await evalExpr('(() => { const f = document.getElementById("shopPreviewFoot"); return !!f && !f.hidden && f.getBoundingClientRect().height > 0; })()');
+      check('[trade] modal has no bottom footer panel', footVisible === false, JSON.stringify(footVisible));
+      const footBuy = await evalExpr('document.querySelectorAll("#shopPreviewFoot [data-preview-buy], .shop-modal-foot [data-preview-buy]").length');
+      check('[trade] modal has no buy button in the footer', footBuy === 0, 'buttons=' + footBuy);
+      const footText = await evalExpr('(document.getElementById("shopPreviewFoot") || {}).textContent || ""');
+      check('[trade] no legacy footer copy («после покупки»)', !/после покупки/.test(footText), JSON.stringify(footText.slice(0, 60)));
+      const closeBtn = await evalExpr('(() => { const b = document.getElementById("btnShopPreviewClose"); if (!b) return "missing"; const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), visible: r.width > 0 && r.height > 0 }; })()');
+      check('[trade] close cross in the top-right corner is clickable', closeBtn !== 'missing' && closeBtn.visible === true, JSON.stringify(closeBtn));
       check('[trade] body keeps no scrollbar (sh<=ch)', geo.bodyOverflow && geo.bodyOverflow.sh <= geo.bodyOverflow.ch + 0.5, JSON.stringify(geo.bodyOverflow));
+      const heroNote = await evalExpr('(document.querySelector(".pv-hero-note") || {}).textContent || ""');
+      check('[trade] hero note describes the rainbow frame, not 4 nick styles',
+        /радужн/i.test(heroNote) && !/коллекцион|Sakura|4 стил/i.test(heroNote), JSON.stringify(heroNote));
+      const allCopy = await evalExpr('document.querySelector(".shop-modal-card").textContent || ""');
+      check('[trade] preview mentions no 4 collectible nick styles',
+        !/Sakura Drift|Cyber Glitch|Solar Sovereign|Shadow Vortex/.test(allCopy), JSON.stringify(allCopy.slice(0, 120)));
+      // Закрытие крестиком возвращает на витрину.
+      await evalExpr('document.getElementById("btnShopPreviewClose").click()');
+      await new Promise((r) => setTimeout(r, 150));
+      const closedByX = await evalExpr('document.getElementById("shopPreviewModal").hidden');
+      check('[trade] cross closes the modal', closedByX === true, JSON.stringify(closedByX));
     }
     if (name === 'nick') {
       const beforeCls = await evalExpr('(document.querySelector(".pv-hero-msg") || {}).className || ""');
@@ -242,6 +299,29 @@ function waitForPort(ms) {
     await evalExpr('window.VoxlyShopPreview.close()');
     await new Promise((r) => setTimeout(r, 120));
   }
+  const board = await measureBoard();
+  console.log('board at rest: ' + JSON.stringify(board));
+  check('shop body has no vertical scroll (sh<=ch)', Boolean(board.body) && board.body.sh <= board.body.ch + 2, JSON.stringify(board.body));
+  check('shop shell has no vertical scroll (sh<=ch)', Boolean(board.shell) && board.shell.sh <= board.shell.ch + 2, JSON.stringify(board.shell));
+  check('3 addon descriptions have equal height (3-4 lines, no clipping)',
+    new Set(board.descLines).size === 1 && board.descLines.every((n) => n >= 3 && n <= 4) && board.descClipped.every((c) => c === false),
+    JSON.stringify({ lines: board.descLines, clipped: board.descClipped }));
+  check('all 3 prices fully visible above card buttons',
+    board.priceTop > 0 && board.priceBottom < board.actsBottom,
+    JSON.stringify({ priceTop: board.priceTop, priceBottom: board.priceBottom, actsBottom: board.actsBottom }));
+  check('addon buttons clear the referral/key block by >= 12 px',
+    Boolean(board.referral) && board.referral.top - board.actsBottom >= 12,
+    JSON.stringify({ actsBottom: board.actsBottom, referralTop: board.referral ? board.referral.top : null }));
+  check('no gap between addon cards row and referral block is negative',
+    Boolean(board.referral) && board.referral.top > board.addonBottom,
+    JSON.stringify({ addonBottom: board.addonBottom, referralTop: board.referral ? board.referral.top : null }));
+  const descTexts = Array.isArray(board.descs) ? board.descs : [];
+  check('3 addon descriptions are present', descTexts.length === 3, JSON.stringify(descTexts));
+  check('trade_highlight (990 VC) copy mentions the rainbow frame, not 4 styles',
+    /радужн/i.test(descTexts[2] || '') && !/Sakura Drift|Cyber Glitch|Solar Sovereign|Shadow Vortex/.test(descTexts[2] || ''),
+    JSON.stringify(descTexts[2]));
+  check('exclusive_nick_styles (790 VC) keeps the 4 collectible styles',
+    /4 коллекционных|Sakura|4 стил/i.test(descTexts[1] || ''), JSON.stringify(descTexts[1]));
 
   const errors = await evalExpr('window.__pageErrors || []');
   if (Array.isArray(errors) && errors.length) failures.push('page errors: ' + errors.join('; '));

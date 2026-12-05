@@ -435,8 +435,11 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       assert.strictEqual(trade.preview, 'trade-highlight');
       assert.strictEqual(nick.preview, 'nick-styles');
       const catalogText = preview.vmEval('JSON.stringify(window.VoxlyShopCatalog.getCatalog().addons)');
-      assert.ok(catalogText.includes('1 коллекционный живой эффект ника'),
-        'card description must be the 0.9.53 text');
+      // 0.9.61: лот 990 VC описывает радужное мерцание рамки, 4 стиля — у лота 790 VC.
+      assert.ok(catalogText.includes('Эксклюзивное радужное мерцание'),
+        '990 VC card description must be the 0.9.61 text (rainbow frame)');
+      assert.ok(!catalogText.includes('Sakura Drift'),
+        '990 VC card must not list the 4 collectible nick styles');
     });
 
     check('preview modal never resizes the shop window', () => {

@@ -108,10 +108,10 @@ const DEFAULT_ITEMS = [
     id: 'trade_highlight',
     kind: 'upgrade',
     icon: 'megaphone',
-    // 0.9.60: переименование лота (см. shop-catalog.js).
+    // 0.9.61: лот 990 VC — радужное мерцание рамки + золотой анонс входа (см. shop-catalog.js).
     title: 'Эксклюзивный стиль ника',
     subtitle: 'Разово, навсегда',
-    description: '1 коллекционный живой эффект ника (Sakura Drift, Cyber Glitch, Solar Sovereign или Shadow Vortex) + анонс входа на текущем сервере и в общем трейд-чате в шапке навсегда',
+    description: 'Эксклюзивное радужное мерцание твоих сообщений и трейдов + золотой анонс входа на текущем сервере и в общем трейд-чате навсегда',
     priceVc: 990,
     permanent: true,
     preview: 'trade-highlight',

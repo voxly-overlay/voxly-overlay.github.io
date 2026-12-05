@@ -257,6 +257,9 @@ body {
 /* ===== Тело окна: две секции ===== */
 
 .shop-body {
+  /* 0.9.61: содержимое витрины 602 px, доступно 605 px при окне 674 —
+     10 px запаса убираем паддингом 14→12 сверху/снизу, чтобы .shop-body
+     НЕ прокручивался (scrollHeight === clientHeight). */
   /* 0.9.60: раньше здесь стоял flex: 0 0 auto — тело не сжималось и вместе с
      шапкой/footer'ом вылезало за 676 px (scrollHeight 697 против clientHeight
      674, тест падал на 23 px переполнения). Теперь тело — единственный
@@ -267,14 +270,14 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 10px;
+  padding: 12px 16px;
   overflow-y: auto;
   overflow-x: hidden;
 }
 
 .shop-section-title {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 13px;
   font-weight: 700;
   color: #cbd5e1;
@@ -292,7 +295,10 @@ body {
 /* Секция VIP: преимущества слева, тарифы справа */
 .shop-section-vip {
   display: grid;
-  grid-template-columns: 1fr 324px;
+  /* 0.9.61: `minmax(0, 1fr)` вместо `1fr` — auto-минимум 1fr равнялся
+     max-content (≈398 px из-за двухстрочных заголовков TRADER-планов), грид
+     переполнял ряд, и правый столбец съезжал на 390 px вместо 401. */
+  grid-template-columns: minmax(0, 1fr) 324px;
   gap: 14px;
   /* 0.9.49: 1fr 1fr вместо auto — grid не сжимает ряды под контент колонок;
      карточки TRADER их и раньше переполняли. */
@@ -305,6 +311,8 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* 0.9.61: шапка секции — тег + заголовок, зазор до карточек 8 px. */
+  gap: 6px;
 }
 
 .shop-benefit-list {
@@ -320,7 +328,8 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  /* 0.9.61: 7px вместо 8 — витрина обязана влезать в 676 px одной высотой. */
+  padding: 7px 10px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
@@ -441,6 +450,18 @@ body {
 
 .shop-section-addons {
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shop-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  /* 0.9.61: .shop-addons-grid — единственный ребёнок секции; заголовок и
+     сетка — часть одной колонки, поэтому gap тела заменяем на плотный. */
 }
 
 .shop-addons-grid {
@@ -498,11 +519,14 @@ body {
 /* ===== Нижняя панель: рефералка + активация ===== */
 
 .shop-footer {
+  /* 0.9.61: нижний блок переехал внутрь .shop-body (витрина обязана влезать
+     целиком без прокрутки), поэтому у него больше нет собственных внешних
+     отступов — зазоры задаёт gap: 12px у .shop-body, снизу — padding тела. */
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-  padding: 0 16px 14px;
+  padding: 0;
 }
 
 .shop-panel {

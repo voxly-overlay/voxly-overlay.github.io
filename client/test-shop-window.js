@@ -72,9 +72,10 @@ check('catalog: three addons with exact titles', () => {
   // 0.9.53: описание набора переписано под коллекционные Nitro-эффекты.
   assert.ok(catalog.includes('4 коллекционных живых эффекта ника'), 'addon 2 description missing');
   assert.ok(catalog.includes('Эксклюзивный стиль ника'), 'addon 3 missing');
-  // 0.9.60: точный текст карточки «Эксклюзивный стиль ника».
-  assert.ok(catalog.includes('1 коллекционный живой эффект ника'), 'addon 3 description missing');
-assert.ok(catalog.includes('анонс входа на текущем сервере и в общем трейд-чате в шапке навсегда'), 'addon 3 banner text missing');
+  // 0.9.61: точный текст карточки «Эксклюзивный стиль ника» — радужное мерцание рамки.
+  assert.ok(catalog.includes('Эксклюзивное радужное мерцание'), 'addon 3 description missing');
+  assert.ok(!catalog.includes('Sakura Drift'), 'addon 3 must not list the 4 collectible styles');
+  assert.ok(catalog.includes('золотой анонс входа на текущем сервере и в общем трейд-чате навсегда'), 'addon 3 banner text missing');
 });
 
 check('catalog: vip benefits are current (no Beta wording)', () => {

@@ -331,7 +331,8 @@ check('shop geometry: sections pair up without overlap (layout model)', () => {
     assert.ok(at > cursor, id + ' out of order in shop.html');
     cursor = at;
   }
-  assert.ok(/grid-template-columns:\s*1fr\s+324px/.test(css), 'VIP section must stay two-column');
+  // 0.9.61: minmax(0, 1fr) — auto-минимум 1fr не должен тянуться по max-content.
+  assert.ok(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+324px/.test(css), 'VIP section must stay two-column without overflow');
   assert.ok(/grid-template-columns:\s*repeat\(3,\s*1fr\)/.test(css), 'addons grid must stay three-column');
 });
 

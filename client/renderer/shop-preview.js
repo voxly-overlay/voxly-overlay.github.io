@@ -205,12 +205,11 @@
     if (title) title.textContent = 'Эксклюзивный стиль ника';
     const nick = viewerNick();
     const crown = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l1.5-9 4.5 3 3-6 3 6 4.5-3L21 17z"/><path d="M3 17h18v3H3z"/></svg>';
-    const owned = Boolean(state().profile && state().profile.tradeHighlight);
     body.innerHTML = [
       '<div class="pv-hero">',
       '  <div class="pv-hero-caption">Твой ник и трейд в чате</div>',
       '  <div class="pv-hero-stage pv-hero-stage--trade" data-hero-stage>' + tradeCardHtml('hl', nick, crown) + '</div>',
-      '  <div class="pv-hero-note">Коллекционный живой эффект ника с радужным мерцанием рамки — в общем чате и в трейд-чате.</div>',
+      '  <div class="pv-hero-note">Эксклюзивное радужное мерцание рамки твоих сообщений и трейдов — в общем чате и в трейд-чате.</div>',
       '</div>',
       '<div class="pv-caption pv-caption--banner">Анонс входа в шапке</div>',
       '<div class="pv-banner-solo" data-trade-card="banner-on">',
@@ -218,13 +217,7 @@
       '  <div class="pv-hero-note">При входе на текущий сервер и в общий трейд-чат в шапке появляется плашка с твоим ником.</div>',
       '</div>'
     ].join('');
-    if (foot) {
-      foot.hidden = false;
-      foot.innerHTML = owned
-        ? '<span class="pv-foot-note">Выделение трейда активно: любой твой трейд в чате подсвечен, ник в анонсе входа переливается золотом.</span>'
-        : '<span class="pv-foot-note">Так твой трейд и анонс входа выглядят после покупки «Выделение трейда + анонс входа».</span>' +
-          '<button type="button" class="shop-btn shop-btn-primary pv-apply" data-preview-buy="trade-highlight">Купить за 990 VC</button>';
-    }
+    if (foot) foot.hidden = true;
   }
 
   let openKind = null;
