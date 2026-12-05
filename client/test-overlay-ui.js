@@ -99,7 +99,9 @@ assertMatch(traderModalHtml, /traderKeyInput/, 'VIP modal must keep the key inpu
 assertMatch(appJs, /const FRAME_STORAGE_KEY = 'voxly:frame-style';/, 'frame style must persist in localStorage');
 assertMatch(appJs, /state\.frameStyle = loadFrameStyle\(\);/, 'saved frame style must load before the first join');
 assertMatch(appJs, /saveFrameStyle\(next\);/, 'picking a style must persist it');
-assertMatch(appJs, /author\.classList\.add\('author-styled'\)/, 'styled nicks must use the CSS class, not an inline colour');
+// 0.9.53: к классу добавлен маркер msg-author-styled (инлайн-flex для иконки
+// Nitro-стиля), поэтому проверяется префикс вызова, а не точная строка.
+assertMatch(appJs, /author\.classList\.add\('author-styled'(?:,| ?\))/, 'styled nicks must use the CSS class, not an inline colour');
 assert.ok(
   !/if \(message\.isTrader\) \{\s*author\.classList\.add\('trader-author'\);\s*author\.style\.color = '#fbbf24';/.test(
     appJs.slice(appJs.indexOf("const author = document.createElement('span')"))

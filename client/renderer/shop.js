@@ -151,6 +151,17 @@ function itemById(id) {
     const found = remoteCatalog.items.find((item) => item.id === serverId);
     if (found) return found;
   }
+  // 0.9.53: локальный дефолтный каталог — источник `preview`/`priceVc`, когда
+  // ответа сервера ещё нет. Без него previewKindFor() оставался без поля
+  // `preview` в первые секунды после запуска и уходил в фолбэк по id.
+  const local = typeof window !== 'undefined' && window.VoxlyShopCatalog
+    && typeof window.VoxlyShopCatalog.getDefaultCatalog === 'function'
+    ? window.VoxlyShopCatalog.getDefaultCatalog()
+    : null;
+  if (local && Array.isArray(local.items)) {
+    const found = local.items.find((item) => item.id === serverId);
+    if (found) return found;
+  }
   return null;
 }
 
@@ -271,13 +282,48 @@ function renderAll() {
   }
 }
 
+/**
+ * 0.9.53: какой экран превью открывать.
+ *
+ * Раньше в модалку уходил id карточки витрины (`bubble-styles` /
+ * `trade-highlight`), а shop-preview.js знал только серверные id
+ * (`exclusive_nick_styles` / `trade_highlight`). Любой неизвестный id
+ * схлопывался в `exclusive_nick_styles`, поэтому «Превью» на карточке
+ * «Выделение трейда в чате» открывало стили ника.
+ *
+ * Источник истины — поле `preview` каталога (`nick-styles` /
+ * `trade-highlight`, п.12.5 `server/clientShopService.js`), фолбэк —
+ * карта клиентских id. Возвращает `null`, если у товара превью нет.
+ */
+const PREVIEW_KINDS = {
+  'nick-styles': 'exclusive_nick_styles',
+  'trade-highlight': 'trade_highlight'
+};
+const PREVIEW_BY_CLIENT_ID = {
+  'bubble-styles': 'exclusive_nick_styles',
+  'trade-highlight': 'trade_highlight'
+};
+
+function previewKindFor(itemId) {
+  if (!itemId) return null;
+  const item = itemById(itemId);
+  if (item && item.preview && PREVIEW_KINDS[item.preview]) return PREVIEW_KINDS[item.preview];
+  if (PREVIEW_KINDS[itemId]) return PREVIEW_KINDS[itemId];
+  return PREVIEW_BY_CLIENT_ID[itemId] || null;
+}
+
 // Мост для shop-preview.js: профиль-читалка и применение выбранного стиля.
 function openPreview(itemId) {
   if (!window.VoxlyShopPreview) {
     console.error('[shop] shop-preview.js не загружен');
     return;
   }
-  window.VoxlyShopPreview.open(itemId);
+  const kind = previewKindFor(itemId);
+  if (!kind) {
+    console.warn('[shop] у товара нет превью:', itemId);
+    return;
+  }
+  window.VoxlyShopPreview.open(kind);
 }
 
 async function refreshProfile() {

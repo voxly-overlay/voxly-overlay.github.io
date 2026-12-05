@@ -87,7 +87,7 @@ const ADDONS = [
     serverId: 'exclusive_nick_styles',
     icon: 'frame',
     title: 'Эксклюзивные стили ника',
-    description: 'Редкие анимированные рамки пузыря навсегда',
+    description: '4 коллекционных живых эффекта ника: Сакура, Голограмма, Золото, Бездна',
     status: 'funpay-soon',
     statusLabel: 'Скоро на FunPay',
     purchasable: false
@@ -97,7 +97,8 @@ const ADDONS = [
     serverId: 'trade_highlight',
     icon: 'megaphone',
     title: 'Выделение трейда в чате',
-    description: 'Пакет ярких объявлений с подсветкой в общем трейд-чате',
+    // 0.9.53: единый текст с shop.html и server/clientShopService.js.
+    description: 'Яркая подсветка трейдов в чате + анонс входа в шапке навсегда',
     status: 'funpay-soon',
     statusLabel: 'Скоро на FunPay',
     purchasable: false

@@ -18,6 +18,14 @@ const vm = require('vm');
 const assert = require('assert');
 
 const RENDERER = path.join(__dirname, 'renderer');
+
+// 0.9.53: ожидаемые декоративные слои Nitro-стилей (контракт с app.js).
+const NITRO_FX = {
+  x_aurora: ['fx-satin', 'fx-petal'],
+  x_prism: ['fx-scan', 'fx-laser', 'fx-corner'],
+  x_royal: ['fx-wave', 'fx-spark'],
+  x_plasma: ['fx-rim', 'fx-sparks']
+};
 const catalogSrc = fs.readFileSync(path.join(RENDERER, 'shop-catalog.js'), 'utf8');
 const shopSrc = fs.readFileSync(path.join(RENDERER, 'shop.js'), 'utf8');
 const css = fs.readFileSync(path.join(RENDERER, 'shop.css'), 'utf8');
@@ -434,6 +442,12 @@ function flush(ms = 25) {
       const body = run.els.get('shopPreviewBody').innerHTML;
       for (const id of ['x_aurora', 'x_prism', 'x_royal', 'x_plasma']) {
         assert.ok(body.includes(`frame-${id}`), `style bubble ${id} missing`);
+        // 0.9.53: каждый стиль несёт градиентный ник и свой декоративный слой.
+        assert.ok(body.includes('msg-author-text'), `${id}: gradient nick wrapper missing`);
+        for (const cls of NITRO_FX[id]) {
+          assert.ok(body.includes(cls), `${id}: fx layer ${cls} missing`);
+        }
+        assert.ok(body.includes('msg-nick-icon'), `${id}: icon missing`);
       }
       assert.strictEqual((body.match(/data-select-style=/g) || []).length, 4, 'select buttons missing');
       assert.ok(body.includes('Активен') || body.includes('Выбрать'), 'select state missing');
@@ -443,7 +457,12 @@ function flush(ms = 25) {
       const body = run.els.get('shopPreviewBody').innerHTML;
       assert.ok(body.includes('msg-trade-hl'), 'trade highlight demo missing');
       assert.ok(body.includes('chat-enter-banner'), 'enter banner demo missing');
-      assert.ok(body.includes('Обычное сообщение'), 'comparison row missing');
+      // 0.9.53: сравнение «Обычный трейд» vs «Выделенный трейд» + корона/бейдж.
+      assert.ok(body.includes('Обычный трейд'), 'plain trade column missing');
+      assert.ok(body.includes('Выделенный трейд'), 'highlighted trade column missing');
+      assert.ok(body.includes('msg-trade-hl-chip'), 'trade badge missing in the highlight demo');
+      assert.ok(body.includes('msg-trade-hl-crown'), 'crown badge missing in the highlight demo');
+      assert.ok(body.includes('вошёл в трейд-чат'), 'enter banner text missing');
     });
     check('preview modal closes on Escape before the shop window', () => {
       vm.runInContext('window.VoxlyShopPreview.open("exclusive_nick_styles")', run.sandbox);

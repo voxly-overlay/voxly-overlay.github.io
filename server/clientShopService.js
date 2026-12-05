@@ -92,7 +92,7 @@ const DEFAULT_ITEMS = [
     icon: 'frame',
     title: 'Эксклюзивные стили ника',
     subtitle: 'Разово, навсегда',
-    description: 'Набор уникальных анимированных пузырей ника с выбором активного',
+    description: '4 коллекционных живых эффекта ника: Сакура, Голограмма, Золото, Бездна',
     priceVc: 790,
     permanent: true,
     preview: 'nick-styles',
@@ -106,7 +106,7 @@ const DEFAULT_ITEMS = [
     icon: 'megaphone',
     title: 'Выделение трейда в чате',
     subtitle: 'Разово, навсегда',
-    description: 'Яркое объявление в трейд-чате + анонс входа в шапке чата',
+    description: 'Яркая подсветка трейдов в чате + анонс входа в шапке навсегда',
     priceVc: 990,
     permanent: true,
     preview: 'trade-highlight',
@@ -122,11 +122,13 @@ const DEFAULT_DISPLAY = {
 };
 
 // Эксклюзивные стили ника (набор за exclusive_nick_styles).
+// 0.9.53: коллекционные Nitro-эффекты. id неизменны — они лежат в профилях
+// пользователей (selectedNickStyle / exclusiveNickStyles), меняются только метки.
 const NICK_STYLES = [
-  { id: 'x_aurora', label: 'Северное сияние' },
-  { id: 'x_prism', label: 'Призма' },
-  { id: 'x_royal', label: 'Королевский' },
-  { id: 'x_plasma', label: 'Плазма' }
+  { id: 'x_aurora', label: 'Sakura Drift' },
+  { id: 'x_prism', label: 'Cyber Glitch' },
+  { id: 'x_royal', label: 'Solar Sovereign' },
+  { id: 'x_plasma', label: 'Shadow Vortex' }
 ];
 const NICK_STYLE_IDS = NICK_STYLES.map((style) => style.id);
 const DEFAULT_NICK_STYLE = 'x_aurora';

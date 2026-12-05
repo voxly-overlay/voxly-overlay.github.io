@@ -27,10 +27,11 @@ const FRAME_LABELS = {
   vip_neon: 'Неоновый лайм',
   vip_mega: 'Мега-перелив',
   vip_diamond: 'Алмазное сияние',
-  x_aurora: 'Северное сияние',
-  x_prism: 'Призма',
-  x_royal: 'Королевский',
-  x_plasma: 'Плазма'
+  // 0.9.53: коллекционные Nitro-эффекты (id не менялись).
+  x_aurora: 'Sakura Drift',
+  x_prism: 'Cyber Glitch',
+  x_royal: 'Solar Sovereign',
+  x_plasma: 'Shadow Vortex'
 };
 
 // Короткие описания для каталога и окна настроек.
@@ -43,10 +44,10 @@ const FRAME_DESCRIPTIONS = {
   vip_neon: 'Лаймовый ник + лаймовый пузырь сообщения',
   vip_mega: 'Переливающийся ник + фиолетовый пузырь сообщения',
   vip_diamond: 'Ледяной ник + алмазный пузырь сообщения',
-  x_aurora: 'Переливающийся бирюзово-зелёный пузырь со свечением',
-  x_prism: 'Радужная призматическая рамка с переливом',
-  x_royal: 'Золотой пузырь с короной и двойной рамкой',
-  x_plasma: 'Пульсирующий магентово-фиолетовый пузырь'
+  x_aurora: 'Sakura Drift: перламутровый ник и падающие лепестки',
+  x_prism: 'Cyber Glitch: голограмма, сканлайн и RGB-глитч',
+  x_royal: 'Solar Sovereign: жидкое золото, корона и искры',
+  x_plasma: 'Shadow Vortex: аура тёмной материи и восходящие искры'
 };
 
 function normalizeFrameStyle(value) {

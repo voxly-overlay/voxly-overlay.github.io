@@ -348,6 +348,12 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       for (const id of ['x_aurora', 'x_prism', 'x_royal', 'x_plasma']) {
         assert.ok(body.includes(`frame-${id}`), `${id} bubble missing`);
       }
+      // 0.9.53: градиентный ник + иконка + декоративный слой у каждого стиля.
+      assert.strictEqual((body.match(/msg-author-text/g) || []).length >= 4, true, 'gradient nick wrapper missing');
+      assert.strictEqual((body.match(/msg-nick-icon/g) || []).length >= 4, true, 'nick icon missing');
+      for (const cls of ['fx-petal', 'fx-scan', 'fx-laser', 'fx-wave', 'fx-rim', 'fx-sparks']) {
+        assert.ok(body.includes(cls), `fx layer ${cls} missing`);
+      }
       assert.strictEqual((body.match(/data-select-style=/g) || []).length, 4, 'expected 4 select buttons');
       assert.ok(body.includes('Активен'), 'current style must be marked as active');
       assert.ok(!body.includes(' disabled\n              >Выбрать'), 'owned set must not lock the buttons');
@@ -368,7 +374,68 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       const body = preview.els.get('shopPreviewBody').innerHTML;
       assert.ok(body.includes('msg-trade-hl'), 'highlight bubble missing');
       assert.ok(body.includes('chat-enter-banner'), 'enter banner missing');
-      assert.ok(body.includes('Обычное сообщение'), 'comparison row missing');
+      assert.ok(body.includes('Обычный трейд'), 'plain trade comparison missing');
+      assert.ok(body.includes('Выделенный трейд'), 'highlighted trade comparison missing');
+      assert.ok(body.includes('msg-trade-hl-crown'), 'crown badge missing');
+      assert.ok(body.includes('вошёл в трейд-чат'), 'enter banner text missing');
+      assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Выделение трейда + анонс входа',
+        'modal title must describe the trade preview');
+    });
+
+    /* ===== 0.9.53: маршрутизация кнопки «Превью» ========================= */
+
+    check('0.9.53 bug: Превью on «trade_highlight» opens the trade screen, NOT the nick styles', () => {
+      preview.vmEval('window.VoxlyShopPreview.open("exclusive_nick_styles")');
+      assert.ok(preview.els.get('shopPreviewBody').innerHTML.includes('data-select-style='),
+        'precondition: nick styles screen is open');
+      // Ровно так решает shop.js::openPreview() — по полю preview каталога.
+      preview.vmEval('window.VoxlyShopPreview.open("trade_highlight")');
+      const body = preview.els.get('shopPreviewBody').innerHTML;
+      assert.ok(!body.includes('data-select-style='), 'trade preview must not show nick style selects');
+      assert.ok(body.includes('msg-trade-hl') && body.includes('chat-enter-banner'),
+        'trade preview must render highlight + enter banner');
+      assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Выделение трейда + анонс входа');
+    });
+
+    check('0.9.53 bug: Превью on «exclusive_nick_styles» opens the nick styles screen only', () => {
+      preview.vmEval('window.VoxlyShopPreview.open("trade_highlight")');
+      preview.vmEval('window.VoxlyShopPreview.open("exclusive_nick_styles")');
+      const body = preview.els.get('shopPreviewBody').innerHTML;
+      assert.strictEqual((body.match(/data-select-style=/g) || []).length, 4, 'expected 4 select buttons');
+      assert.ok(!body.includes('chat-enter-banner'), 'nick styles screen must not carry the enter banner');
+      assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Эксклюзивные стили ника');
+    });
+
+    check('0.9.53: shop.js maps card ids to preview kinds by the catalog «preview» field', () => {
+      const map = (cardId) => preview.vmEval(`previewKindFor(${JSON.stringify(cardId)})`);
+      assert.strictEqual(map('bubble-styles'), 'exclusive_nick_styles');
+      assert.strictEqual(map('trade-highlight'), 'trade_highlight');
+      assert.strictEqual(map('exclusive_nick_styles'), 'exclusive_nick_styles');
+      assert.strictEqual(map('trade_highlight'), 'trade_highlight');
+      assert.strictEqual(map('pet-slots'), null, 'items without a preview must not open a modal');
+    });
+
+    check('0.9.53: clicking each Превью button opens its own screen end-to-end', () => {
+      // Эмулируем ровно то, что делает обработчик shop.js (data-preview → openPreview).
+      preview.vmEval('openPreview("bubble-styles")');
+      const nick = preview.els.get('shopPreviewBody').innerHTML;
+      assert.ok(nick.includes('data-select-style='), '1st Превью must open nick styles');
+      preview.vmEval('openPreview("trade-highlight")');
+      const trade = preview.els.get('shopPreviewBody').innerHTML;
+      assert.ok(!trade.includes('data-select-style='), '2nd Превью must not open nick styles');
+      assert.ok(trade.includes('chat-enter-banner'), '2nd Превью must open the trade preview');
+    });
+
+    check('0.9.53: default catalog carries the exact new descriptions', () => {
+      const items = preview.vmEval('JSON.stringify(window.VoxlyShopCatalog.getDefaultCatalog().items)');
+      const parsed = JSON.parse(items);
+      const trade = parsed.find((i) => i.id === 'trade_highlight');
+      const nick = parsed.find((i) => i.id === 'exclusive_nick_styles');
+      assert.strictEqual(trade.preview, 'trade-highlight');
+      assert.strictEqual(nick.preview, 'nick-styles');
+      const catalogText = preview.vmEval('JSON.stringify(window.VoxlyShopCatalog.getCatalog().addons)');
+      assert.ok(catalogText.includes('Яркая подсветка трейдов в чате + анонс входа в шапке навсегда'),
+        'card description must be the 0.9.53 text');
     });
 
     check('preview modal never resizes the shop window', () => {

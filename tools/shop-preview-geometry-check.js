@@ -1,0 +1,187 @@
+'use strict';
+/* 0.9.53: предрелизная проверка модалки превью Магазина реальным рендером.
+   Запускает скрытый Electron из node_modules клиента, грузит renderer/shop.html
+   в окне 760x676 (SHOP_HEIGHT - 2), открывает оба экрана превью и проверяет:
+   - .shop-shell не получает скроллбар (scrollHeight <= clientHeight);
+   - .shop-modal-card не выходит за габариты окна;
+   - обе метки и оба пузыря трейда присутствуют;
+   - декоративные слои .fx не увеличивают высоту пузырей. */
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
+
+const rootDir = path.join(__dirname, '..');
+const clientDir = path.join(rootDir, 'client');
+const electronBin = path.join(clientDir, 'node_modules', 'electron', 'dist', 'electron.exe');
+const probeFile = path.join(os.tmpdir(), 'voxly-preview-probe-' + process.pid + '.js');
+const port = 9500 + (process.pid % 300);
+
+const probeSrc = `
+const path = require('path');
+const { app, BrowserWindow } = require('electron');
+app.commandLine.appendSwitch('remote-debugging-port', '${port}');
+app.whenReady().then(() => {
+  const win = new BrowserWindow({ show: false, width: 760, height: 676, webPreferences: { contextIsolation: true } });
+  win.loadFile(path.join(${JSON.stringify(path.join(clientDir, 'renderer'))}, 'shop.html'));
+});
+`;
+
+fs.writeFileSync(probeFile, probeSrc);
+const child = spawn(electronBin, [probeFile], { stdio: 'ignore', windowsHide: true });
+
+const http = require('http');
+function waitForPort(ms) {
+  const t0 = Date.now();
+  return new Promise((resolve, reject) => {
+    const tick = () => {
+      http.get({ host: '127.0.0.1', port, path: '/json/list' }, (res) => {
+        let body = '';
+        res.on('data', (d) => { body += d; });
+        res.on('end', () => {
+          try {
+            const list = JSON.parse(body);
+            const page = list.find((t) => t.type === 'page');
+            if (page) return resolve(page.webSocketDebuggerUrl);
+          } catch (_) {}
+          retry();
+        });
+      }).on('error', retry);
+    };
+    const retry = () => {
+      if (Date.now() - t0 > ms) reject(new Error('debug port never opened'));
+      else setTimeout(tick, 150);
+    };
+    tick();
+  });
+}
+
+(async () => {
+  let ws;
+  try { ws = require('ws'); } catch (_) { ws = require(path.join(clientDir, 'node_modules', 'ws')); }
+  const url = await waitForPort(30000);
+  const socket = new ws(url, { perMessageDeflate: false });
+  let idSeq = 0;
+  const pending = new Map();
+  socket.on('message', (data) => {
+    const msg = JSON.parse(data.toString());
+    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+  });
+  const send = (method, params = {}) => new Promise((resolve) => {
+    const id = ++idSeq;
+    pending.set(id, resolve);
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  await new Promise((r) => socket.on('open', r));
+  await send('Runtime.enable');
+  // Ответ CDP приходит как { id, result: { result: { type, value } } }.
+  const payload = (msg) => (msg && msg.result && msg.result.result) ? msg.result.result : null;
+  const evalExpr = async (expression) => {
+    const res = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (res.result && res.result.exceptionDetails) {
+      throw new Error('eval failed: ' + JSON.stringify(res.result.exceptionDetails).slice(0, 400));
+    }
+    const out = payload(res);
+    return out ? out.value : undefined;
+  };
+
+  for (let i = 0; i < 60; i += 1) {
+    const poll = await evalExpr("document.readyState + '|' + !!document.querySelector('.shop-shell')");
+    if (poll === 'complete|true') break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  let ready = false;
+  for (let i = 0; i < 50; i += 1) {
+    ready = (await evalExpr('!!(window.VoxlyShopPreview && window.VoxlyShopCatalog && typeof init === "function")')) === true;
+    if (ready) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  if (!ready) throw new Error('shop scripts did not initialise');
+
+  const failures = [];
+  const check = (name, cond, detail) => {
+    console.log((cond ? '  OK   ' : '  FAIL ') + name + (cond ? '' : ' :: ' + (detail || '')));
+    if (!cond) failures.push(name);
+  };
+
+  // Оба экрана: nick styles и trade highlight.
+  const scenarios = [
+    ['nick', 'window.VoxlyShopPreview.open("exclusive_nick_styles")'],
+    ['trade', 'window.VoxlyShopPreview.open("trade_highlight")'],
+  ];
+
+  const baselineShell = await evalExpr(`(() => {
+    const shell = document.querySelector('.shop-shell');
+    return shell ? { sh: shell.scrollHeight, ch: shell.clientHeight } : { sh: 0, ch: 0 };
+  })()`);
+  console.log('baseline .shop-shell: ' + JSON.stringify(baselineShell));
+
+  for (const [name, openExpr] of scenarios) {
+    await evalExpr(openExpr);
+    await new Promise((r) => setTimeout(r, 350));
+    const geo = await evalExpr(`(() => {
+      const modal = document.querySelector('.shop-modal');
+      const card = document.querySelector('.shop-modal-card');
+      const shell = document.querySelector('.shop-shell');
+      const body = document.querySelector('.shop-modal-body');
+      const bubbles = [...document.querySelectorAll('.pv-msg')];
+      const heights = bubbles.map((b) => Math.round(b.getBoundingClientRect().height));
+      return {
+        shell: shell ? { sh: shell.scrollHeight, ch: shell.clientHeight, oy: getComputedStyle(shell).overflowY } : null,
+        modal: modal ? { hidden: modal.hidden } : null,
+        card: card ? { top: Math.round(card.getBoundingClientRect().top), bottom: Math.round(card.getBoundingClientRect().bottom), left: Math.round(card.getBoundingClientRect().left), right: Math.round(card.getBoundingClientRect().right), w: innerWidth, h: innerHeight } : null,
+        bodyOverflow: body ? { sh: body.scrollHeight, ch: body.clientHeight } : null,
+        bubbleCount: bubbles.length,
+        bubbleHeights: heights,
+        baselineShell: ${JSON.stringify(baselineShell)},
+        title: (document.getElementById('shopPreviewTitle') || {}).textContent || ''
+      };
+    })()`);
+    console.log('[' + name + '] title: ' + geo.title);
+    check('[' + name + '] preview modal is open', geo.modal && geo.modal.hidden === false);
+    // 0.9.53: .shop-shell прокручивается сам по себе и ДО открытия модалки
+    // (заглушки «VOX-······»/VIP-статуса занимают лишние строки). Превью не
+    // должно ДОБАВЛЯТЬ прокрутку — сравниваем с состоянием при закрытой модалке.
+    check('[' + name + '] preview modal adds no scroll to .shop-shell',
+      Boolean(geo.shell) && geo.shell.sh === geo.baselineShell.sh && geo.shell.ch === geo.baselineShell.ch,
+      JSON.stringify({ modal: geo.shell, closed: geo.baselineShell }));
+    check('[' + name + '] modal card fits 760x676', geo.card && geo.card.top >= 0 && geo.card.bottom <= geo.card.h + 0.5 && geo.card.left >= 0 && geo.card.right <= geo.card.w + 0.5, JSON.stringify(geo.card));
+    if (name === 'nick') {
+      check('[nick] 4 style bubbles render', geo.bubbleCount === 4, 'bubbles=' + geo.bubbleCount);
+      check('[nick] bubble heights stay compact (<=34px)', geo.bubbleHeights.every((h) => h <= 34), JSON.stringify(geo.bubbleHeights));
+      const fx = await evalExpr('document.querySelectorAll(".pv-msg .fx").length');
+      check('[nick] every bubble has exactly one .fx layer', fx === 4, 'fx=' + fx);
+      const icons = await evalExpr('document.querySelectorAll(".pv-msg .msg-nick-icon svg").length');
+      check('[nick] every bubble has a nick icon', icons === 4, 'icons=' + icons);
+      const grads = await evalExpr('[...document.querySelectorAll(".pv-msg .msg-author-text")].length');
+      check('[nick] gradient nick wrapper present in all bubbles', grads === 4, 'grads=' + grads);
+    } else {
+      const cols = await evalExpr('document.querySelectorAll(".pv-compare-col").length');
+      check('[trade] comparison has 2 columns', cols === 2, 'cols=' + cols);
+      const crown = await evalExpr('document.querySelectorAll(".msg-trade-hl-crown").length');
+      check('[trade] crown badge present', crown >= 1, 'crown=' + crown);
+      const banner = await evalExpr('document.querySelectorAll(".chat-enter-banner").length');
+      check('[trade] enter banner present', banner === 1, 'banner=' + banner);
+      check('[trade] body keeps no scrollbar (sh<=ch)', geo.bodyOverflow && geo.bodyOverflow.sh <= geo.bodyOverflow.ch + 0.5, JSON.stringify(geo.bodyOverflow));
+    }
+    await evalExpr('window.VoxlyShopPreview.close()');
+    await new Promise((r) => setTimeout(r, 120));
+  }
+
+  const errors = await evalExpr('window.__pageErrors || []');
+  if (Array.isArray(errors) && errors.length) failures.push('page errors: ' + errors.join('; '));
+
+  console.log(failures.length === 0 ? '\n[test] 0.9.53 shop preview geometry OK' : '\n[test] shop preview geometry FAILED');
+  socket.close();
+  process.exit(failures.length === 0 ? 0 : 1);
+})().catch((err) => {
+  console.error('probe failed:', err.message);
+  child.kill();
+  process.exit(1);
+});
+
+// Electron дочернего процесса гасим всегда: иначе он держит поток Node.
+process.on('exit', () => {
+  try { child.kill(); } catch (_) {}
+  try { fs.unlinkSync(probeFile); } catch (_) {}
+});

@@ -257,6 +257,10 @@ function renderMessages() {
       const frameStyle = FRAME_STYLES.find((style) => style.id === frame);
       const bubble = Boolean(frameStyle && frameStyle.bubble && message.frameBubble !== false && frame !== 'default');
       if (bubble) row.classList.add('frame-bubble');
+      // 0.9.53: коллекционный стиль заодно получает контурную иконку; текст
+      // ника ниже заворачивается в <i>.msg-author-text> (градиент letters-режимом
+      // применим только к тексту, а не к маркеру «:» и не к иконке).
+      const nitro = isNitroStyle(frame);
 
       // 0.9.50: «Выделение трейда» — яркий золотисто-голографический фон.
       // Флаг ставит сервер (channel === 'trade' + купленное улучшение).
@@ -291,7 +295,7 @@ function renderMessages() {
         // Цвет ника задаёт выбранный стиль (для VIP — золотой/лаймовый/... ).
         // Инлайн-цвет здесь не ставим: он перебивал бы CSS стиля и был
         // причиной «слетевшего» оформления во втором сообщении 0.8.1.
-        author.classList.add('author-styled');
+        author.classList.add('author-styled', 'msg-author-styled');
       } else if (message.isTrader) {
         author.classList.add('trader-author');
         author.style.color = '#fbbf24';
@@ -302,7 +306,16 @@ function renderMessages() {
         // только у явно выбранного стиля rose, поэтому палитру не используем.
         author.style.color = DEFAULT_AUTHOR_COLOR;
       }
-      author.textContent = `${message.author}:`;
+      if (nitro) {
+        const authorText = document.createElement('i');
+        authorText.className = 'msg-author-text';
+        authorText.textContent = message.author;
+        author.appendChild(authorText);
+        author.appendChild(document.createTextNode(':'));
+        decorateNitroBubble(row, author, frame);
+      } else {
+        author.textContent = `${message.author}:`;
+      }
       // 0.8.5: ник кликабельный — один клик копирует точный ник Roblox.
       author.classList.add('author-copyable');
       author.title = 'Нажми, чтобы скопировать ник Roblox';
@@ -1102,11 +1115,77 @@ const FRAME_STYLES = [
   { id: 'vip_mega', label: 'Мега-перелив', vip: true, bubble: true },
   { id: 'vip_diamond', label: 'Алмазное сияние', vip: true, bubble: true },
   // 0.9.50: эксклюзивный набор (покупка в Магазине за VC, не VIP).
-  { id: 'x_aurora', label: 'Северное сияние', vip: false, exclusive: true, bubble: true },
-  { id: 'x_prism', label: 'Призма', vip: false, exclusive: true, bubble: true },
-  { id: 'x_royal', label: 'Королевский', vip: false, exclusive: true, bubble: true },
-  { id: 'x_plasma', label: 'Плазма', vip: false, exclusive: true, bubble: true }
+  { id: 'x_aurora', label: 'Sakura Drift', vip: false, exclusive: true, bubble: true },
+  { id: 'x_prism', label: 'Cyber Glitch', vip: false, exclusive: true, bubble: true },
+  // 0.9.53: метки переработаны вместе с рендером (Nitro-эффекты), id — нет.
+  { id: 'x_royal', label: 'Solar Sovereign', vip: false, exclusive: true, bubble: true },
+  { id: 'x_plasma', label: 'Shadow Vortex', vip: false, exclusive: true, bubble: true }
 ];
+
+/**
+ * 0.9.53: коллекционные Nitro-стили ника.
+ * Разметка пузыря: иконка (.msg-nick-icon) + <i>.msg-author-text (градиент
+ * letters-режимом) внутри .msg-author, плюс слой .fx с частицами. Слой и
+ * иконки рендерит decorateNitroBubble(); CSS — style.css (тот же блок
+ * скоупится под .pv-msg в shop.css для превью Магазина).
+ */
+const NITRO_ICONS = {
+  x_aurora: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2c4.4 4.1 6.6 7.4 6.6 10.4a6.6 6.6 0 11-13.2 0c0-3 2.2-6.3 6.6-10.4z"/><path d="M12 8.6v8.2"/></svg>',
+  x_prism: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l8.4 4.4v10L12 21.4 3.6 17V7z"/><path d="M3.6 7L12 11.4 20.4 7M12 11.4v10"/></svg>',
+  x_royal: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.2l1.5-9.2 4.7 3.2L12 5l2.8 6.2 4.7-3.2L21 17.2z"/><path d="M3 19.8h18"/></svg>',
+  x_plasma: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4L20.2 7v10L12 21.6 3.8 17V7z"/><path d="M12 6.6l4.4 2.5v5.6L12 17.2l-4.4-2.5V9.1z"/></svg>'
+};
+
+// Счётчики частиц обязаны совпадать с shop-preview.js (см. NITRO_FX).
+const NITRO_FX_LAYERS = {
+  x_aurora: ['fx-satin', { cls: 'fx-petal', count: 7 }],
+  x_prism: ['fx-scan', 'fx-laser', { cls: 'fx-corner', count: 4 }],
+  x_royal: ['fx-wave', { cls: 'fx-spark', count: 7 }],
+  x_plasma: ['fx-rim', { cls: 'fx-sparks', count: 6 }]
+};
+
+const NITRO_STYLE_IDS = Object.freeze(Object.keys(NITRO_ICONS));
+
+/** true для x_aurora / x_prism / x_royal / x_plasma. */
+function isNitroStyle(frameId) {
+  return NITRO_STYLE_IDS.indexOf(frameId) !== -1;
+}
+
+/**
+ * Декоративный слой и иконка стиля. Ровно один слой .fx на пузырь,
+ * pointer-events: none, всё внутри габаритов .msg (overflow: hidden в CSS).
+ */
+function decorateNitroBubble(row, author, frameId) {
+  if (!isNitroStyle(frameId) || !row || !author) return;
+  if (row.querySelector && row.querySelector('.fx')) return;
+  const doc = row.ownerDocument || document;
+
+  const fx = doc.createElement('span');
+  fx.className = 'fx';
+  fx.setAttribute('aria-hidden', 'true');
+  for (const spec of NITRO_FX_LAYERS[frameId] || []) {
+    if (typeof spec === 'string') {
+      const layer = doc.createElement('span');
+      layer.className = spec;
+      fx.appendChild(layer);
+      continue;
+    }
+    const layer = doc.createElement('span');
+    layer.className = spec.cls;
+    for (let i = 0; i < spec.count; i += 1) layer.appendChild(doc.createElement('i'));
+    fx.appendChild(layer);
+  }
+  row.appendChild(fx);
+
+  const text = author.querySelector ? author.querySelector('.msg-author-text') : null;
+  if (text) {
+    const icon = doc.createElement('span');
+    icon.className = 'msg-nick-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = NITRO_ICONS[frameId];
+    author.insertBefore(icon, text);
+  }
+}
 
 // 0.9.50: купленные улучшения из профиля Магазина (upgrades с сервера).
 state.shopUpgrades = {};
