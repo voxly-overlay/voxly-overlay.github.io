@@ -1,3 +1,30 @@
+## 2026-12-05 — v0.9.60: лот «Эксклюзивный стиль ника», радужное мерцание рамки, читаемая плашка анонса
+
+### 1. Что сделано
+
+1. **Лот переименован.** «Выделение трейда в чате» → «Эксклюзивный стиль ника» (`client/renderer/shop-catalog.js`, зеркало `server/clientShopService.js`).
+2. **Новое описание:** «1 коллекционный живой эффект ника (Sakura Drift, Cyber Glitch, Solar Sovereign или Shadow Vortex) + анонс входа на текущем сервере и в общем трейд-чате в шапке навсегда».
+3. **Превью приведено к новому смыслу.** Заголовок модалки — «Эксклюзивный стиль ника»; hero-пузырь несёт коллекционный стиль `frame-x_aurora` (Sakura Drift); подписи: «Твой ник и трейд в чате», «Коллекционный живой эффект ника с радужным мерцанием рамки — в общем чате и в трейд-чате», «При входе на текущий сервер и в общий трейд-чат в шапке появляется плашка с твоим ником».
+4. **Плашка анонса больше не слепит.** Яркая золотая заливка заменена на тёмно-янтарный фон `rgba(120,79,10,.92) → rgba(64,46,12,.94)`, золото осталось только в обводке, текст `#f8e6a8`. Пиксельная проверка области текста: 327/1180 ярких пикселей (27.7%).
+5. **Радужное мерцание рамки** (живой чат `style.css` + превью `shop.css`): `conic-gradient` из 8 цветов, вращение через `@property --rainbow-angle`, пульсация яркости. Кольцо делает `::before` с `border: 2px solid transparent` + градиент в `border-box` + `mask`/`mask-composite: exclude`, `inset: -3px`. **Градиент в `background` без маски просвечивает в тело пузыря** — проверено попиксельно (центр становился радужным).
+6. **Витрина больше не переполняет окно.** `.shop-body` был `flex: 0 0 auto` + `overflow: visible` → `scrollHeight 697` против `clientHeight 674`. Теперь `flex: 1 1 auto; min-height: 0; overflow-y: auto` — окно 676 px влезает (`674/674`, overflow 0), при DPI-масштабе прокручивается тело.
+
+### 2. Правки тестов
+
+- `tools/overlay-geometry-check.js`: нижняя граница раскладки считается по фактическому низу блоков с учётом `scrollTop` (раньше — статичные 675 px); проверка перекрытий отключается, когда содержимое прокручивается (блоки под футером — это поток, а не коллизия); DPI-скроллер определяется по `.shop-body`.
+- `tools/shop-preview-geometry-check.js`: новые проверки `hero carries a collectible style` (`frame-x_*`) и `rainbow ring is animated` (`conic-gradient` + `rainbow-spin`); текст подписи анонса — про текущий сервер и общий трейд-чат.
+- `tools/shot-preview.js` — новая пиксельная проверка модалки (text bright pixels + rainbow ring pixels), exit 0 при 327/1180 и 1701 пикселе рамки.
+- `test-shop-window.js`, `test-shop-render.js`, `test-shop-voxcoin.js` — новые названия и тексты лота.
+
+### 3. Сборка
+
+- Версия: 0.9.60 (`client/package.json`, оба поля `client/package-lock.json`); `build-staging/package.json` = 0.9.60.
+- Файл: `client/dist/rel960/Voxly-Overlay.exe`, 74 673 495 байт
+- SHA-256: `aa965876b55b5c047d58934beefa5533ed39b1da68c4bdbc44956f08c136adf0`
+- VT: 0/61 (type-unsupported 6, timeout 4, failure 2)
+- Проверки: `overlay-geometry-check` → OK/OK, `shop-preview-geometry-check` → exit 0, `shot-preview` → exit 0, `npm --prefix client test` → 28 наборов зелёные (кроме `test-value-mode.js`, красного по базе значений).
+- Опубликовано: release v0.9.60 + сайт с VT-бейджем `aa965876…`.
+
 ## 2026-12-05 — v0.9.59: капсула анонса входа снова видна — убрана mask-ловушка, секция стала одноколоночной
 
 ### 1. Что сделано

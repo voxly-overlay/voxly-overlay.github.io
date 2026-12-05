@@ -379,8 +379,8 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       assert.ok((body.match(/data-trade-card=/g) || []).length === 1, 'expected 1 banner card');
       assert.ok(body.includes('msg-trade-hl-crown'), 'crown badge missing');
       assert.ok(body.includes('вошёл в трейд-чат'), 'enter banner text missing');
-      assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Выделение трейда + анонс входа',
-        'modal title must describe the trade preview');
+      assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Эксклюзивный стиль ника',
+        'modal title must match the renamed lot');
     });
 
     /* ===== 0.9.53: маршрутизация кнопки «Превью» ========================= */
@@ -395,7 +395,7 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       assert.ok(!body.includes('data-tile-style='), 'trade preview must not show nick style tiles');
       assert.ok(body.includes('msg-trade-hl') && body.includes('chat-enter-banner'),
         'trade preview must render highlight + enter banner');
-      assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Выделение трейда + анонс входа');
+      assert.strictEqual(preview.els.get('shopPreviewTitle').textContent, 'Эксклюзивный стиль ника');
     });
 
     check('0.9.53 bug: Превью on «exclusive_nick_styles» opens the nick styles screen only', () => {
@@ -435,7 +435,7 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
       assert.strictEqual(trade.preview, 'trade-highlight');
       assert.strictEqual(nick.preview, 'nick-styles');
       const catalogText = preview.vmEval('JSON.stringify(window.VoxlyShopCatalog.getCatalog().addons)');
-      assert.ok(catalogText.includes('Яркая подсветка трейдов в чате + анонс входа в шапке навсегда'),
+      assert.ok(catalogText.includes('1 коллекционный живой эффект ника'),
         'card description must be the 0.9.53 text');
     });
 

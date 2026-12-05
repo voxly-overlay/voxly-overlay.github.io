@@ -103,7 +103,7 @@ const MOCK_CATALOG = {
     { id: 'trader_30d', kind: 'vip', title: 'TRADER · 30 дней', priceVc: 349, days: 30, permanent: false, badge: 'Популярный', featured: true, enabled: true },
     { id: 'hunt_slots_2', kind: 'upgrade', title: '+2 слота Охоты за петом', priceVc: 50, permanent: true, enabled: true },
     { id: 'exclusive_nick_styles', kind: 'upgrade', title: 'Эксклюзивные стили ника', priceVc: 790, permanent: true, preview: 'nick-styles', enabled: true },
-    { id: 'trade_highlight', kind: 'upgrade', title: 'Выделение трейда в чате', priceVc: 990, permanent: true, preview: 'trade-highlight', enabled: true }
+    { id: 'trade_highlight', kind: 'upgrade', title: 'Эксклюзивный стиль ника', priceVc: 990, permanent: true, preview: 'trade-highlight', enabled: true }
   ],
   nickStyles: [{ id: 'x_aurora', label: 'Северное сияние' }, { id: 'x_prism', label: 'Призма' }]
 };

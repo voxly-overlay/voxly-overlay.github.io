@@ -1,6 +1,6 @@
 {
   "name": "roblox-chat-overlay-client",
-  "version": "0.9.59",
+  "version": "0.9.60",
   "private": true,
   "description": "Electron click-through overlay chat for Roblox (RU)",
   "main": "main.js",

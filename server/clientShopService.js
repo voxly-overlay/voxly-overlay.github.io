@@ -108,9 +108,10 @@ const DEFAULT_ITEMS = [
     id: 'trade_highlight',
     kind: 'upgrade',
     icon: 'megaphone',
-    title: 'Выделение трейда в чате',
+    // 0.9.60: переименование лота (см. shop-catalog.js).
+    title: 'Эксклюзивный стиль ника',
     subtitle: 'Разово, навсегда',
-    description: 'Яркая подсветка трейдов в чате + анонс входа в шапке навсегда',
+    description: '1 коллекционный живой эффект ника (Sakura Drift, Cyber Glitch, Solar Sovereign или Shadow Vortex) + анонс входа на текущем сервере и в общем трейд-чате в шапке навсегда',
     priceVc: 990,
     permanent: true,
     preview: 'trade-highlight',

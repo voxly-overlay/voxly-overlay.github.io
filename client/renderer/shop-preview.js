@@ -156,7 +156,9 @@
   function tradeCardHtml(kind, nick, crown) {
     if (kind === 'hl') {
       return [
-        '<div class="pv-trade pv-msg msg msg-trade-hl">',
+        // 0.9.60: ник в превью — коллекционный стиль (Sakura Drift) с радужным
+        // мерцанием рамки, как в окне «Эксклюзивные стили ника».
+        '<div class="pv-trade pv-msg msg msg-trade-hl frame-x_aurora">',
         '  <span class="msg-trade-hl-crown" aria-hidden="true">' + crown + '</span>',
         '  <span class="pv-author msg-author author-styled"><i class="msg-author-text">' + escapeHtml(nick) + '</i></span>',
         '  <span class="pv-text">Куплю неона за 2 фроста! Пишите в трейд-чат.</span>',
@@ -200,20 +202,20 @@
    */
   function renderTradeHighlight(body, foot) {
     const title = $('shopPreviewTitle');
-    if (title) title.textContent = 'Выделение трейда + анонс входа';
+    if (title) title.textContent = 'Эксклюзивный стиль ника';
     const nick = viewerNick();
     const crown = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l1.5-9 4.5 3 3-6 3 6 4.5-3L21 17z"/><path d="M3 17h18v3H3z"/></svg>';
     const owned = Boolean(state().profile && state().profile.tradeHighlight);
     body.innerHTML = [
       '<div class="pv-hero">',
-      '  <div class="pv-hero-caption">Твой трейд в чате</div>',
+      '  <div class="pv-hero-caption">Твой ник и трейд в чате</div>',
       '  <div class="pv-hero-stage pv-hero-stage--trade" data-hero-stage>' + tradeCardHtml('hl', nick, crown) + '</div>',
-      '  <div class="pv-hero-note">В бейдже трейда — ник из чата, золотая волна по пузырю и искры вокруг.</div>',
+      '  <div class="pv-hero-note">Коллекционный живой эффект ника с радужным мерцанием рамки — в общем чате и в трейд-чате.</div>',
       '</div>',
       '<div class="pv-caption pv-caption--banner">Анонс входа в шапке</div>',
       '<div class="pv-banner-solo" data-trade-card="banner-on">',
       '  <div class="pv-hero-stage pv-banner-solo-stage">' + tradeCardHtml('banner', nick, crown) + '</div>',
-      '  <div class="pv-hero-note">При входе в комнату в шапке чата появляется золотая плашка с твоим ником.</div>',
+      '  <div class="pv-hero-note">При входе на текущий сервер и в общий трейд-чат в шапке появляется плашка с твоим ником.</div>',
       '</div>'
     ].join('');
     if (foot) {

@@ -96,9 +96,9 @@ const ADDONS = [
     id: 'trade-highlight',
     serverId: 'trade_highlight',
     icon: 'megaphone',
-    title: 'Выделение трейда в чате',
-    // 0.9.53: единый текст с shop.html и server/clientShopService.js.
-    description: 'Яркая подсветка трейдов в чате + анонс входа в шапке навсегда',
+    // 0.9.60: лот переименован — эффект описывает и коллекционный ник, и анонс входа.
+    title: 'Эксклюзивный стиль ника',
+    description: '1 коллекционный живой эффект ника (Sakura Drift, Cyber Glitch, Solar Sovereign или Shadow Vortex) + анонс входа на текущем сервере и в общем трейд-чате в шапке навсегда',
     status: 'funpay-soon',
     statusLabel: 'Скоро на FunPay',
     purchasable: false

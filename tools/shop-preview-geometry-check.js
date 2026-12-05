@@ -176,8 +176,13 @@ function waitForPort(ms) {
       const solo = await evalExpr('document.querySelectorAll(".pv-banner-solo .chat-enter-banner").length');
       check('[trade] single banner capsule in a solo block', solo === 1, 'solo=' + solo);
       const soloNote = await evalExpr('(document.querySelector(".pv-banner-solo .pv-hero-note") || {}).textContent || ""');
-      check('[trade] banner note explains the header plaque', /При входе в комнату в шапке чата/.test(soloNote), JSON.stringify(soloNote));
+      check('[trade] banner note names both chats', /При входе на текущий сервер и в общий трейд-чат/.test(soloNote), JSON.stringify(soloNote));
       const soloWidth = await evalExpr('(() => { const s = document.querySelector(".pv-banner-solo-stage"); const h = document.querySelector(".pv-hero-stage--trade"); if (!s || !h) return null; return [Math.round(s.getBoundingClientRect().width), Math.round(h.getBoundingClientRect().width)]; })()');
+            // 0.9.60: ник в hero-трейде обязан нести коллекционный стиль (радужное мерцание).
+      const heroStyle = await evalExpr('(() => { const b = document.querySelector(".pv-hero-stage .msg-trade-hl"); return b ? [...b.classList].filter((c) => c.startsWith("frame-x_")).join(",") : ""; })()');
+      check('[trade] hero nick carries a collectible style', /frame-x_/.test(heroStyle), JSON.stringify(heroStyle));
+      const rainbow = await evalExpr('(() => { const b = document.querySelector(".pv-hero-stage .msg-trade-hl"); if (!b) return null; const cs = getComputedStyle(b, "::before"); return { bg: cs.backgroundImage.slice(0, 20), mask: cs.maskImage.slice(0, 10), anim: cs.animationName }; })()');
+      check('[trade] rainbow ring is animated around the bubble', rainbow && /conic-gradient/.test(rainbow.bg) && /rainbow-spin/.test(rainbow.anim), JSON.stringify(rainbow));
       check('[trade] banner stage is as wide as the trade hero', Array.isArray(soloWidth) && Math.abs(soloWidth[0] - soloWidth[1]) <= 2, JSON.stringify(soloWidth));
       const crown = await evalExpr('document.querySelectorAll(".msg-trade-hl-crown").length');
       check('[trade] crown badge present', crown >= 1, 'crown=' + crown);

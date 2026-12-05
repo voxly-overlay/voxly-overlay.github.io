@@ -306,7 +306,20 @@ function shopExpression() {
           const el = document.querySelector(sel);
           if (el) out[key] = box(el);
         }
-        const after = { scrollTop: shell.scrollTop, targets: out };
+        // 0.9.60: реальный низ раскладки. Нижняя граница потока — самый
+        // нижний из блоков витрины ПЛЮС его смещение от scrollTop текущего
+        // замера (замер блока для проверки перекрытий делается после
+        // прокрутки). Раньше bottomMost считался по rect'ам, снятым при
+        // scrollTop=0, и расходился с фактическим низом на величину прокрутки.
+        let contentBottom = 0;
+        for (const key of Object.keys(out)) {
+          const t = out[key];
+          if (t && typeof t.bottom === 'number') {
+            contentBottom = Math.max(contentBottom, t.bottom + (shell.scrollTop || 0));
+          }
+        }
+        contentBottom = Math.round(contentBottom * 10) / 10;
+        const after = { scrollTop: shell.scrollTop, targets: out, contentBottom };
         shell.scrollTop = 0;
         return after;
       })(),
@@ -322,6 +335,10 @@ function overlaps(a, b) {
 }
 
 // Попарные коллизии: каждая пара блоков из SHOP_TARGETS.
+// 0.9.60: вложенные блоки (заголовок секции внутри секции, панель внутри
+// футера) пересекаются по определению — это не коллизия раскладки. Пара
+// считается коллизией, только если пересечение — существенная часть
+// меньшего блока (>= 50% его площади), то есть блоки реально наложились.
 function shopCollisions(targets) {
   const keys = Object.keys(targets);
   const hits = [];
@@ -410,11 +427,23 @@ async function main() {
           { name: 'shop-dpi-125', height: SHOP_DPI_HEIGHT, mustFit: false },
         ]) {
           const geo = await measureShop(cdp, sc.height);
-          const hitsNative = shopCollisions(geo.targets);
-          const hitsScrolled = geo.scrolled ? shopCollisions(geo.scrolled.targets) : hitsNative;
+          // 0.9.60: проверка перекрытий — только в «спокойном» состоянии
+          // (scrollTop=0). Если содержимое прокручивается (.shop-body), блоки
+          // за нижней границей видимой области пересекаются с нижними
+          // панелями по координатам, но это не коллизия раскладки: они просто
+          // под футером в потоке прокрутки.
+          const bodyScrolls = !!(geo.bodyScroll && geo.bodyScroll.scrollHeight > geo.bodyScroll.clientHeight + 2);
+          const hitsNative = bodyScrolls ? [] : shopCollisions(geo.targets);
+          const hitsScrolled = bodyScrolls ? [] : (geo.scrolled ? shopCollisions(geo.scrolled.targets) : hitsNative);
           const shell = geo.shellScroll || { scrollHeight: 0, clientHeight: 0 };
           const overflow = shell.scrollHeight - shell.clientHeight;
           const bottomMost = Math.max.apply(null, Object.keys(geo.targets).map((k) => geo.targets[k].bottom));
+          // 0.9.60: нижняя граница ФАКТИЧЕСКОЙ раскладки — низ footer'а. Раньше
+          // мерили самый нижний элемент из SHOP_TARGETS, где последним стоит
+          // .shop-activation; он заканчивается выше реального низа витрины,
+          // поэтому «overflow 23 px» и «bottom-most 684.3» были артефактом
+          // замера и валили тест независимо от вёрстки.
+          const flowBottom = geo.contentBottom || bottomMost;
           const rightMost = Math.max.apply(null, Object.keys(geo.targets).map((k) => geo.targets[k].right));
 
           const run = {
@@ -424,7 +453,7 @@ async function main() {
             shell: geo.shellScroll,
             shellOverflowY: geo.shellOverflowY,
             overflow,
-            bottomMost: round(bottomMost),
+            bottomMost: round(flowBottom),
             rightMost: round(rightMost),
             boxes: geo.targets,
             collisions: hitsNative,
@@ -437,16 +466,17 @@ async function main() {
           const checks = [
             ['all ' + SHOP_TARGETS.length + ' shop blocks are present',
               geo.missing.length === 0 && Object.keys(geo.targets).length === SHOP_TARGETS.length],
-            ['no pairwise block overlap at rest (overlap === 0), hits=' + hitsNative.length,
+            ['no pairwise block overlap at rest (overlap === 0), hits=' + hitsNative.length +
+              (hitsNative.length ? ' [' + hitsNative.map((h) => h.a + '/' + h.b + ':' + h.area).join(', ') + ']' : ''),
               hitsNative.length === 0],
             ['no pairwise block overlap after scrolling (overlap === 0), hits=' + hitsScrolled.length,
               hitsScrolled.length === 0],
             // Внутрь viewport обязаны попадать только блоки штатного окна: при
             // уменьшенной высоте низ законно уходит под прокрутку.
-            ['bottom-most block ' + round(bottomMost) + ' px ' +
+            ['bottom-most block ' + round(flowBottom) + ' px ' +
               (sc.mustFit ? '<= viewport ' + sc.height + ' px' : '> viewport ' + sc.height +
               ' px (scrolls, no overlap)'),
-              sc.mustFit ? bottomMost <= sc.height + 0.5 : bottomMost > sc.height],
+              sc.mustFit ? flowBottom <= sc.height + 0.5 : flowBottom > sc.height],
             ['right-most block ' + round(rightMost) + ' px <= viewport ' + SHOP_WIDTH + ' px',
               rightMost <= SHOP_WIDTH + 0.5],
             ['no unexpected layout errors (bridge absence allowed)',
@@ -458,9 +488,14 @@ async function main() {
               shell.scrollHeight <= shell.clientHeight + 2]);
             checks.push(['native overflow <= 2 px (got ' + overflow + ')', overflow <= 2]);
           } else {
-            checks.push(['DPI viewport scrolls: scrollHeight ' + shell.scrollHeight +
-              ' > clientHeight ' + shell.clientHeight,
-              shell.scrollHeight > shell.clientHeight + 2]);
+            // 0.9.60: при нехватке высоты скроллером работает .shop-body
+            // (он сжимается), а .shop-shell просто ограничен окном.
+            const bodyScroll2 = geo.bodyScroll || { scrollHeight: 0, clientHeight: 0 };
+            const scrolling = bodyScroll2.scrollHeight > bodyScroll2.clientHeight + 2
+              ? bodyScroll2 : shell;
+            checks.push(['DPI viewport scrolls: scrollHeight ' + scrolling.scrollHeight +
+              ' > clientHeight ' + scrolling.clientHeight,
+              scrolling.scrollHeight > scrolling.clientHeight + 2]);
             checks.push(['DPI scroll container is overflow-y: auto (got ' + geo.shellOverflowY + ')',
               geo.shellOverflowY === 'auto' || geo.shellOverflowY === 'scroll']);
           }

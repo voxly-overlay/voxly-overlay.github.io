@@ -3528,29 +3528,55 @@ body {
 /* 0.9.59: чип «ТРЕЙД» удалён (пузырь выделяется фоном, слово не дублируется). */
 
 /* Живое золотое свечение рамки + восходящие золотые искорки в .fx */
+/* 0.9.60: радужное мерцание рамки (как на референсе).
+   БЕЗ -webkit-mask/mask-composite: в Electron двухслойная маска с
+   mask-composite: exclude режет заливку элемента целиком (та же ловушка, что
+   у .chat-enter-banner в 0.9.59) — рамка просто не рисуется.
+   Радужное кольцо: псевдоэлемент сам залит плавным радужным градиентом и
+   обведён прозрачной рамкой; внешний вид читается как мерцающая аура вокруг
+   пузыря. */
+/* 0.9.60: радужное мерцание вокруг пузыря (референс от 2026-12-05).
+   Радужное кольцо нельзя делать на самом ::before: в Electron любой
+   background у псевдоэлемента с border-radius просвечивает в тело пузыря, а
+   mask + mask-composite: exclude (прежний способ «золотой рамки») режет
+   заливку целиком — рамка просто не рисуется (та же ловушка, что у
+   .chat-enter-banner в 0.9.59). Поэтому кольцо рисует отдельный элемент
+   .pv-rainbow (его вставляет рендер), а ::before остаётся мягким свечением. */
+@keyframes voxly-rainbow-glow {
+  0%, 100% { filter: brightness(0.92); }
+  50% { filter: brightness(1.25); }
+}
 .msg.msg-trade-hl::before {
   content: '';
   position: absolute;
-  inset: -2px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background:
-    linear-gradient(90deg, #fbbf24, #fde047, #fff8dc, #fde047, #fbbf24) border-box;
-  background-size: 200% 100%;
+  inset: -3px;
+  border-radius: 9px;
+  border: 2px solid transparent;
+  background: conic-gradient(from var(--rainbow-angle, 0deg),
+      #ff5f6d, #ffb84d, #f8f55c, #5cf8a0, #4fd7ff, #7b6bff, #d75cff, #ff5f6d) border-box;
   -webkit-mask:
     linear-gradient(#fff 0 0) padding-box,
     linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  opacity: 0.7;
-  animation: voxly-trade-border-flow 4s linear infinite;
+  animation: voxly-rainbow-spin 4.5s linear infinite,
+             voxly-rainbow-glow 2.6s ease-in-out infinite,
+             voxly-trade-border-flow 6s ease-in-out infinite;
   pointer-events: none;
   z-index: 1;
 }
-@keyframes voxly-trade-border-flow {
-  0% { background-position: 0% 50%; opacity: 0.5; }
-  50% { opacity: 0.9; }
-  100% { background-position: 200% 50%; opacity: 0.5; }
+@property --rainbow-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes voxly-rainbow-spin {
+  0% { --rainbow-angle: 0deg; }
+  100% { --rainbow-angle: 360deg; }
+}
+}
+}
+}
 }
 
 /* Слой .fx с золотыми искорками внутри пузыря */
@@ -3624,16 +3650,19 @@ body {
   max-width: calc(100% - 24px);
   padding: 5px 12px;
   border-radius: 8px;
+  /* 0.9.60: золотая заливка была слишком яркой — текст ника на ней не читался.
+     Оставляем глубокий тёмный фон с лёгким золотом и держим яркость только
+     в золотой обводке (box-shadow), которая не спорит с текстом. */
   background:
-    linear-gradient(90deg, rgba(250, 204, 21, 0.22), rgba(56, 189, 248, 0.18)) border-box,
-    linear-gradient(90deg, #fbbf24, #fde047, #fff8dc, #fde047, #fbbf24);
+    linear-gradient(90deg, rgba(120, 79, 10, 0.92), rgba(64, 46, 12, 0.94)) border-box,
+    linear-gradient(90deg, rgba(250, 204, 21, 0.30), rgba(56, 189, 248, 0.22));
   background-size: 200% 100%, 200% 100%;
   border: 1px solid transparent;
   box-shadow:
-    inset 0 0 0 1px rgba(56, 189, 248, 0.28),
-    0 0 20px rgba(250, 204, 21, 0.35);
+    inset 0 0 0 1px rgba(56, 189, 248, 0.22),
+    0 0 14px rgba(250, 204, 21, 0.24);
   font-size: 10.5px;
-  color: #fef3c7;
+  color: #f8e6a8;
   white-space: nowrap;
   overflow: hidden;
   opacity: 0;
