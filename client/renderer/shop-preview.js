@@ -263,15 +263,25 @@
     const serverUrl = String((window.shopAPI && window.shopAPI.getServerUrl && window.shopAPI.getServerUrl()) || '')
       .replace(/\/+$/, '');
     if (!serverUrl) return;
-    const profile = state().profile || {};
     try {
+      // 0.9.62: auth ждём через shopAPI.ready() — тот же путь, что у shop.js.
+      // Прямое чтение __voxlyShopAuth могло застать пустую идентичность.
+      let auth = window.__voxlyShopAuth || {};
+      if (window.shopAPI && typeof window.shopAPI.ready === 'function') {
+        try {
+          const ready = await window.shopAPI.ready();
+          if (ready && typeof ready === 'object') auth = ready;
+        } catch (err) {
+          console.error('[shop:preview:ready]', err);
+        }
+      }
       const response = await fetch(`${serverUrl}/api/shop/nick-style`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'tuna-skip-browser-warning': '1' },
         body: JSON.stringify({
-          hwid: window.__voxlyShopAuth ? window.__voxlyShopAuth.hwid || '' : '',
-          userId: window.__voxlyShopAuth ? window.__voxlyShopAuth.userId || '' : '',
-          username: window.__voxlyShopAuth ? window.__voxlyShopAuth.username || '' : '',
+          hwid: auth.hwid || '',
+          userId: auth.userId || '',
+          username: auth.username || '',
           styleId
         })
       });

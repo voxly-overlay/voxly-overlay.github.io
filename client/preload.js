@@ -277,10 +277,39 @@ const shopReady = (async () => {
   return auth;
 })();
 
+// 0.9.62: HWID устройства главного процесса. Тот же алгоритм, что в app.js
+// (`getHwid`) и в main.js — им подписан auth сокета. Нужен как фолбэк, когда
+// main ещё не получил shop:sync (окно магазина открыли раньше первого join).
+function localHwid() {
+  const raw = `${os.hostname()}|${os.userInfo().username}|roblox-chat-overlay`;
+  return require('crypto').createHash('sha256').update(raw).digest('hex').slice(0, 32);
+}
+
+// 0.9.62: bootstrap повторяется, если main на момент открытия окна ещё не знал
+// auth (activeAuth пуст). Раньше ready() навсегда возвращал {} и клиент читал
+// профиль как гость: баланс 0 VC, все лоты «Купить», купленные эффекты молчат.
+function shopAuthUsable(auth) {
+  return Boolean(auth && (auth.hwid || auth.username));
+}
+
 contextBridge.exposeInMainWorld('shopAPI', {
   getState: () => ipcRenderer.invoke('shop:get-state'),
   // 0.9.50: auth (HWID/ник) для серверной идентичности VoxCoin.
-  ready: () => shopReady,
+  ready: async () => {
+    let auth = await shopReady;
+    if (shopAuthUsable(auth)) return auth;
+    try {
+      const again = await ipcRenderer.invoke('shop:bootstrap');
+      const next = (again && again.auth) || {};
+      if (shopAuthUsable(next)) return next;
+    } catch (err) {
+      console.error('[shop:bootstrap:retry]', err);
+    }
+    // Последний рубеж: HWID устройства совпадает с auth сокета основного окна.
+    const fallback = { hwid: localHwid(), userId: '', username: '' };
+    auth = { ...(auth || {}), ...fallback };
+    return auth;
+  },
   close: () => ipcRenderer.send('shop:close'),
   getServerUrl: () => SERVER_URL,
   activateTrader: async (payload) => {

@@ -62,16 +62,27 @@ function formatVc(value) {
   return `${n.toLocaleString('ru-RU')} VC`;
 }
 
+function normalizeIdentityHwid(value) {
+  const hwid = typeof value === 'string' ? value.trim() : '';
+  return hwid === 'undefined' || hwid === 'null' ? '' : hwid;
+}
+
+/* 0.9.62: единая точка идентичности.
+ * `shopFetch` обновляет `__voxlyShopAuth` ПОСЛЕ проверки готовности, а
+ * `shopPost` собирает тело через `shopIdentity()` — на первом действии (покупка
+ * из превью до первого GET) auth мог быть ещё пуст, тело уходило без hwid,
+ * сервер резолвил пустой ключ → NO_IDENTITY / гость. Теперь тело собирает сам
+ * shopFetch уже после `ready()`. */
 function shopIdentity() {
   const auth = (window.__voxlyShopAuth || null) || {};
   return {
-    hwid: auth.hwid || '',
+    hwid: normalizeIdentityHwid(auth.hwid),
     userId: auth.userId || '',
     username: auth.username || ''
   };
 }
 
-async function shopFetch(path, options) {
+async function shopResolveAuth() {
   // Auth (HWID/ник) готовит главный процесс; ждём его, иначе идентичность пустая.
   if (window.shopAPI && typeof window.shopAPI.ready === 'function') {
     try {
@@ -81,21 +92,31 @@ async function shopFetch(path, options) {
       console.error('[shop:ready]', err);
     }
   }
+  return shopIdentity();
+}
+
+async function shopFetch(path, options, postBody, withQuery) {
+  const ident = await shopResolveAuth();
+  let urlPath = path;
+  if (withQuery) {
+    const query = new URLSearchParams(Object.entries(ident).filter(([, v]) => v !== '' && v != null));
+    urlPath = `${path}?${query.toString()}`;
+  }
   const url = String((window.shopAPI && window.shopAPI.getServerUrl && window.shopAPI.getServerUrl()) || '')
     .replace(/\/+$/, '');
   if (!url) throw new Error('server url missing');
-  const response = await fetch(`${url}${path}`, options);
+  // 0.9.62: тело POST собирается ПОСЛЕ ready(), с уже известным hwid.
+  const init = postBody ? { ...options, body: JSON.stringify({ ...ident, ...postBody }) } : options;
+  const response = await fetch(`${url}${urlPath}`, init);
   const data = await response.json().catch(() => ({}));
   return data && typeof data === 'object' ? data : {};
 }
 
 async function shopPost(path, body) {
-  const ident = shopIdentity();
   return shopFetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'tuna-skip-browser-warning': '1' },
-    body: JSON.stringify({ ...ident, ...(body || {}) })
-  });
+    headers: { 'Content-Type': 'application/json', 'tuna-skip-browser-warning': '1' }
+  }, body || {});
 }
 
 function escapeHtml(value) {
@@ -328,7 +349,9 @@ function openPreview(itemId) {
 
 async function refreshProfile() {
   try {
-    const data = await shopFetch(`/api/shop/profile?${new URLSearchParams(shopIdentity()).toString()}`);
+    // 0.9.62: query-строку собираем внутри shopFetch — там уже известен auth
+    // после ready(). Раньше identity подставлялась ДО ожидания и уходила пустой.
+    const data = await shopFetch('/api/shop/profile', undefined, null, true);
     if (data && data.ok) {
       shopProfile = data;
       renderAll();

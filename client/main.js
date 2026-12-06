@@ -1403,7 +1403,9 @@ const et = app.requestSingleInstanceLock();
   // Рендер оверлея присылает auth/снимок статуса — магазин берёт их отсюда.
   ipcMain.on('shop:sync', (_e, payload) => {
     if (!payload || typeof payload !== 'object') return;
-    if (payload.auth && typeof payload.auth === 'object') activeAuth = payload.auth;
+    if (payload.auth && typeof payload.auth === 'object' && (payload.auth.hwid || payload.auth.username)) {
+      activeAuth = payload.auth;
+    }
     if (payload.trader !== undefined) {
       shopSnapshot.trader = payload.trader;
       sendToShop('shop:trader-status', payload.trader);

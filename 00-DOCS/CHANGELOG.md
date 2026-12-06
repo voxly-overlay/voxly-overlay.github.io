@@ -1,3 +1,34 @@
+## 2026-12-06 — v0.9.62: идентичность магазина сохраняется при переоткрытии (баланс VC и покупки больше не сбрасываются)
+
+### 1. Причина бага на живом клиенте
+
+Данные сервера были в порядке: в `server/data/shop-economy.json` лежит ровно одна запись `hwid:1375617f12d9e5c98c5049b9d58d9874` (METADPS) с `balanceVc: 3510` и `upgrades.trade_highlight: true`; живой `GET /api/shop/profile?hwid=…` подтверждал то же самое. Терял идентичность **клиент**:
+
+1. `client/preload.js` брал auth один раз через `shop:bootstrap` в момент создания окна, а в `main.js` `activeAuth` наполняется только из `shop:sync`, который присылает основное окно чата. Сценарий «магазин открыли раньше первого join/до `shop:sync`» → `activeAuth = null`, и `ready()` **навсегда** возвращал пустой объект.
+2. `shopPost` собирал тело через `shopIdentity()` **до** `await ready()`, а `refreshProfile` — query-строку до ожидания. Запросы уходили без `hwid`, сервер отвечал гостевым профилем: «Баланс: 0 VC», все лоты «Купить за …».
+
+### 2. Что исправлено (только клиент)
+
+1. **`client/preload.js`** — `shopAPI.ready()` повторяет `shop:bootstrap`, если auth пуст, и имеет последний рубеж `localHwid()` (sha256 `hostname|user|roblox-chat-overlay` — тот же, чем подписан auth сокета основного окна).
+2. **`client/renderer/shop.js`** — `shopResolveAuth()`; тело POST и query-строка собираются внутри `shopFetch` **после** `ready()`; `normalizeIdentityHwid()` отсекает `'undefined'/'null'`.
+3. **`client/renderer/shop-preview.js`** — `selectStyle` ждёт `shopAPI.ready()` вместо прямого чтения `window.__voxlyShopAuth`.
+4. **`client/main.js`** — `shop:sync` не затирает `activeAuth` пустым payload.
+
+Вёрстка, тексты, каталог и серверная логика не менялись.
+
+### 3. Тест
+
+`server/test-shop-e2e.js` — сквозной тест на изолированных `SHOP_DATA_FILE`/`TRADER_KEYS_FILE` в `os.tmpdir()` (поднимает настоящий `server.js` на свободном порту): профиль 0 VC → админ-начисление 3510 VC → покупка всех 5 товаров (149/349/50/790/990) → код `VOXLY-XXXX-XXXX` +500 VC → повторное открытие магазина → `ALREADY_OWNED` → `INSUFFICIENT_FUNDS` → `joined` с `shop`-профилем и `tradeHighlight` в чат → одна запись в базе. **18/18 OK**.
+
+### 4. Сборка и релis
+
+- Версия: 0.9.62 (`client/package.json`, оба поля `client/package-lock.json`); `build-staging/package.json` = 0.9.62.
+- Сборка: `node client/build-release.js` → `client/dist/rel962/Voxly-Overlay.exe`, 74 675 052 байт.
+- SHA-256: `085eecd7d9aae6132f89acf111da59a8b9c4611c50328e1c3e68ede50eeecb72`
+- VT: 0/73 (undetected 54, timeout 11, confirmed-timeout 1, failure 1, type-unsupported 6) — https://www.virustotal.com/gui/file/085eecd7d9aae6132f89acf111da59a8b9c4611c50328e1c3e68ede50eeecb72
+- Проверки: `shop-preview-geometry-check` → `0.9.53 shop preview geometry OK` (body 603/603, shell 672/672, скролла нет); `VOXLY_SHOP_GEOM=1 overlay-geometry-check` → `0.9.49 shop geometry OK` (коллизий 0); серверный `npm test` → значения/updater/vt-scan/shop (28) зелёные; клиентские — 28 из 29 файлов OK (`test-value-mode.js` красный по незакоммиченной базе значений, инвариант 16 — в коммит не включается).
+- Опубликовано: release v0.9.62 + сайт; `latest.json` в `server/updates/` обновлён, refresh вернул 0.9.62; скачанный с `releases/download/v0.9.62` файл совпал по sha256; сайт несёт VT-бейдж `085eecd7d9aa`. Рабочая копия `C:\Users\Admin\Desktop\Voxly\Voxly-Overlay.exe` обновлена (заменена после мягкой остановки оверлея, супервизор сервера не трогали).
+
 ## 2026-12-06 — v0.9.61: витрина без прокрутки, честное описание лота 990 VC, футер модалки убран
 
 ### 1. Что сделано
