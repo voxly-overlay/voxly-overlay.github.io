@@ -39,7 +39,10 @@ const RATE_LIMIT_MS = 2500;
 // сервер» остаётся на быстром RATE_LIMIT_MS.
 const TRADE_RATE_LIMIT_MS = 15 * 1000;
 // 0.9.50: минимальный интервал анонса входа владельца «Выделения трейда».
-const ENTER_ANNOUNCE_COOLDOWN_MS = 10 * 60 * 1000;
+// 0.9.63: персональный анти-спам анонса входа — только пара «комната + hwid».
+// Глобального кулдауна на комнату больше нет: он на 10 минут глушил нормальные
+// переходы между серверами и «крал» анонс у другого владельца стиля.
+const ENTER_ANNOUNCE_ANTISPAM_MS = 30 * 1000;
 const TRADE_RATE_LIMIT_VIP_MS = 8 * 1000;
 const TRADE_DUPLICATE_WINDOW_MS = 60 * 1000;
 const TRADE_DUPLICATE_WINDOW_VIP_MS = 30 * 1000;
@@ -1167,20 +1170,34 @@ io.on('connection', (socket) => {
   broadcastOnline(user.placeId, user.jobId);
 
   // 0.9.50: «фишка входа» — владелец «Выделения трейда» анонсируется в шапке
-  // чата у всех в комнате. Только другим (себя не эхо-будим) и не чаще раза
-  // в 10 минут на комнату, чтобы перезайти не спамил.
+  // чата у всех в комнате.
+  // 0.9.63: (1) анонс уходит в ОБЕ ленты — server и trade (раньше только
+  // serverRoom, поэтому в общем трейд-чате плашки входа не было никогда);
+  // (2) глобальный 10-минутный кулдаун на комнату убран — анонс срабатывает
+  // при каждом новом join (вход в игру / смена сервера / телепорт через Go),
+  // остаётся только персональный анти-спам 30 с на пару «комната + hwid»,
+  // чтобы мгновенный релог не флудил.
   if (shopProfile && shopProfile.tradeHighlight) {
     const roomKey = serverRoom(user.placeId, user.jobId);
     const now = Date.now();
-    const last = enterAnnouncedAt.get(roomKey) || 0;
-    if (now - last > ENTER_ANNOUNCE_COOLDOWN_MS) {
-      enterAnnouncedAt.set(roomKey, now);
-      socket.to(roomKey).emit('enter_announce', {
+    const antispamKey = `${roomKey}#${user.hwid}`;
+    const last = enterAnnouncedAt.get(antispamKey) || 0;
+    if (now - last > ENTER_ANNOUNCE_ANTISPAM_MS) {
+      enterAnnouncedAt.set(antispamKey, now);
+      // Чистим устаревшие записи, чтобы Map не рос бесконечно.
+      for (const [key, at] of enterAnnouncedAt) {
+        if (now - at > 10 * 60 * 1000) enterAnnouncedAt.delete(key);
+      }
+      const announce = {
         username: user.username,
         userId: user.userId,
         text: 'зашёл в чат',
         ts: now
-      });
+      };
+      for (const room of new Set([roomKey, gameRoom(user.placeId)])) {
+        if (socket.rooms && typeof socket.rooms.has === 'function' && !socket.rooms.has(room)) continue;
+        socket.to(room).emit('enter_announce', announce);
+      }
     }
   }
 
@@ -1492,7 +1509,10 @@ io.on('connection', (socket) => {
       // истины для клиента, а не сырой текущий jobId.
       join: { placeId: joinPlaceId, jobId: joinJobId },
       // 0.9.50: владелец «Выделения трейда» — яркое объявление в трейд-чате.
-      tradeHighlight: channel === 'trade' && Boolean(shopProfile && shopProfile.tradeHighlight),
+      // 0.9.63: флаг не привязан к каналу — фон/рамка включаются и в «Текущем
+      // сервере», и в общем трейд-чате (раньше `channel === 'trade'` оставлял
+      // server-ленту без выделения, что и было вторым багом 0.9.62).
+      tradeHighlight: Boolean(shopProfile && shopProfile.tradeHighlight),
       ts: Date.now()
     };
 

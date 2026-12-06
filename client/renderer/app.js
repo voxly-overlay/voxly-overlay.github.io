@@ -262,8 +262,11 @@ function renderMessages() {
       // применим только к тексту, а не к маркеру «:» и не к иконке).
       const nitro = isNitroStyle(frame);
 
-      // 0.9.50: «Выделение трейда» — яркий золотисто-голографический фон.
-      // Флаг ставит сервер (channel === 'trade' + купленное улучшение).
+      // 0.9.50: «Выделение трейда» — яркий золотисто-голографический фон +
+      // радужное мерцание рамки (990 VC, фон + рамка).
+      // 0.9.63: флаг больше не привязан к каналу — владелец улучшения выделяется
+      // и в «Текущем сервере», и в «Общем Трейд-чате» (раньше `trade_highlight`
+      // => рамка только в trade, в server-ленте пузырь был обычным).
       if (message.tradeHighlight === true) {
         // 0.9.59: чип «Трейд» убран — он повторял слово «трейд» в каждом
         // сообщении и спорил с золотой волной пузыря. Выделение видно по фону.
@@ -1572,11 +1575,12 @@ function showEnterBanner(payload) {
   void banner.offsetWidth;
   banner.classList.add('visible');
   if (enterBannerTimer) clearTimeout(enterBannerTimer);
+  // 0.9.63: плашка держится ровно 5 с (утверждено — было 5.6 с).
   enterBannerTimer = setTimeout(() => {
     banner.classList.remove('visible');
     setTimeout(() => { banner.hidden = true; }, 260);
     enterBannerTimer = null;
-  }, 5600);
+  }, 5000);
 }
 
 /* ===== 0.9.46: отдельное окно «Магазин Voxly» =============================
@@ -2519,6 +2523,12 @@ window.__voxlyTest = {
   feedFilter,
   tradeFilterState,
   setTradeIndex: (index) => { tradeIndex = index; },
+  // 0.9.63: визуальные прогоны Electron применяют серверный профиль магазина и
+  // выбор стиля ровно теми функциями, что вызывает «joined»/пикер, — без
+  // дублирования логики в тесте.
+  applyShopProfile,
+  applyFrameStyle,
+  applyTraderStatus,
   state: () => state
 };
 

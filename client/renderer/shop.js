@@ -162,12 +162,26 @@ const SERVER_ITEM_IDS = {
   'trade-highlight': 'trade_highlight'
 };
 
+// 0.9.63: клиентские id карточек, за которыми стоит серверный товар с другим
+// id. Нужны для itemById(): опрос каталога карточки берёт serverId из неё.
+const CARD_ITEMS_WITH_SERVER_ID = new Set(Object.keys(SERVER_ITEM_IDS));
+
 function serverItemId(id) {
+  // 0.9.63: карточка аддона хранит серверный id в `serverId` (shop-catalog.js),
+  // а карта ниже — только фолбэк для старых плоских каталогов. Без этого
+  // serverItemId('pet-slots') возвращал 'pet-slots' -> ITEM_NOT_FOUND.
+  // Опрашиваем ТОЛЬКО карточки-аддоны: если звать itemById(id) для уже
+  // серверного id, тот через serverItemId() уходит в бесконечную рекурсию.
+  const card = CARD_ITEMS_WITH_SERVER_ID.has(id) ? itemById(id, true) : null;
+  if (card && card.serverId) return String(card.serverId);
   return SERVER_ITEM_IDS[id] || id;
 }
 
-function itemById(id) {
-  const serverId = serverItemId(id);
+function itemById(id, resolved) {
+  // 0.9.63: `resolved === true` значит «id уже серверный» — повторно через
+  // serverItemId() его не пропускаем (иначе itemById <-> serverItemId
+  // зацикливались на аддонах pet-slots / bubble-styles / trade-highlight).
+  const serverId = resolved === true ? String(id) : serverItemId(id);
   if (remoteCatalog && Array.isArray(remoteCatalog.items)) {
     const found = remoteCatalog.items.find((item) => item.id === serverId);
     if (found) return found;
@@ -370,6 +384,18 @@ async function buyItem(itemId) {
     if (result && result.ok && result.profile) {
       shopProfile = result.profile;
       renderAll();
+      // 0.9.63: покупка TRADER меняет статус в шапке сразу. Ответ
+      // /api/shop/purchase отдаёт isTrader/vipUntil, а не trader-объект —
+      // раньше шапка оставалась «Базовый» до переоткрытия окна.
+      if (result.profile.isTrader) {
+        renderTraderStatus({
+          isTrader: true,
+          expiresAt: result.profile.vipUntil || null,
+          daysLeft: result.profile.vipUntil
+            ? Math.max(0, Math.ceil((new Date(result.profile.vipUntil).getTime() - Date.now()) / 86400000))
+            : 0
+        });
+      }
       setHint(`Покупка завершена: ${result.item && result.item.title ? result.item.title : itemId}.`, false);
     } else if (result) {
       if (result.profile) shopProfile = result.profile;

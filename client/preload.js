@@ -277,6 +277,36 @@ const shopReady = (async () => {
   return auth;
 })();
 
+/* 0.9.63: гибридный путь получения auth для витрины.
+   1) shop:bootstrap уже вернул непустой hwid → отдаём сразу, 0 мс.
+   2) auth пуст → ждём shop:sync от главного окна, резолвимся мгновенно на
+      первом непустом hwid, максимум SHOP_AUTH_WAIT_MS.
+   3) истёк таймаут → фолбэк localHwid() с ГРОМКИМ предупреждением: молчаливый
+      фолбэк опасен, при чужом HWID пользователь снова увидит «Баланс: 0 VC»
+      и не поймёт почему.
+   Раньше (0.9.62) при пустом auth был только повторный bootstrap — если main
+   ещё не получил sync, оба вызова возвращали {} и профиль читался как гость. */
+const SHOP_AUTH_WAIT_MS = 1800;
+
+function waitForShopSync(timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (auth) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      ipcRenderer.removeListener('shop:sync-auth', onSync);
+      resolve(auth || null);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    if (timer.unref) timer.unref();
+    const onSync = (_event, auth) => {
+      if (shopAuthUsable(auth)) finish(auth);
+    };
+    ipcRenderer.on('shop:sync-auth', onSync);
+  });
+}
+
 // 0.9.62: HWID устройства главного процесса. Тот же алгоритм, что в app.js
 // (`getHwid`) и в main.js — им подписан auth сокета. Нужен как фолбэк, когда
 // main ещё не получил shop:sync (окно магазина открыли раньше первого join).
@@ -296,6 +326,7 @@ contextBridge.exposeInMainWorld('shopAPI', {
   getState: () => ipcRenderer.invoke('shop:get-state'),
   // 0.9.50: auth (HWID/ник) для серверной идентичности VoxCoin.
   ready: async () => {
+    // 1) 0.9.63: bootstrap уже знает hwid → отдаём без задержки.
     let auth = await shopReady;
     if (shopAuthUsable(auth)) return auth;
     try {
@@ -305,7 +336,15 @@ contextBridge.exposeInMainWorld('shopAPI', {
     } catch (err) {
       console.error('[shop:bootstrap:retry]', err);
     }
-    // Последний рубеж: HWID устройства совпадает с auth сокета основного окна.
+    // 2) 0.9.63: ждём shop:sync от главного окна — резолв на первом непустом
+    //    hwid, но не дольше SHOP_AUTH_WAIT_MS.
+    const synced = await waitForShopSync(SHOP_AUTH_WAIT_MS);
+    if (shopAuthUsable(synced)) {
+      auth = { ...(auth || {}), ...synced };
+      return auth;
+    }
+    // 3) 0.9.63: таймаут — только теперь фолбэк, и обязательно громко.
+    console.warn('[shop:auth] sync timeout, fallback to localHwid');
     const fallback = { hwid: localHwid(), userId: '', username: '' };
     auth = { ...(auth || {}), ...fallback };
     return auth;

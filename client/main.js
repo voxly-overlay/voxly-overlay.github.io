@@ -1405,6 +1405,10 @@ const et = app.requestSingleInstanceLock();
     if (!payload || typeof payload !== 'object') return;
     if (payload.auth && typeof payload.auth === 'object' && (payload.auth.hwid || payload.auth.username)) {
       activeAuth = payload.auth;
+      // 0.9.63: окно магазина могло открыться раньше первого join, когда auth
+      // ещё пуст. Будим preload магазина — ready() резолвится сразу, без
+      // ожидания таймаута и без фолбэка на localHwid().
+      sendToShop('shop:sync-auth', activeAuth);
     }
     if (payload.trader !== undefined) {
       shopSnapshot.trader = payload.trader;
