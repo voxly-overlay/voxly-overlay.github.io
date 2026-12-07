@@ -26,7 +26,9 @@ const CODE_LENGTH = 6;
 const CODE_REGEX = /^VOX-[A-Z0-9]{6}$/;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // без 0/O и 1/I
 
-const QUALIFY_SECONDS = 900;            // 15 минут игры
+// 0.9.65: порог можно понизить для интеграционных тестов (REFERRAL_QUALIFY_SECONDS).
+// В проде переменная не задана → 15 минут.
+const QUALIFY_SECONDS = Math.max(1, Math.round(Number(process.env.REFERRAL_QUALIFY_SECONDS) || 900));
 const FRIEND_BONUS_MS = 12 * 60 * 60 * 1000;   // +12 ч приглашённому
 const REFERRER_REWARD_MS = 24 * 60 * 60 * 1000; // +24 ч пригласившему
 const FRIENDS_PER_REWARD = 3;
@@ -265,7 +267,20 @@ function addPlayTime({ hwid, seconds } = {}) {
   if (!deviceId) return { ok: false, code: 'NO_HWID', rewards: [] };
 
   const delta = Math.floor(Number(seconds));
-  if (!Number.isFinite(delta) || delta <= 0) return { ok: true, rewards: [], added: 0 };
+  if (!Number.isFinite(delta) || delta <= 0) {
+    // 0.9.65: отчёт без дельты (например, сервер зачёл 0 из-за клампа) всё
+    // равно возвращает текущий прогресс, чтобы клиент не терял поля.
+    const record = ensureRecord(deviceId);
+    persist();
+    return {
+      ok: true,
+      rewards: [],
+      added: 0,
+      playSeconds: record.playSeconds || 0,
+      requiredSeconds: QUALIFY_SECONDS,
+      qualified: record.qualified === true
+    };
+  }
 
   const record = ensureRecord(deviceId);
   if (!record.invitedBy || record.qualified) {

@@ -264,7 +264,8 @@ async function runIntegrationTests() {
       ADMIN_PASSWORD,
       TRADER_KEYS_FILE: liveFile,
       SHOP_DATA_FILE: tmpFile('trader-shop'),
-      VALUES_DISABLE_REMOTE: '1'
+      VALUES_DISABLE_REMOTE: '1',
+      MODERATION_FILE: tmpFile('trader-moderation')
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });

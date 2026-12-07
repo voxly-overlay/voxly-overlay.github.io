@@ -1420,6 +1420,42 @@ const et = app.requestSingleInstanceLock();
     }
   }),
   ipcMain.handle('shop:bootstrap', () => ({ auth: activeAuth })),
+  // 0.9.67: /api/* магазина через node в главном процессе. Часть пользователей
+  // получает от туннеля Tuna HTML-заглушку «Требуется подтверждение» даже на
+  // fetch из окна С tuna-skip-browser-warning; node-запрос заглушку не ловит.
+  ipcMain.handle('shop:proxy', async (_e, request) => {
+    const req = request && typeof request === 'object' ? request : {};
+    let target;
+    try { target = new URL(String(req.url || '')); } catch (_) { return { ok: false, status: 0, reason: 'proxy_bad_url' }; }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+      return { ok: false, status: 0, reason: 'proxy_bad_url' };
+    }
+    const headers = { accept: '*/*' };
+    const src = req.headers && typeof req.headers === 'object' ? req.headers : {};
+    for (const [key, value] of Object.entries(src)) {
+      const lower = String(key).toLowerCase();
+      if (value != null) headers[lower] = String(value);
+    }
+    headers['tuna-skip-browser-warning'] = '1';
+    const method = String(req.method || 'GET').toUpperCase();
+    const init = { method, headers };
+    if (req.body != null && method !== 'GET' && method !== 'HEAD') init.body = String(req.body);
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      const response = await fetch(target.toString(), { ...init, signal: controller.signal });
+      clearTimeout(timer);
+      const body = await response.text();
+      return {
+        ok: true,
+        status: response.status,
+        ctype: response.headers.get('content-type') || '',
+        body
+      };
+    } catch (err) {
+      return { ok: false, status: 0, reason: String((err && err.message) || err) };
+    }
+  }),
   ipcMain.handle('shop:get-state', () => ({
     trader: shopSnapshot.trader,
     referral: shopSnapshot.referral

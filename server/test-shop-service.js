@@ -315,6 +315,23 @@ check('state survives a reload from disk', () => {
   assert.strictEqual(shop.listCodes('activated').length, 1, 'code state persisted');
 });
 
+/* 0.9.64: окно магазина без hwid (auth ещё не дошёл) не должно показывать
+   0 VC, если профиль того же игрока существует под hwid-ключом. */
+check('getProfile falls back to the same profile by nick/userId (no 0 VC)', () => {
+  fresh();
+  shop.ensureUser({ hwid: 'hwid-fallback', userId: '777001', username: 'FallGuy', displayName: 'FallGuy' });
+  const code = shop.generateCodes({ amountVc: 1000, count: 1 }).codes[0].code;
+  shop.redeemCode({ code, identity: { hwid: 'hwid-fallback', username: 'FallGuy' } });
+  const usersBefore = shop.listUsers('').length;
+
+  assert.strictEqual(shop.getProfile({ username: 'FallGuy' }).balanceVc, 1000, 'nick-only read finds the profile');
+  assert.strictEqual(shop.getProfile({ userId: '777001' }).balanceVc, 1000, 'userId-only read finds the profile');
+  assert.strictEqual(shop.getProfile({ hwid: 'other-hwid', username: 'FallGuy' }).balanceVc, 1000, 'wrong hwid + right nick still finds it');
+  assert.strictEqual(shop.getProfile({}).balanceVc, 0, 'anonymous stays a guest');
+  assert.strictEqual(shop.getProfile({ username: 'nobody-xyz' }).balanceVc, 0, 'unknown nick stays a guest');
+  assert.strictEqual(shop.listUsers('').length, usersBefore, 'fallback must not create a duplicate profile');
+});
+
 /* ===== 5. Стыковка со стилями и VIP ====================================== */
 
 check('frameStyles: exclusive styles resolve only with the purchase', () => {

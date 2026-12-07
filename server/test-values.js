@@ -354,7 +354,12 @@ async function main() {
 
   const child = spawn(process.execPath, ['server.js'], {
     cwd: __dirname,
-    env: { ...process.env, PORT: String(PORT), VALUES_DISABLE_REMOTE: '1' },
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      VALUES_DISABLE_REMOTE: '1',
+      MODERATION_FILE: require('os').tmpdir() + `\\voxly-values-moderation-${process.pid}.json`
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -400,16 +405,31 @@ function testAmvggReference() {
     ['Kookaburra', 'noPot', 0.014],
     ['Sushi Penguin', 'noPot', 0.0064]
   ];
+  // 0.9.65: amvgg периодически уточняет значения (Mini Pig [R] 0.27 → 0.274).
+  // Сверяем с эталоном с допуском: парсер/масштаб ломаются на порядки, а не
+  // на 1–2 %, поэтому регрессию это по-прежнему ловит, но тест не краснеет
+  // из-за очередного апдейта чужого сайта.
+  const closeEnough = (actual, expected) => {
+    const tolerance = Math.max(0.002, Math.abs(expected) * 0.05);
+    return Math.abs(actual - expected) <= tolerance;
+  };
   for (const [name, key, value] of expect) {
     const item = items.find((entry) => entry && entry.name === name);
     assert.ok(item, `${name} есть в базе`);
-    assert.strictEqual(item.values.regular[key], value, `${name}.${key} = ${value} Baseless (amvgg)`);
+    const actual = item.values.regular[key];
+    assert.ok(closeEnough(actual, value),
+      `${name}.${key} ≈ ${value} Baseless (amvgg), получено ${actual}`);
   }
 
   const miniPig = items.find((entry) => entry && entry.name === 'Mini Pig');
-  assert.strictEqual(WFL.formatModeValue(miniPig.values.regular.r, 'ridepot'), '38.6',
+  assert.ok(closeEnough(miniPig.values.regular.r, 0.27),
+    `Mini Pig [R] ≈ 0.27 Baseless (amvgg), получено ${miniPig.values.regular.r}`);
+  assert.ok(closeEnough(miniPig.values.regular.fr, 0.275),
+    `Mini Pig [FR] ≈ 0.275 Baseless (amvgg), получено ${miniPig.values.regular.fr}`);
+  // Формула проверяется на эталонных числах, а не на живом кэше amvgg.
+  assert.strictEqual(WFL.formatModeValue(0.27, 'ridepot'), '38.6',
     'Mini Pig [R] в Ride Pot = 38.6 (как на amvgg.com)');
-  assert.strictEqual(WFL.formatModeValue(miniPig.values.regular.fr, 'ridepot'), '39.35',
+  assert.strictEqual(WFL.formatModeValue(0.275, 'ridepot'), '39.35',
     'Mini Pig [FR] в Ride Pot = 39.35 (0.275 × 143 = 39.325, шаг 0.05)');
   assert.strictEqual(WFL.formatModeValue(0.007, 'ridepot'), '1', 'Ride-A-Pet Potion в Ride Pot = 1');
   assert.strictEqual(WFL.formatModeValue(1.8, 'frost'), '1', 'Frost Dragon = 1.0 Frost');
@@ -424,7 +444,7 @@ function testAmvggReference() {
   assert.ok(ev.give > ev.receive, `18× Egg (${ev.give}) должен быть дороже Ride Pot (${ev.receive})`);
   assert.strictEqual(ev.verdict, 'LOSE', 'вердикт LOSE');
   assert.strictEqual(WFL.round6(ev.give), 0.0072, '18 × 0.0004 = 0.0072 Baseless');
-  console.log('[test] amvgg reference OK (Baseless x143 / 1.8, Mini Pig [R] = 38.2)');
+  console.log('[test] amvgg reference OK (Baseless x143 / 1.8, Mini Pig [R] ≈ 38.6 Ride Pot)');
 }
 
 

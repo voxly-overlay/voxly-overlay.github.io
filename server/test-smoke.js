@@ -204,11 +204,12 @@ async function main() {
       PORT: String(PORT),
       // 0.9.6: полная изоляция данных прогона. REPORTS_FILE/REPORT_STATS_FILE
       // уводят жалобы, REFERRALS_FILE — рефералы; без этого тест писал в живые
-      // файлы рядом с :3000. Баны/муты/история чата живут в памяти процесса.
+      // файлы рядом с :3000. MODERATION_FILE (0.9.65) уводит баны/муты с диска.
       REPORTS_FILE: path.join(os.tmpdir(), `voxly-smoke-reports-${process.pid}.json`),
       REPORT_STATS_FILE: path.join(os.tmpdir(), `voxly-smoke-report-stats-${process.pid}.json`),
       REFERRALS_FILE: path.join(os.tmpdir(), `voxly-smoke-referrals-${process.pid}.json`),
-      SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-smoke-shop-${process.pid}.json`)
+      SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-smoke-shop-${process.pid}.json`),
+      MODERATION_FILE: path.join(os.tmpdir(), `voxly-smoke-moderation-${process.pid}.json`)
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });

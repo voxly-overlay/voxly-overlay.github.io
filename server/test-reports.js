@@ -728,6 +728,7 @@ async function main() {
       REPORTS_FILE,
       REPORT_STATS_FILE: STATS_FILE,
       SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-reports-shop-${process.pid}.json`),
+      MODERATION_FILE: path.join(os.tmpdir(), `voxly-reports-moderation-${process.pid}.json`),
       VALUES_DISABLE_REMOTE: '1',
       NODE_ENV: 'test'
     },

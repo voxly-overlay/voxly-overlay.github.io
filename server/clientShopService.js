@@ -367,13 +367,45 @@ function guestProfile() {
   return profileForClient(null);
 }
 
+/**
+ * 0.9.64: поиск существующего профиля по «слабым» признакам, когда hwid не дошёл.
+ * Раньше `GET /api/shop/profile` без hwid, но с ником/userId, отдавал пустого
+ * гостя (balanceVc 0) — окно магазина показывало «Баланс: 0 VC», хотя
+ * профиль существовал. Теперь ник/userId — фолбэк ТОЛЬКО на чтение: новый
+ * профиль по ним не создаётся, чтобы не плодить дубли.
+ */
+function findProfileByWeakIdentity(source) {
+  const uid = String(source.userId || '').trim();
+  if (uid) {
+    const direct = state.users.get(`uid:${uid}`);
+    if (direct) return direct;
+    for (const profile of state.users.values()) {
+      if (profile.userId && String(profile.userId) === uid) return profile;
+    }
+  }
+  const nick = String(source.username || source.displayName || '').trim().toLowerCase();
+  if (nick) {
+    const direct = state.users.get(`name:${nick}`);
+    if (direct) return direct;
+    for (const profile of state.users.values()) {
+      const pn = String(profile.username || profile.displayName || '').trim().toLowerCase();
+      if (pn && pn === nick) return profile;
+    }
+  }
+  return null;
+}
+
 /** Профиль из памяти БЕЗ создания записи (GET /api/shop/profile). */
 function getProfile(rawIdentity) {
   ensureLoaded();
   const ident = userKeyOf(rawIdentity);
   if (!ident) return guestProfile();
   const profile = state.users.get(ident.key);
-  return profileForClient(profile || null);
+  if (profile) return profileForClient(profile);
+  // 0.9.64: точного ключа нет — пробуем найти тот же профиль по нику/userId.
+  const source = rawIdentity && typeof rawIdentity === 'object' ? rawIdentity : {};
+  const weak = findProfileByWeakIdentity(source);
+  return profileForClient(weak || null);
 }
 
 /** Создание/обновление записи при подключении к чату (startup: 0 VC). */

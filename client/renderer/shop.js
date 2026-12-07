@@ -107,8 +107,21 @@ async function shopFetch(path, options, postBody, withQuery) {
   if (!url) throw new Error('server url missing');
   // 0.9.62: тело POST собирается ПОСЛЕ ready(), с уже известным hwid.
   const init = postBody ? { ...options, body: JSON.stringify({ ...ident, ...postBody }) } : options;
-  const response = await fetch(`${url}${urlPath}`, init);
-  const data = await response.json().catch(() => ({}));
+  // 0.9.67: app.fetch падает на заглушке Tuna → preload повторяет запрос через
+  // node в главном процессе и отдаёт { ok, status, ctype, body } с JSON-строкой.
+  const result = window.shopAPI && typeof window.shopAPI.apiFetch === 'function'
+    ? await window.shopAPI.apiFetch(`${url}${urlPath}`, init)
+    : await (async () => {
+      const response = await fetch(`${url}${urlPath}`, init);
+      // Response настоящего fetch умеет .text(); тестовые моки отдают .json().
+      const text = typeof response.text === 'function' ? await response.text() : JSON.stringify(await response.json());
+      return { ok: response.ok, status: response.status, body: text };
+    })();
+  if (!result || result.reason) {
+    throw new Error(`NETWORK: ${(result && result.reason) || 'fetch failed'}`);
+  }
+  let data = {};
+  try { data = JSON.parse(result.body); } catch (_) { data = {}; }
   return data && typeof data === 'object' ? data : {};
 }
 
@@ -373,6 +386,21 @@ async function refreshProfile() {
   } catch (err) {
     console.error('[shop:profile]', err);
   }
+}
+
+/**
+ * 0.9.66: окно открыли раньше первого join. preload тогда отдал пустой auth,
+ * профиль получился гостевым (0 VC), а следующий shop:sync уже никто не
+ * слушал — баланс оставался нулевым до закрытия окна. Теперь главный процесс
+ * присылает поздний hwid/ник, а здесь мы сразу перечитываем профиль.
+ */
+function watchShopAuth() {
+  if (!window.shopAPI || typeof window.shopAPI.onShopAuth !== 'function') return;
+  window.shopAPI.onShopAuth((auth) => {
+    if (!auth || typeof auth !== 'object') return;
+    window.__voxlyShopAuth = auth;
+    refreshProfile();
+  });
 }
 
 async function buyItem(itemId) {
@@ -643,6 +671,9 @@ window.__voxlyShopState = () => ({ profile: shopProfile });
   guard('loadState', loadState);
 
   // 3a) 0.9.50: серверные каталог/профиль (цены, баланс VC, купленное).
+  // 0.9.66: подписка на поздний auth — ДО первого refreshProfile, иначе
+  // окно, открытое до join, остаётся гостем с «Баланс: 0 VC».
+  guard('watchShopAuth', watchShopAuth);
   guard('refreshCatalog', () => { refreshCatalog(); });
   guard('refreshProfile', () => { refreshProfile(); });
 

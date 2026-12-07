@@ -55,8 +55,14 @@ assert.strictEqual(WFL.formatModeValue(0.0004 * 18, 'ridepot'), '1.05',
 
 // Эталонные петы с живого amvgg.com (2026-12-04).
 const byName = (n) => db.items.find((i) => i.name === n);
-assert.strictEqual(WFL.formatModeValue(WFL.itemValue(byName('Mini Pig'), 'regular', 'r'), 'ridepot'), '38.6',
-  'Mini Pig [R] = 38.6 Ride Pot (live 0.27 Baseless × 143 = 38.61 → шаг 0.05)');
+// 0.9.65: amvgg уточняет значения (Mini Pig [R] 0.27 → 0.274), поэтому
+// живой снимок сверяем с эталоном с допуском, а саму формулу — на
+// фиксированных числах (0.27 → 38.6 Ride Pot).
+const miniPigR = WFL.itemValue(byName('Mini Pig'), 'regular', 'r');
+assert.ok(Math.abs(miniPigR - 0.27) <= 0.01,
+  `Mini Pig [R] ≈ 0.27 Baseless (amvgg), получено ${miniPigR}`);
+assert.strictEqual(WFL.formatModeValue(0.27, 'ridepot'), '38.6',
+  'эталон: 0.27 Baseless × 143 = 38.61 → шаг 0.05 = 38.6 Ride Pot');
 assert.strictEqual(WFL.formatModeValue(WFL.itemValue(byName('Pelican'), 'regular', 'noPot'), 'ridepot'), '25.05',
   'Pelican [No Pot] = 25.05 Ride Pot');
 assert.strictEqual(WFL.formatModeValue(WFL.itemValue(byName('Cow'), 'regular', 'noPot'), 'ridepot'), '31.1',

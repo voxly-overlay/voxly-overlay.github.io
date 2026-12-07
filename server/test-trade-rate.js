@@ -123,7 +123,8 @@ async function main() {
       REPORTS_FILE: path.join(os.tmpdir(), `voxly-trade-rate-reports-${process.pid}.json`),
       REPORT_STATS_FILE: path.join(os.tmpdir(), `voxly-trade-rate-stats-${process.pid}.json`),
       REFERRALS_FILE: path.join(os.tmpdir(), `voxly-trade-rate-refs-${process.pid}.json`),
-      SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-trade-rate-shop-${process.pid}.json`)
+      SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-trade-rate-shop-${process.pid}.json`),
+      MODERATION_FILE: path.join(os.tmpdir(), `voxly-trade-rate-moderation-${process.pid}.json`)
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });

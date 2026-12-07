@@ -137,6 +137,7 @@ function waitForPort(ms) {
       const body = document.querySelector('.shop-body');
       const shell = document.querySelector('.shop-shell');
       const cards = [...document.querySelectorAll('#shopAddonsGrid .shop-addon-card')];
+      const grid = document.querySelector('#shopAddonsGrid');
       const descs = cards.map((c) => c.querySelector('.shop-addon-desc'));
       const prices = cards.map((c) => c.querySelector('.shop-addon-price'));
       const actions = cards.map((c) => c.querySelector('.shop-addon-actions'));
@@ -148,6 +149,16 @@ function waitForPort(ms) {
         body: body ? { sh: body.scrollHeight, ch: body.clientHeight } : null,
         shell: shell ? { sh: shell.scrollHeight, ch: shell.clientHeight } : null,
         addonBottom: Math.round(low(cards)),
+        /* 0.9.64: горизонтальные габариты карточек. Обрезка слева (карточка
+           уезжает за левый край окна) не видна ни по высоте, ни по скроллу
+           вертикали — раньше её не ловил ни один тест. */
+        addonBoxes: cards.map(box),
+        addonRowLeft: Math.round(Math.min(...cards.map((c) => c.getBoundingClientRect().left))),
+        addonRowRight: Math.round(Math.max(...cards.map((c) => c.getBoundingClientRect().right))),
+        addonGridLeft: grid ? Math.round(grid.getBoundingClientRect().left) : null,
+        addonGridScrollW: grid ? grid.scrollWidth : null,
+        addonGridClientW: grid ? grid.clientWidth : null,
+        viewportW: innerWidth,
         priceBottom: Math.round(low(prices)),
         priceTop: Math.round(lowTop(prices)),
         actsBottom: Math.round(low(actions)),
@@ -317,6 +328,20 @@ function waitForPort(ms) {
     JSON.stringify({ addonBottom: board.addonBottom, referralTop: board.referral ? board.referral.top : null }));
   const descTexts = Array.isArray(board.descs) ? board.descs : [];
   check('3 addon descriptions are present', descTexts.length === 3, JSON.stringify(descTexts));
+  /* 0.9.64: ни одна карточка аддона не смеет выходить за окно по горизонтали.
+     Обрезка слева (отрицательный left) — регрессия, которую не ловили высотные тесты. */
+  const addonBoxes = Array.isArray(board.addonBoxes) ? board.addonBoxes : [];
+  check('all 3 addon cards fit horizontally inside the window (left >= 0, right <= vw)',
+    addonBoxes.length === 3
+      && addonBoxes.every((b) => b.left >= 0 && b.right <= board.viewportW)
+      && board.addonRowRight <= board.viewportW,
+    JSON.stringify({ boxes: addonBoxes, vw: board.viewportW, rowRight: board.addonRowRight }));
+  check('addon row starts flush with the shop padding (no negative offset)',
+    Number.isFinite(board.addonRowLeft) && board.addonRowLeft >= 8,
+    JSON.stringify({ rowLeft: board.addonRowLeft, gridLeft: board.addonGridLeft }));
+  check('addons grid does not overflow its own box horizontally',
+    board.addonGridScrollW === null || board.addonGridScrollW <= board.addonGridClientW + 1,
+    JSON.stringify({ scrollW: board.addonGridScrollW, clientW: board.addonGridClientW }));
   check('trade_highlight (990 VC) copy mentions the rainbow frame, not 4 styles',
     /радужн/i.test(descTexts[2] || '') && !/Sakura Drift|Cyber Glitch|Solar Sovereign|Shadow Vortex/.test(descTexts[2] || ''),
     JSON.stringify(descTexts[2]));

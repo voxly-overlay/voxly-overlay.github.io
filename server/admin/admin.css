@@ -219,16 +219,21 @@ button {
   padding: 22px 22px 48px;
 }
 
+/* 0.9.65: topbar остаётся на месте при длинном скролле админки. */
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 14px 18px;
   background: var(--panel);
+  backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  margin-bottom: 18px;
+  margin-bottom: 12px;
 }
 
 .topbar-right {
@@ -268,23 +273,81 @@ button {
   box-shadow: 0 0 8px rgba(239, 68, 68, 0.8);
 }
 
+/* 0.9.65: навигация по разделам админки + отступ при якорном скролле,
+   чтобы sticky-topbar не закрывал заголовок секции. */
+.sidenav {
+  position: sticky;
+  top: 76px;
+  z-index: 15;
+  margin-bottom: 16px;
+}
+
+.sidenav-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.sidenav-link {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.sidenav-link:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sidenav-link.active {
+  color: var(--gold);
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+html { scroll-behavior: smooth; }
+
+#section-reports,
+#section-keys,
+#section-vc,
+#section-updates {
+  scroll-margin-top: 132px;
+}
+
+/* Прокрутку при prefers-reduced-motion выключаем (доступность). */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
 /* ===== Stats ============================================================== */
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
 }
 
 .stat-card {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px 18px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   position: relative;
   overflow: hidden;
 }
@@ -305,7 +368,7 @@ button {
 }
 
 .stat-value {
-  font-size: 30px;
+  font-size: 24px;
   font-weight: 800;
   line-height: 1.1;
 }
@@ -328,19 +391,79 @@ button {
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 18px;
-  margin-bottom: 18px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
 }
 
 .panel h2 {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .panel-sub {
   font-size: 12px;
   color: var(--muted);
-  margin-top: 4px;
+  margin-top: 2px;
+}
+
+/* ===== 0.9.65: сворачиваемые панели (компактность) ====================== */
+
+.panel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 0;
+  cursor: pointer;
+}
+
+.panel-toggle::before {
+  content: '▾';
+  display: inline-block;
+  font-size: 11px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.panel.collapsed > .panel-toggle::before {
+  transform: rotate(-90deg);
+}
+
+/* В свернутой панели остаётся только заголовок-кнопка. */
+.panel.collapsed > :not(.panel-toggle) {
+  display: none !important;
+}
+
+.panel.collapsed {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-toggle::before { transition: none; }
+}
+
+/* ===== 0.9.65: плотный layout на широких экранах ======================== */
+
+@media (min-width: 1280px) {
+  .stats {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  .stat-card {
+    padding: 12px 14px;
+  }
+
+  .stat-value {
+    font-size: 24px;
+  }
 }
 
 .updates-panel .keys-head {
@@ -642,6 +765,22 @@ tbody tr:hover {
 
   .topbar {
     flex-wrap: wrap;
+  }
+
+  .sidenav {
+    top: 108px;
+    overflow-x: auto;
+  }
+
+  .sidenav-list {
+    flex-wrap: nowrap;
+  }
+
+  #section-reports,
+  #section-keys,
+  #section-vc,
+  #section-updates {
+    scroll-margin-top: 168px;
   }
 
   .keys-head input[type='search'] {
@@ -1032,3 +1171,51 @@ tbody tr:hover {
 .vc-quick-info .online { color: #34d399; font-weight: 600; }
 .vc-quick-info .balance { color: var(--gold); font-variant-numeric: tabular-nums; }
 .vc-quick-info .upgrades { color: #a5b4fc; }
+
+/* 0.9.65: отступ блока кодов VoxCoin без inline-стиля (CSP style-src 'self'). */
+.vc-codes-head {
+  margin-top: 14px;
+}
+
+/* ===== 0.9.65: «Кто сейчас онлайн» ====================================== */
+
+.stat-card[title] { cursor: pointer; }
+.stat-card[title]:hover { border-color: var(--border-strong); }
+.stat-link { color: var(--gold); }
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(3, 4, 7, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.modal {
+  width: 100%;
+  max-width: 760px;
+  max-height: 80vh;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.modal-head h2 { font-size: 15px; font-weight: 700; }
+.modal .table-wrap { margin-top: 10px; }
+.online-flag { font-size: 11px; color: var(--gold); font-weight: 600; }
+.online-time { font-size: 11px; color: var(--muted); white-space: nowrap; }

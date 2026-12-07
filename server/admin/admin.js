@@ -730,6 +730,10 @@ async function refresh() {
 
     $('serverPill').classList.remove('offline');
     $('serverPillText').textContent = 'Сервер онлайн';
+
+    // Если открыта модалка «Кто онлайн» — держим список свежим вместе со статистикой.
+    const onlineModal = $('onlineModal');
+    if (onlineModal && !onlineModal.hidden) refreshOnline().catch(() => {});
   } catch (err) {
     if (err.message === 'unauthorized') return;
     $('serverPill').classList.add('offline');
@@ -848,6 +852,87 @@ async function handleCopyAll() {
   showToast(copied ? 'Все ключи скопированы.' : 'Не удалось скопировать ключи.');
 }
 
+/* ===== 0.9.65: «Кто сейчас онлайн» ======================================= */
+
+function formatOnlineFor(seconds) {
+  const total = Math.max(0, Number(seconds) || 0);
+  if (total < 60) return `${total} с`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes} мин`;
+  const hours = Math.floor(minutes / 60);
+  const restMinutes = minutes % 60;
+  return restMinutes ? `${hours} ч ${restMinutes} мин` : `${hours} ч`;
+}
+
+function renderOnline(data) {
+  const body = $('onlineBody');
+  if (!body) return;
+  const rows = (data && Array.isArray(data.users)) ? data.users : [];
+  body.textContent = '';
+
+  const summary = $('onlineSummary');
+  if (summary) {
+    const sessions = data && typeof data.sessions === 'number' ? data.sessions : rows.length;
+    summary.textContent = `Уникальных игроков: ${rows.length} · сокетов (чат + магазин): ${sessions}`;
+  }
+  const empty = $('onlineEmpty');
+  if (empty) empty.hidden = rows.length > 0;
+
+  for (const row of rows) {
+    const tr = el('tr');
+    tr.appendChild(el('td', '', row.username || '—'));
+
+    const hwidTd = el('td');
+    hwidTd.appendChild(el('span', 'mono', row.hwidMasked || '—'));
+    tr.appendChild(hwidTd);
+
+    tr.appendChild(el('td', row.isTrader ? 'vc-trader yes' : 'vc-trader', row.isTrader ? 'VIP' : '—'));
+    tr.appendChild(el('td', 'mono', row.frameStyle || 'default'));
+    tr.appendChild(el('td', 'mono', `${row.placeId || '—'}/${row.jobId || '—'}`));
+    tr.appendChild(el('td', 'online-time', formatOnlineFor(row.onlineForSec)));
+    body.appendChild(tr);
+  }
+}
+
+async function refreshOnline() {
+  const data = await api('/api/admin/online').catch(() => null);
+  if (data && data.ok) renderOnline(data);
+  return data;
+}
+
+async function openOnlineModal() {
+  const modal = $('onlineModal');
+  if (!modal) return;
+  modal.hidden = false;
+  $('btnOnlineClose').focus();
+  try {
+    await refreshOnline();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function closeOnlineModal() {
+  const modal = $('onlineModal');
+  if (modal) modal.hidden = true;
+}
+
+function bindOnlineUi() {
+  const card = $('statOnlineCard');
+  if (card) card.addEventListener('click', () => { openOnlineModal(); });
+  const close = $('btnOnlineClose');
+  if (close) close.addEventListener('click', closeOnlineModal);
+  const modal = $('onlineModal');
+  if (modal) {
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) closeOnlineModal();
+    });
+  }
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeOnlineModal();
+  });
+}
+
 /* ===== Polling ============================================================ */
 
 function startPolling() {
@@ -865,6 +950,128 @@ function stopPolling() {
 }
 
 /* ===== Init =============================================================== */
+
+/* ===== 0.9.65: навигация по разделам (якоря + подсветка активного) ======= */
+
+function navLinks() {
+  return Array.from(document.querySelectorAll('.sidenav-link'));
+}
+
+function highlightNav(id) {
+  const target = id ? `#${id}` : '';
+  for (const link of navLinks()) {
+    const active = target && link.getAttribute('href') === target;
+    link.classList.toggle('active', Boolean(active));
+  }
+}
+
+/** Раздел, заголовок которого ближе всего к sticky-панели навигации. */
+function currentSectionId() {
+  const sections = ['section-reports', 'section-keys', 'section-vc', 'section-updates']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  if (!sections.length) return '';
+  const probe = 150; // примерно высота topbar + sidenav
+  let best = sections[0].id;
+  for (const section of sections) {
+    const top = section.getBoundingClientRect().top;
+    if (top - probe <= 0) best = section.id;
+    else break;
+  }
+  return best;
+}
+
+function bindSidenav() {
+  const nav = $('sidenav');
+  if (!nav) return;
+  let framePending = false;
+  const onScroll = () => {
+    if (framePending) return;
+    framePending = true;
+    requestAnimationFrame(() => {
+      framePending = false;
+      highlightNav(currentSectionId());
+    });
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  nav.addEventListener('click', (event) => {
+    const link = event.target.closest('.sidenav-link');
+    if (link) highlightNav(link.getAttribute('href'));
+  });
+  highlightNav(currentSectionId());
+}
+
+/* ===== 0.9.65: сворачиваемые панели (компактность) ======================== */
+
+const COLLAPSE_KEY = 'voxly:admin-collapsed';
+
+function readCollapsed() {
+  try {
+    const raw = localStorage.getItem(COLLAPSE_KEY);
+    return raw ? new Set(JSON.parse(raw).filter((v) => typeof v === 'string')) : new Set();
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function writeCollapsed(set) {
+  try {
+    localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...set]));
+  } catch (_) {
+    /* localStorage может быть недоступен — просто не запоминаем */
+  }
+}
+
+function panelSections() {
+  const all = new Set();
+  for (const node of document.querySelectorAll('.sidenav-link')) {
+    const href = node.getAttribute('href') || '';
+    if (href.startsWith('#')) all.add(href.slice(1));
+  }
+  return [...document.querySelectorAll('section[data-collapse-id]')];
+}
+
+function setPanelCollapsed(section, collapsed, persist = true) {
+  if (!section) return;
+  section.classList.toggle('collapsed', collapsed);
+  const toggle = section.querySelector('.panel-toggle');
+  if (toggle) toggle.setAttribute('aria-expanded', String(!collapsed));
+  if (persist) {
+    const id = section.getAttribute('data-collapse-id');
+    const set = readCollapsed();
+    if (collapsed) set.add(id); else set.delete(id);
+    writeCollapsed(set);
+  }
+}
+
+function bindCollapsible() {
+  const stored = readCollapsed();
+  for (const section of panelSections()) {
+    const id = section.getAttribute('data-collapse-id');
+    if (stored.has(id)) setPanelCollapsed(section, true, false);
+    const toggle = section.querySelector('.panel-toggle');
+    if (!toggle) continue;
+    toggle.addEventListener('click', () => {
+      setPanelCollapsed(section, !section.classList.contains('collapsed'));
+    });
+  }
+
+  const collapseAll = (collapsed) => {
+    for (const section of panelSections()) setPanelCollapsed(section, collapsed, false);
+    const set = readCollapsed();
+    if (collapsed) {
+      for (const section of panelSections()) set.add(section.getAttribute('data-collapse-id'));
+      writeCollapsed(set);
+    } else {
+      writeCollapsed(new Set());
+    }
+  };
+
+  const collapseBtn = $('btnCollapseAll');
+  const expandBtn = $('btnExpandAll');
+  if (collapseBtn) collapseBtn.addEventListener('click', () => collapseAll(true));
+  if (expandBtn) expandBtn.addEventListener('click', () => collapseAll(false));
+}
 
 function bindUi() {
   $('loginForm').addEventListener('submit', handleLogin);
@@ -904,6 +1111,9 @@ function waitForDesktopToken(maxMs) {
 
 async function init() {
   bindUi();
+  bindSidenav();
+  bindOnlineUi();
+  bindCollapsible();
 
   if (!state.token) {
     if (window.voxlyDesktopToken) {
@@ -922,7 +1132,8 @@ async function init() {
   loadVoxCoin();
 }
 
-init();
+/* 0.9.65: init() вызывается в конце файла — после объявления vcState (TDZ:
+   loadVoxCoin() читает vcState.bound, а const инициализируется позже). */
 /* ===== 0.9.50: VoxCoin (VC) — коды, пользователи, витрина, журнал =========== */
 
 const vcState = {
@@ -1563,3 +1774,7 @@ window.VoxlyAdminShop = {
   boot: loadVoxCoin,
   refresh: vcLoadAll
 };
+
+// 0.9.65: запуск в конце файла — vcState и все объявленные ниже функции уже
+// инициализированы (раньше init() падал в TDZ: vcState объявлялся после).
+init();

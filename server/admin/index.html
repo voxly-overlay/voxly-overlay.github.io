@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -40,16 +40,27 @@
       </div>
       <div class="topbar-right">
         <span class="pill" id="serverPill"><span class="dot"></span><span id="serverPillText">Сервер онлайн</span></span>
+        <button type="button" class="ghost small" id="btnCollapseAll" title="Свернуть все панели">Свернуть всё</button>
+        <button type="button" class="ghost small" id="btnExpandAll" title="Развернуть все панели">Развернуть всё</button>
         <button type="button" class="ghost" id="btnLogout">Выйти</button>
       </div>
     </header>
 
+    <nav class="sidenav" id="sidenav" aria-label="Разделы админки">
+      <ul class="sidenav-list">
+        <li><a href="#section-reports" class="sidenav-link" data-section="reports">🚩 Жалобы</a></li>
+        <li><a href="#section-keys" class="sidenav-link" data-section="keys">🔑 Ключи</a></li>
+        <li><a href="#section-vc" class="sidenav-link" data-section="vc">💰 VoxCoin</a></li>
+        <li><a href="#section-updates" class="sidenav-link" data-section="updates">📦 Обновления</a></li>
+      </ul>
+    </nav>
+
     <main>
       <section class="stats">
-        <article class="stat-card">
+        <article class="stat-card" id="statOnlineCard" title="Нажмите, чтобы увидеть список онлайн-игроков">
           <span class="stat-label">Онлайн сейчас</span>
           <strong class="stat-value" id="statOnline">—</strong>
-          <span class="stat-sub">игроков в чате</span>
+          <span class="stat-sub">игроков в чате · <span class="stat-link">кто это →</span></span>
         </article>
         <article class="stat-card accent">
           <span class="stat-label">Активных TRADER</span>
@@ -78,9 +89,9 @@
         </article>
       </section>
 
-      <section class="panel reports-panel">
+      <section data-collapse-id="reports" class="panel reports-panel" id="section-reports">
+        <button type="button" class="panel-toggle" aria-expanded="true">🚩 Жалобы игроков</button>
         <div class="keys-head">
-          <h2>🚩 Жалобы игроков</h2>
           <div class="reports-head-actions">
             <span class="pill" id="reportsPill">открытых: 0</span>
             <button type="button" class="ghost small" id="btnClearClosed">Очистить закрытые</button>
@@ -94,9 +105,9 @@
         <p class="empty" id="reportsEmpty" hidden>Жалоб пока нет.</p>
       </section>
 
-      <section class="panel">
+      <section data-collapse-id="referrals" class="panel" id="referrals">
+        <button type="button" class="panel-toggle" aria-expanded="true">Рефералы «Пригласи друга»</button>
         <div class="keys-head">
-          <h2>Рефералы «Пригласи друга»</h2>
           <span class="dim" id="referralTotals"></span>
         </div>
         <div class="table-wrap">
@@ -116,9 +127,9 @@
         </div>
       </section>
 
-      <section class="panel updates-panel">
+      <section data-collapse-id="updates" class="panel updates-panel" id="section-updates">
+        <button type="button" class="panel-toggle" aria-expanded="true">Обновления клиента</button>
         <div class="keys-head">
-          <h2>Обновления клиента</h2>
           <button type="button" class="ghost small" id="btnRefreshUpdates">Перезагрузить список</button>
         </div>
         <div class="update-meta">
@@ -133,8 +144,8 @@
         <ul class="update-files" id="updateFiles"></ul>
       </section>
 
-      <section class="panel">
-        <h2>Генератор ключей</h2>
+      <section data-collapse-id="keys" class="panel" id="section-keys">
+        <button type="button" class="panel-toggle" aria-expanded="true">Генератор ключей</button>
         <p class="panel-sub">Ключи выдаются покупателям на FunPay. Формат: <code>VOXLY-XXXX-XXXX-XXXX</code>.</p>
         <div class="generator-row">
           <label class="control">
@@ -166,9 +177,9 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section data-collapse-id="keys-list" class="panel" id="keys-list">
+        <button type="button" class="panel-toggle" aria-expanded="true">Все ключи</button>
         <div class="keys-head">
-          <h2>Все ключи</h2>
           <input type="search" id="searchInput" placeholder="Поиск по ключу или нику" autocomplete="off">
         </div>
         <div class="table-wrap">
@@ -190,9 +201,9 @@
       </section>
 
       <!-- ===== 0.9.57: VoxCoin (VC) — быстрое начисление + коды пополнения ==== -->
-      <section class="panel vc-panel">
+      <section data-collapse-id="vc" class="panel vc-panel" id="section-vc">
+        <button type="button" class="panel-toggle" aria-expanded="true">⚡ Быстрое начисление VoxCoin по нику</button>
         <div class="keys-head">
-          <h2>⚡ Быстрое начисление VoxCoin по нику</h2>
           <span class="dim">Выбери игрока из списка всех известных профилей. Онлайн-игроки помечены 🟢.</span>
         </div>
         <div class="vc-quick-form" id="vcQuickForm">
@@ -216,7 +227,7 @@
           <p class="vc-quick-info" id="vcQuickInfo" hidden></p>
         </div>
 
-        <div class="keys-head" style="margin-top: 14px;">
+        <div class="keys-head vc-codes-head">
           <h2>Коды VoxCoin</h2>
           <span class="pill vc-pill" id="codesPill">активных: 0 · активировано: 0</span>
         </div>
@@ -275,9 +286,9 @@
       </section>
 
       <!-- ===== 0.9.50: пользователи и балансы ============================= -->
-      <section class="panel vc-panel vc-users-panel">
+      <section data-collapse-id="vc-users" class="panel vc-panel vc-users-panel" id="vc-users">
+        <button type="button" class="panel-toggle" aria-expanded="true">Пользователи и балансы</button>
         <div class="keys-head">
-          <h2>Пользователи и балансы</h2>
           <span class="pill" id="vcUsersCount">0 / 0</span>
         </div>
         <div class="users-toolbar">
@@ -308,9 +319,9 @@
       </section>
 
       <!-- ===== 0.9.50: витрина и журнал =================================== -->
-      <section class="panel vc-panel">
+      <section data-collapse-id="vc-catalog" class="panel vc-panel" id="vc-catalog">
+        <button type="button" class="panel-toggle" aria-expanded="true">Витрина Магазина</button>
         <div class="keys-head">
-          <h2>Витрина Магазина</h2>
           <button type="button" class="primary small" id="btnVcSaveCatalog">Сохранить</button>
         </div>
         <label class="vc-form-note vc-badge-row">
@@ -327,9 +338,9 @@
         </div>
       </section>
 
-      <section class="panel vc-panel">
+      <section data-collapse-id="vc-ledger" class="panel vc-panel" id="vc-ledger">
+        <button type="button" class="panel-toggle" aria-expanded="true">Журнал операций</button>
         <div class="keys-head">
-          <h2>Журнал операций</h2>
           <button type="button" class="ghost small" id="btnVcLedgerRefresh">Обновить</button>
         </div>
         <ul class="vc-ledger" id="vcLedgerList"></ul>
@@ -338,6 +349,33 @@
     </main>
 
     <div class="toast" id="toast" hidden></div>
+
+    <!-- 0.9.65: список, кто сейчас онлайн (по кнопке на карточке «Онлайн») -->
+    <div class="modal-backdrop" id="onlineModal" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="onlineModalTitle">
+        <div class="modal-head">
+          <h2 id="onlineModalTitle">Кто сейчас онлайн</h2>
+          <button type="button" class="ghost small" id="btnOnlineClose">Закрыть</button>
+        </div>
+        <p class="panel-sub" id="onlineSummary">—</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ник</th>
+                <th>HWID</th>
+                <th>TRADER</th>
+                <th>Стиль</th>
+                <th>Комната</th>
+                <th>В игре</th>
+              </tr>
+            </thead>
+            <tbody id="onlineBody"></tbody>
+          </table>
+          <p class="empty" id="onlineEmpty" hidden>Сейчас никого нет в чате.</p>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="/admin/admin.js"></script>

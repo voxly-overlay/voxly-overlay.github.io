@@ -31,6 +31,7 @@ const updateService = require('./updateService');
 const reportsService = require('./reportsService');
 const itemIconProxy = require('./itemIconProxy');
 const clientShopService = require('./clientShopService');
+const moderationState = require('./moderationState');
 
 const PORT = Number(process.env.PORT || 3000);
 const RATE_LIMIT_MS = 2500;
@@ -99,6 +100,75 @@ const history = new Map();
 const contextBuffers = new Map();
 /** @type {Map<string, {count:number, resetAt:number}>} hwid -> activation attempts */
 const traderAttempts = new Map();
+/**
+ * 0.9.65: последний HWID, с которым игрок был онлайн (lowercased ник → hwid).
+ * Нужен для жалоб на офлайн-игрока: клиентский `payload.targetHwid` больше
+ * не принимается, иначе тремя поддельными HWID можно было забанить любого.
+ * @type {Map<string, string>}
+ */
+const knownHwids = new Map();
+
+// ===== 0.9.65: персист мутов/банов ==========================================
+// Источник — server/data/moderation.json (override MODERATION_FILE).
+{
+  const saved = moderationState.load();
+  for (const [hwid, until] of saved.mutedHwids) mutedHwids.set(hwid, until);
+  for (const [name, until] of saved.mutedUsernames) mutedUsernames.set(name, until);
+  for (const [hwid, ips] of saved.bannedHwids) bannedByHwid.set(hwid, ips);
+  for (const [ip, until] of saved.bannedIps) bannedIps.set(ip, until);
+}
+
+function persistModeration() {
+  moderationState.save({ mutedHwids, mutedUsernames, bannedByHwid, bannedIps });
+}
+
+/**
+ * 0.9.65: настоящий постоянный бан (HWID + IP + ник), а не 10-летний мут.
+ * Раньше авто-эскалация ставила `mutedHwids = now + 10 лет`, поэтому
+ * `isBanned()` при переподключении возвращал false, и бан обходился рестартом.
+ */
+function banIdentity({ hwid, username, ip } = {}) {
+  const targetHwid = String(hwid || '').slice(0, 128);
+  const nameLower = String(username || '').trim().toLowerCase();
+  const targetIp = String(ip || '').slice(0, 64);
+  if (targetHwid) {
+    if (!bannedByHwid.has(targetHwid)) bannedByHwid.set(targetHwid, new Set());
+    mutedHwids.set(targetHwid, Infinity);
+  }
+  if (nameLower) mutedUsernames.set(nameLower, Infinity);
+  if (targetIp) {
+    bannedIps.set(targetIp, Infinity);
+    if (targetHwid) bannedByHwid.get(targetHwid).add(targetIp);
+  }
+  persistModeration();
+  return { hwid: targetHwid, username: nameLower, ip: targetIp };
+}
+
+/** Разослать `you_banned` и отключить все живые сокеты забаненного. */
+function disconnectBanned({ hwid, username, ip } = {}) {
+  const targetHwid = String(hwid || '');
+  const nameLower = String(username || '').trim().toLowerCase();
+  const targetIp = String(ip || '');
+  let kicked = 0;
+  for (const [sid, u] of users) {
+    const isTarget = (targetHwid && u.hwid === targetHwid)
+      || (nameLower && u.username.toLowerCase() === nameLower)
+      || (targetIp && u.ip === targetIp)
+      || (u.ip && bannedIps.get(u.ip) === Infinity);
+    if (!isTarget) continue;
+    io.to(sid).emit('you_banned', {
+      reason: 'Постоянная блокировка: нарушение правил чата Voxly.'
+    });
+    try {
+      const s = io.sockets.sockets.get(sid);
+      if (s) s.disconnect(true);
+      kicked += 1;
+    } catch (err) {
+      console.error('[ban] disconnect failed:', err.message);
+    }
+  }
+  return kicked;
+}
 
 // ===== Авто-варны фильтра модерации =========================================
 // Скользящее окно 10 минут: 1-й и 2-й блок — предупреждение, 3-й — авто-мут
@@ -135,6 +205,7 @@ function registerModerationWarn(user, now = Date.now()) {
     const until = now + MOD_AUTOMUTE_MS;
     if (user.hwid) mutedHwids.set(user.hwid, until);
     if (user.username) mutedUsernames.set(user.username.toLowerCase(), until);
+    persistModeration();
     modWarns.set(key, { count: 0, resetAt: 0 });
     console.log(
       `[automod] ${user.username || 'unknown'} → авто-мут 15 мин ` +
@@ -276,13 +347,16 @@ function traderAttemptAllowed(hwid, now) {
 }
 
 // Overlay users online across the whole app (all places, jobs and rooms).
-// io.engine.clientsCount is the transport-level total, but Engine.IO decrements
-// it only after the namespace `disconnect` handler has already run, so a leave
-// would broadcast a stale figure. The main namespace registry is exact at that
-// moment (the socket is removed before `disconnect` fires); fall back to the
-// engine count when the namespace map is unavailable.
+// 0.9.65: считаем УНИКАЛЬНЫЕ HWID, а не сокеты. Окно магазина открывает
+// второй сокет с той же идентичностью, и раньше один игрок давал «+1 онлайн».
 function totalOnlineCount() {
   try {
+    const identities = new Set();
+    for (const user of users.values()) {
+      identities.add(user.hwid ? `hwid:${user.hwid}` : `socket:${user.socketId}`);
+    }
+    if (identities.size > 0) return identities.size;
+    // Пока users пуст (сервер только поднялся) — транспортный счётчик.
     const namespaceCount = io.sockets && io.sockets.sockets ? io.sockets.sockets.size : 0;
     if (namespaceCount > 0) return namespaceCount;
     return Number(io.engine && io.engine.clientsCount) || 0;
@@ -292,22 +366,68 @@ function totalOnlineCount() {
   }
 }
 
+/** Уникальные игроки (по HWID) в наборе записей users. */
+function uniqueOnlineWhere(predicate) {
+  const identities = new Set();
+  for (const user of users.values()) {
+    if (!predicate(user)) continue;
+    identities.add(user.hwid ? `hwid:${user.hwid}` : `socket:${user.socketId}`);
+  }
+  return identities.size;
+}
+
+/**
+ * 0.9.65: кто именно сейчас онлайн. Один игрок может держать два сокета
+ * (оверлей + окно магазина), поэтому группируем по HWID и сливаем поля.
+ */
+function onlineSnapshot() {
+  const byIdentity = new Map();
+  const now = Date.now();
+  for (const user of users.values()) {
+    const id = user.hwid ? `hwid:${user.hwid}` : `socket:${user.socketId}`;
+    const current = byIdentity.get(id);
+    if (current) {
+      current.sockets += 1;
+      current.joinedAt = Math.min(current.joinedAt, user.joinedAt || now);
+      continue;
+    }
+    byIdentity.set(id, {
+      username: user.username,
+      userId: user.userId || null,
+      hwidMasked: maskHwid(user.hwid),
+      placeId: user.placeId,
+      jobId: user.jobId,
+      frameStyle: user.frameStyle,
+      isTrader: traderService.isTraderHwid(user.hwid),
+      sockets: 1,
+      joinedAt: user.joinedAt || now
+    });
+  }
+  return [...byIdentity.values()].sort((a, b) => a.joinedAt - b.joinedAt);
+}
+
+/** Короткий HWID: первые и последние символы, без полного значения. */
+function maskHwid(hwid) {
+  const value = String(hwid || '');
+  if (!value) return '—';
+  if (value.length <= 12) return value;
+  return `${value.slice(0, 6)}…${value.slice(-4)}`;
+}
+
 async function broadcastOnline(placeId, jobId) {
   try {
     const totalOnline = totalOnlineCount();
     const sRoom = serverRoom(placeId, jobId);
-    const serverSockets = await io.in(sRoom).fetchSockets();
     io.to(sRoom).emit('online_count', {
-      count: serverSockets.length,
+      count: uniqueOnlineWhere((u) => u.placeId === placeId && u.jobId === jobId),
       totalOnline,
       placeId,
       jobId
     });
 
     const gRoom = gameRoom(placeId);
-    const gameSockets = await io.in(gRoom).fetchSockets();
     io.to(gRoom).emit('game_online_count', {
-      count: gameSockets.length,
+      count: uniqueOnlineWhere((u) => u.placeId === placeId),
       totalOnline,
       placeId
     });
@@ -467,6 +587,20 @@ function shopIdentity(req) {
   };
 }
 
+/**
+ * 0.9.64: пометка клиента для логов магазина: `METADPS (hwid:1375…)` или
+ * `hwid:1375…`, если ника нет. Раньше логи магазина писали только сумму
+ * («код активирован: 1000 VC») — по ним нельзя было понять, кто действие
+ * совершил и на какой профиль легли VC.
+ */
+function shopLogWho(identity) {
+  const ident = identity && typeof identity === 'object' ? identity : {};
+  const hwid = String(ident.hwid || '').trim();
+  const nick = String(ident.displayName || ident.username || '').trim();
+  const shortHwid = hwid ? `hwid:${hwid.slice(0, 12)}…` : 'no-hwid';
+  return nick ? `${nick} (${shortHwid})` : shortHwid;
+}
+
 function sendShopResult(res, result, okStatus = 200, badStatus = 400) {
   res.set('Cache-Control', 'no-store');
   if (!result || result.ok !== true) {
@@ -474,6 +608,92 @@ function sendShopResult(res, result, okStatus = 200, badStatus = 400) {
     return;
   }
   res.status(okStatus).json(result);
+}
+
+// ===== 0.9.65: живой профиль магазина для сокета ============================
+// Раньше при `connection` снимался снимок `shopProfile` и жил до переподключения:
+// покупка в окне магазина (отдельный REST-запрос) не доходила до чата, поэтому
+// `trade_highlight` и эксклюзивные стили включались только после реконнекта.
+// Теперь каждая проверка читает актуальную запись (это дешёвый Map-lookup).
+
+function liveShopProfile(user) {
+  const source = user && typeof user === 'object' ? user : {};
+  try {
+    return clientShopService.getProfile({
+      hwid: source.hwid,
+      userId: source.userId,
+      username: source.username
+    });
+  } catch (err) {
+    console.error('[shop] профиль не прочитан:', err.message);
+    return { ok: true, balanceVc: 0, upgrades: {}, tradeHighlight: false, selectedNickStyle: null };
+  }
+}
+
+/** Сокеты (чат + окно магазина), принадлежащие этой личности. */
+function liveSocketsFor(identity = {}) {
+  const hwid = String(identity.hwid || '');
+  const userId = String(identity.userId || '');
+  const name = String(identity.username || '').trim().toLowerCase();
+  const found = [];
+  for (const [, user] of users) {
+    const sameHwid = hwid && user.hwid === hwid;
+    const sameUid = userId && user.userId === userId;
+    const sameName = !hwid && !userId && name && user.username.toLowerCase() === name;
+    if (sameHwid || sameUid || sameName) found.push(user);
+  }
+  return found;
+}
+
+/**
+ * Пушит свежий профиль VoxCoin в живые сокеты игрока: оверлей обновляет
+ * баланс/улучшения/стили без перезахода, а окно магазина — свой статус.
+ */
+function pushShopState(identity, profile, extra = {}) {
+  const nextProfile = profile || liveShopProfile(identity);
+  for (const user of liveSocketsFor(identity)) {
+    const trader = traderService.getStatusForHwid(user.hwid);
+    io.to(user.socketId).emit('shop_profile', {
+      profile: nextProfile,
+      trader,
+      ...extra
+    });
+  }
+  return nextProfile;
+}
+
+/** Применяет эксклюзивный стиль, выбранный в магазине, к живому чату. */
+function pushSelectedStyle(identity, styleId) {
+  if (!frameStyles.isExclusiveFrameStyle(styleId)) return false;
+  let applied = false;
+  for (const user of liveSocketsFor(identity)) {
+    const owns = Boolean(liveShopProfile(user).upgrades.exclusive_nick_styles);
+    if (!owns) continue;
+    const resolved = frameStyles.resolveFrameStyle(
+      styleId,
+      traderService.isTraderHwid(user.hwid),
+      owns
+    );
+    user.frameStyle = resolved.style;
+    io.to(user.socketId).emit('frame_style', {
+      ok: true,
+      frameStyle: resolved.style,
+      downgraded: resolved.downgraded,
+      vip: resolved.vip,
+      bubble: resolved.bubble
+    });
+    applied = true;
+  }
+  return applied;
+}
+
+/** `hwid:<...>` / `uid:<...>` / `name:<...>` из админки → идентичность сокета. */
+function identityFromShopKey(key) {
+  const value = String(key || '');
+  if (value.startsWith('hwid:')) return { hwid: value.slice(5) };
+  if (value.startsWith('uid:')) return { userId: value.slice(4) };
+  if (value.startsWith('name:')) return { username: value.slice(5) };
+  return {};
 }
 
 // Витрина: цены, статус плашки шапки и набор эксклюзивных стилей.
@@ -511,8 +731,18 @@ app.post('/api/shop/profile', (req, res) => {
 app.post('/api/shop/redeem', (req, res) => {
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const result = clientShopService.redeemCode({ code: body.code, identity: shopIdentity(req) });
-    if (result.ok) console.log(`[shop] код активирован: ${result.amountVc} VC`);
+    const identity = shopIdentity(req);
+    const result = clientShopService.redeemCode({ code: body.code, identity });
+    if (result.ok) {
+      const p = result.profile || {};
+      const after = Number(p.balanceVc) || 0;
+      const before = after - (Number(result.amountVc) || 0);
+      console.log(`[shop] redeem ${shopLogWho(identity)}: code=${String(body.code || '').toUpperCase()} +${result.amountVc} VC (${before} -> ${after})`);
+      // 0.9.65: баланс в оверлее обновляется сразу, без перезахода.
+      pushShopState(identity, result.profile);
+    } else {
+      console.log(`[shop] error redeem ${shopLogWho(identity)}: ${result.code || 'FAILED'} code=${String(body.code || '').toUpperCase()} — ${result.reason || ''}`.trim());
+    }
     sendShopResult(res, result);
   } catch (err) {
     console.error('[shop] POST /api/shop/redeem failed:', err.message);
@@ -523,11 +753,27 @@ app.post('/api/shop/redeem', (req, res) => {
 app.post('/api/shop/purchase', (req, res) => {
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const identity = shopIdentity(req);
     const result = clientShopService.purchaseItem({
       itemId: body.itemId,
-      identity: shopIdentity(req)
+      identity
     });
-    if (result.ok) console.log(`[shop] покупка ${result.itemId || result.item.id} за ${result.priceVc} VC`);
+    if (result.ok) {
+      const p = result.profile || {};
+      const after = Number(p.balanceVc) || 0;
+      const before = after + (Number(result.priceVc) || 0);
+      console.log(`[shop] purchase ${shopLogWho(identity)}: item=${result.itemId || result.item.id} -${result.priceVc} VC (${before} -> ${after})`);
+      // 0.9.65: покупка применяется к живому сокету СРАЗУ: trade_highlight и
+      // набор стилей больше не ждут переподключения.
+      pushShopState(identity, result.profile);
+      const boughtId = result.itemId || (result.item && result.item.id);
+      if (boughtId === 'exclusive_nick_styles') {
+        const style = result.profile && result.profile.selectedNickStyle;
+        if (style) pushSelectedStyle(identity, style);
+      }
+    } else {
+      console.log(`[shop] error purchase ${shopLogWho(identity)}: ${result.code || 'FAILED'} item=${body.itemId || ''} — ${result.reason || ''}`.trim());
+    }
     sendShopResult(res, result);
   } catch (err) {
     console.error('[shop] POST /api/shop/purchase failed:', err.message);
@@ -538,7 +784,17 @@ app.post('/api/shop/purchase', (req, res) => {
 app.post('/api/shop/nick-style', (req, res) => {
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    sendShopResult(res, clientShopService.selectNickStyle({ styleId: body.styleId, identity: shopIdentity(req) }));
+    const identity = shopIdentity(req);
+    const result = clientShopService.selectNickStyle({ styleId: body.styleId, identity });
+    if (result.ok) {
+      console.log(`[shop] style ${shopLogWho(identity)}: activeStyle=${result.selectedNickStyle || result.styleId || body.styleId || ''}`);
+      // 0.9.65: выбранный стиль сразу становится активным в чате.
+      pushShopState(identity, result.profile);
+      pushSelectedStyle(identity, result.selectedNickStyle || body.styleId);
+    } else {
+      console.log(`[shop] error style ${shopLogWho(identity)}: ${result.code || 'FAILED'} style=${body.styleId || ''} — ${result.reason || ''}`.trim());
+    }
+    sendShopResult(res, result);
   } catch (err) {
     console.error('[shop] POST /api/shop/nick-style failed:', err.message);
     res.status(500).json({ ok: false, error: 'shop_unavailable' });
@@ -612,7 +868,9 @@ app.get('/api/admin/stats', requireAdmin, (_req, res) => {
     ok: true,
     version: 'voxly-server',
     port: PORT,
-    online: users.size,
+    // 0.9.65: уникальные игроки по HWID (окно магазина — второй сокет).
+    online: totalOnlineCount(),
+    onlineSessions: users.size,
     activeTraders: traders.activeTraders,
     totalKeys: traders.total,
     sessionReports,
@@ -622,6 +880,19 @@ app.get('/api/admin/stats', requireAdmin, (_req, res) => {
     traders,
     referrals: referralService.stats(),
     uptime: Math.round(process.uptime())
+  });
+});
+
+app.get('/api/admin/online', requireAdmin, (_req, res) => {
+  const rows = onlineSnapshot();
+  res.json({
+    ok: true,
+    count: rows.length,
+    sessions: users.size,
+    users: rows.map((row) => ({
+      ...row,
+      onlineForSec: Math.max(0, Math.round((Date.now() - row.joinedAt) / 1000))
+    }))
   });
 });
 
@@ -732,27 +1003,33 @@ app.get('/api/admin/shop/users', requireAdmin, (req, res) => {
 
 app.post('/api/admin/shop/users/:key/balance', requireAdmin, (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const key = decodeURIComponent(req.params.key);
   const result = clientShopService.adjustBalance({
-    key: decodeURIComponent(req.params.key),
+    key,
     deltaVc: body.deltaVc,
     note: body.note
   });
+  if (result.ok && result.profile) pushShopState(identityFromShopKey(key), result.profile);
   res.status(result.ok ? 200 : 400).json(result);
 });
 
 app.post('/api/admin/shop/users/:key/vip', requireAdmin, (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
-  const result = clientShopService.adminVip({ key: decodeURIComponent(req.params.key), days: body.days });
+  const key = decodeURIComponent(req.params.key);
+  const result = clientShopService.adminVip({ key, days: body.days });
+  if (result.ok && result.profile) pushShopState(identityFromShopKey(key), result.profile);
   res.status(result.ok ? 200 : 400).json(result);
 });
 
 app.post('/api/admin/shop/users/:key/upgrade', requireAdmin, (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const key = decodeURIComponent(req.params.key);
   const result = clientShopService.adminUpgrade({
-    key: decodeURIComponent(req.params.key),
+    key,
     upgradeId: body.upgradeId,
     grant: body.grant !== false
   });
+  if (result.ok && result.profile) pushShopState(identityFromShopKey(key), result.profile);
   res.status(result.ok ? 200 : 400).json(result);
 });
 
@@ -815,7 +1092,7 @@ app.post('/api/admin/updates/refresh', requireAdmin, (_req, res) => {
  * @param {{action:'MUTE_1H'|'MUTE_24H'|'BAN', label:string, step:number}} ladder
  * @returns {{ok:boolean, until:number, action:string, label:string}}
  */
-function applyLadderStep(ladder, { targetHwid, targetUsername, reason }) {
+function applyLadderStep(ladder, { targetHwid, targetUsername, targetIp, reason }) {
   const now = Date.now();
   const nameLower = String(targetUsername || '').toLowerCase();
   const duration = ladder.action === 'MUTE_1H'
@@ -823,32 +1100,30 @@ function applyLadderStep(ladder, { targetHwid, targetUsername, reason }) {
     : ladder.action === 'MUTE_24H'
       ? reportsService.MUTE_24H_MS
       : 0;
-  // Для бана срок = +10 лет: muteUntilFor() так же отдаёт «в муте», клиент
-  // показывает системное сообщение, а дальше санкцию держит вечный лимит.
-  const until = duration > 0 ? now + duration : now + 10 * 365 * 24 * 60 * 60 * 1000;
 
+  // 0.9.65: BAN — это настоящий бан (bannedByHwid/bannedIps), а не мут на
+  // 10 лет. Иначе `isBanned()` при переподключении возвращал false, и бан
+  // снимался рестартом сервера.
+  if (ladder.action === 'BAN') {
+    banIdentity({ hwid: targetHwid, username: targetUsername, ip: targetIp });
+    disconnectBanned({ hwid: targetHwid, username: targetUsername, ip: targetIp });
+    console.log(`[moderation] ${targetUsername} → BAN HWID+IP`);
+    return { ok: true, until: Infinity, action: ladder.action, label: ladder.label, step: ladder.step };
+  }
+
+  const until = now + duration;
   if (targetHwid) mutedHwids.set(targetHwid, until);
   if (nameLower) mutedUsernames.set(nameLower, until);
+  persistModeration();
 
   for (const [sid, u] of users) {
     const isTarget = (targetHwid && u.hwid === targetHwid) || u.username.toLowerCase() === nameLower;
     if (!isTarget) continue;
-    if (ladder.action === 'BAN') {
-      io.to(sid).emit('you_banned', {
-        reason: reason || `Постоянная блокировка по решению модерации (${ladder.label}).`
-      });
-      try {
-        io.sockets.sockets.get(sid) && io.sockets.sockets.get(sid).disconnect(true);
-      } catch (err) {
-        console.error('[ban] disconnect failed:', err.message);
-      }
-    } else {
-      const minutes = Math.max(1, Math.round(duration / 60000));
-      io.to(sid).emit('you_muted', {
-        until,
-        reason: `Модератор выдал мут на ${minutes >= 60 ? `${Math.round(minutes / 60)} ч.` : `${minutes} мин.`}: ${reason || 'жалоба игроков'}`
-      });
-    }
+    const minutes = Math.max(1, Math.round(duration / 60000));
+    io.to(sid).emit('you_muted', {
+      until,
+      reason: `Модератор выдал мут на ${minutes >= 60 ? `${Math.round(minutes / 60)} ч.` : `${minutes} мин.`}: ${reason || 'жалоба игроков'}`
+    });
   }
 
   console.log(
@@ -1008,34 +1283,15 @@ app.post('/api/admin/reports/:id/:action', requireAdmin, (req, res) => {
     }
 
     if (action === 'ban') {
-      // Постоянный бан: HWID + IP (ник тоже, чтобы не обойти сменой HWID).
-      if (targetHwid) {
-        mutedHwids.set(targetHwid, Infinity);
-        bannedByHwid.set(targetHwid, new Set());
-      }
-      if (nameLower) mutedUsernames.set(nameLower, Infinity);
+      // Постоянный бан: HWID + IP + ник (0.9.65 — с записью на диск).
       const targetIp = record.target.ip && record.target.ip !== '—' ? record.target.ip : '';
-      if (targetIp) bannedIps.set(targetIp, Infinity);
-      if (targetHwid && targetIp) bannedByHwid.get(targetHwid).add(targetIp);
-
-      for (const [sid, u] of users) {
-        const isTarget = (targetHwid && u.hwid === targetHwid)
-          || u.username.toLowerCase() === nameLower
-          || (bannedIps.get(u.ip) === Infinity);
-        if (!isTarget) continue;
-        io.to(sid).emit('you_banned', { reason: 'Постоянная блокировка: нарушение правил чата Voxly.' });
-        try {
-          const s = io.sockets.sockets.get(sid);
-          if (s) s.disconnect(true);
-        } catch (err) {
-          console.error('[ban] disconnect failed:', err.message);
-        }
-      }
+      banIdentity({ hwid: targetHwid, username: targetUsername, ip: targetIp });
+      const kicked = disconnectBanned({ hwid: targetHwid, username: targetUsername, ip: targetIp });
       const result = reportsService.resolveReport(record.id, 'banned', {
         punishment: { action: 'BAN', label: 'Бан HWID + IP' }
       });
-      console.log(`[admin] жалоба ${record.id}: бан ${targetUsername} (HWID + IP)`);
-      res.json({ ok: true, action, ...result, stats: reportsService.stats() });
+      console.log(`[admin] жалоба ${record.id}: бан ${targetUsername} (HWID + IP), отключено сокетов: ${kicked}`);
+      res.json({ ok: true, action, kicked, ...result, stats: reportsService.stats() });
       return;
     }
 
@@ -1057,40 +1313,45 @@ io.on('connection', (socket) => {
     return;
   }
 
+  // 0.9.65: профиль магазина читаем ДО создания user: от него зависит
+  // стартовый стиль ника (selectedNickStyle после покупки набора).
+  let shopProfile = null;
+  try {
+    shopProfile = clientShopService.ensureUser({
+      hwid: String(auth.hwid || `sock_${socket.id}`).slice(0, 128),
+      userId: String(auth.userId || '').slice(0, 32),
+      username,
+      displayName: username || auth.displayName || null
+    });
+  } catch (err) {
+    console.error('[shop] профиль не создан:', err.message);
+  }
+
+  const userHwid = String(auth.hwid || `sock_${socket.id}`).slice(0, 128);
+  const requestedStyle = frameStyles.normalizeFrameStyle(auth.frameStyle);
   const user = {
     socketId: socket.id,
     username,
     userId: String(auth.userId || '').slice(0, 32),
     placeId: joinLink.normalizeAdoptMePlaceId(auth.placeId),
     jobId,
-    hwid: String(auth.hwid || `sock_${socket.id}`).slice(0, 128),
+    hwid: userHwid,
     // IP берём только у самого сокета — клиент его не присылает.
     ip: String((socket.handshake && socket.handshake.address) || '').replace(/^::ffff:/, '').slice(0, 64),
     joinedAt: Date.now(),
+    // 0.9.65: серверный учёт игрового времени для рефералки. Клиент присылает
+    // дельту, но больше реально прошедшего времени зачесть нельзя.
+    playClockAt: Date.now(),
     // Рамка ника: VIP-стиль без статуса сбрасывается на default ещё до join.
     frameStyle: frameStyles.resolveFrameStyle(
-      auth.frameStyle,
-      traderService.isTraderHwid(auth.hwid),
-      Boolean(clientShopService.getProfile({ hwid: auth.hwid }).upgrades.exclusive_nick_styles)
+      requestedStyle || (shopProfile && shopProfile.selectedNickStyle),
+      traderService.isTraderHwid(userHwid),
+      Boolean(shopProfile && shopProfile.upgrades.exclusive_nick_styles)
     ).style
   };
 
   users.set(socket.id, user);
-
-  // 0.9.56: профиль VoxCoin (баланс, улучшения). Стартовый баланс — 0 VC,
-  // выдаётся только кодами VOXLY-... и реферальной схемой. Сохраняем актуальный
-  // nickname (displayName), чтобы в админке у игрока не висел голый HWID.
-  let shopProfile = null;
-  try {
-    shopProfile = clientShopService.ensureUser({
-      hwid: user.hwid,
-      userId: user.userId,
-      username: user.username,
-      displayName: user.username || user.displayName || null
-    });
-  } catch (err) {
-    console.error('[shop] профиль не создан:', err.message);
-  }
+  knownHwids.set(username.toLowerCase(), user.hwid);
 
   if (isBanned(user)) {
     users.delete(socket.id);
@@ -1258,12 +1519,28 @@ io.on('connection', (socket) => {
       if (typeof ack === 'function') ack({ ok: false, code: 'NO_USER' });
       return;
     }
+    // 0.9.65: права читаем из актуального профиля, а не из снимка на connection.
+    const shopNow = liveShopProfile(current);
+    const ownsExclusive = Boolean(shopNow && shopNow.upgrades.exclusive_nick_styles);
     const resolved = frameStyles.resolveFrameStyle(
       payload && payload.frameStyle,
       traderService.isTraderHwid(current.hwid),
-      Boolean(shopProfile && shopProfile.upgrades.exclusive_nick_styles)
+      ownsExclusive
     );
     current.frameStyle = resolved.style;
+    // Выбор эксклюзивного стиля в настройках = выбор в магазине: одна запись,
+    // чтобы превью и чат не расходились.
+    if (ownsExclusive && frameStyles.isExclusiveFrameStyle(resolved.style)
+        && shopNow.selectedNickStyle !== resolved.style) {
+      try {
+        clientShopService.selectNickStyle({
+          styleId: resolved.style,
+          identity: { hwid: current.hwid, userId: current.userId, username: current.username }
+        });
+      } catch (err) {
+        console.error('[shop] стиль не сохранён:', err.message);
+      }
+    }
     const result = {
       ok: true,
       frameStyle: resolved.style,
@@ -1287,17 +1564,24 @@ io.on('connection', (socket) => {
   });
 
   // Учёт игрового времени для квалификации реферала. Клиент присылает ДЕЛЬТУ
-  // секунд, сыгранных с прошлого отчёта; сервер ограничивает каждую дельту
-  // MAX_PLAUSIBLE_SECONDS, поэтому накрутить 15 минут одним запросом нельзя.
+  // секунд, сыгранных с прошлого отчёта. 0.9.65: сервер зачитывает не больше
+  // реально прошедшего времени с прошлого отчёта (плюс referralService режет
+  // каждую дельту по MAX_PLAUSIBLE_SECONDS). Один запрос `{seconds:900}` сразу
+  // после коннекта больше не квалифицирует друга.
   socket.on('referral_playtime', (payload = {}, ack) => {
     const current = users.get(socket.id);
     if (!current) {
       if (typeof ack === 'function') ack({ ok: false, code: 'NO_USER' });
       return;
     }
+    const now = Date.now();
+    const elapsedSeconds = Math.max(0, Math.floor((now - (current.playClockAt || now)) / 1000));
+    current.playClockAt = now;
+    const requested = Math.max(0, Math.floor(Number(payload && payload.seconds) || 0));
+    const seconds = Math.min(requested, elapsedSeconds);
     const result = referralService.addPlayTime({
       hwid: current.hwid,
-      seconds: payload && payload.seconds
+      seconds
     });
     if (!result.ok) {
       if (typeof ack === 'function') ack(result);
@@ -1312,6 +1596,12 @@ io.on('connection', (socket) => {
         if (other.hwid !== current.hwid) continue;
         if (sid !== socket.id) io.to(sid).emit('trader_status', status);
       }
+      // 0.9.65: и приглашённому, и пригласившему обновляем профиль магазина
+      // (VIP-статус в шапке) сразу, без перезахода.
+      for (const reward of applied) {
+        const rewardProfile = liveShopProfile({ hwid: reward.hwid });
+        pushShopState({ hwid: reward.hwid }, rewardProfile);
+      }
       const qualified = applied.some((reward) => reward.reason === 'friend_bonus');
       const referrerReward = applied.some((reward) => reward.reason === 'referrer_reward');
       console.log(
@@ -1320,6 +1610,7 @@ io.on('connection', (socket) => {
     }
     const response = {
       ok: true,
+      added: Number(result.added) || 0,
       playSeconds: result.playSeconds,
       requiredSeconds: result.requiredSeconds,
       qualified: result.qualified === true,
@@ -1465,6 +1756,9 @@ io.on('connection', (socket) => {
     // Клиентский `isVip`/`frameVip` из payload не читается вообще.
     const isTrader = traderService.isTraderHwid(current.hwid);
     const isVip = vipAccess.resolveVip({ hwid: current.hwid, isTrader }).isVip;
+    // 0.9.65: покупка в окне магазина уже могла случиться после подключения —
+    // читаем актуальный профиль, иначе trade_highlight/стили «не видны» до реконнекта.
+    const shopNow = liveShopProfile(current);
     // Стиль приходит с каждым сообщением (клиент дублирует его, чтобы сбой
     // localStorage/переключение вкладки не «снимал» оформление). Права
     // проверяются здесь же: VIP-стиль без статуса молча сбрасывается на
@@ -1473,7 +1767,7 @@ io.on('connection', (socket) => {
     const frameResolved = frameStyles.resolveFrameStyle(
       incomingStyle,
       isTrader,
-      Boolean(shopProfile && shopProfile.upgrades.exclusive_nick_styles)
+      Boolean(shopNow && shopNow.upgrades.exclusive_nick_styles)
     );
     current.frameStyle = frameResolved.style;
     if (frameResolved.downgraded && payload && payload.frameStyle != null) {
@@ -1512,7 +1806,8 @@ io.on('connection', (socket) => {
       // 0.9.63: флаг не привязан к каналу — фон/рамка включаются и в «Текущем
       // сервере», и в общем трейд-чате (раньше `channel === 'trade'` оставлял
       // server-ленту без выделения, что и было вторым багом 0.9.62).
-      tradeHighlight: Boolean(shopProfile && shopProfile.tradeHighlight),
+      // 0.9.65: флаг из актуального профиля, покупка действует без перезахода.
+      tradeHighlight: Boolean(shopNow && shopNow.tradeHighlight),
       ts: Date.now()
     };
 
@@ -1563,9 +1858,11 @@ io.on('connection', (socket) => {
       frameStyle: frameStyles.resolveFrameStyle(
         current.frameStyle,
         traderService.isTraderHwid(current.hwid),
-        Boolean(shopProfile && shopProfile.upgrades.exclusive_nick_styles)
+        Boolean(liveShopProfile(current).upgrades.exclusive_nick_styles)
       ).style
     });
+
+    knownHwids.set(current.username.toLowerCase(), current.hwid);
 
     broadcastOnline(oldPlaceId, oldJobId);
     broadcastOnline(current.placeId, current.jobId);
@@ -1610,7 +1907,15 @@ io.on('connection', (socket) => {
     const targetUser = [...users.values()].find(
       (u) => u.username.toLowerCase() === targetUsername.toLowerCase()
     );
-    const targetHwid = String(payload.targetHwid || (targetUser && targetUser.hwid) || '').slice(0, 128);
+    // 0.9.65: HWID цели берём ТОЛЬКО из серверных данных (онлайн-запись или
+    // последний известный HWID этого ника). Клиентский `payload.targetHwid`
+    // больше не принимается: иначе тремя поддельными HWID можно было
+    // авто-эскалацией забанить любого игрока.
+    const targetHwid = String(
+      (targetUser && targetUser.hwid)
+      || knownHwids.get(targetUsername.toLowerCase())
+      || ''
+    ).slice(0, 128);
     const reason = String(payload.reason || 'Не указана').slice(0, 120);
     const lastMessage = String(payload.lastMessage || '').slice(0, MAX_MESSAGE_LENGTH);
 
@@ -1730,6 +2035,7 @@ io.on('connection', (socket) => {
         const result = applyLadderStep(ladder, {
           targetHwid,
           targetUsername,
+          targetIp: record.target.ip || '',
           reason: `Авто-эскалация: ${uniqueHwidReporters} уникальных HWID за 24 ч.`
         });
         // Все открытые жалобы на этого игрока закрываются одним решением.

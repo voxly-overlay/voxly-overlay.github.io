@@ -199,7 +199,8 @@ async function testRoute() {
       VALUES_DISABLE_REMOTE: '1',
       ICONS_DISABLE_REMOTE: '1',
       ICON_HASHES_FILE: INDEX_FILE,
-      ADMIN_PASSWORD: 'test-admin-password'
+      ADMIN_PASSWORD: 'test-admin-password',
+      MODERATION_FILE: require('os').tmpdir() + `\\voxly-icon-moderation-${process.pid}.json`
     },
     stdio: 'ignore'
   });

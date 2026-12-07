@@ -2168,6 +2168,13 @@ function bindSocketEvents() {
 
   window.chatAPI.on('trader_status', (status) => applyTraderStatus(status));
   window.chatAPI.on('frame_style', (payload) => applyFrameStatus(payload));
+  // 0.9.65: покупка/активация в окне магазина применяется к живому оверлею.
+  // Раньше профиль приходил только в `joined`, то есть после перезахода.
+  window.chatAPI.on('shop_profile', (payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    if (payload.profile) applyShopProfile(payload.profile);
+    if (payload.trader) applyTraderStatus(payload.trader);
+  });
   window.chatAPI.on('referral_progress', (payload) => {
     if (!payload) return;
     const friendBonus = (payload.rewards || []).some((reward) => reward.reason === 'friend_bonus');

@@ -22,6 +22,8 @@ const RENDERER = path.join(__dirname, 'renderer');
 const catalogSrc = fs.readFileSync(path.join(RENDERER, 'shop-catalog.js'), 'utf8');
 const shopSrc = fs.readFileSync(path.join(RENDERER, 'shop.js'), 'utf8');
 const previewSrc = fs.readFileSync(path.join(RENDERER, 'shop-preview.js'), 'utf8');
+const appSrc = fs.readFileSync(path.join(RENDERER, 'app.js'), 'utf8');
+const preloadSrc = fs.readFileSync(path.join(__dirname, 'preload.js'), 'utf8');
 
 let passed = 0;
 const failures = [];
@@ -491,6 +493,18 @@ const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /* ===== сводка ========================================================== */
+
+  /* ===== 0.9.65: живой профиль магазина ================================= */
+
+  check('preload.js relays shop_profile to the renderer', () => {
+    assert.ok(preloadSrc.includes("'shop_profile'"), 'shop_profile отсутствует в SOCKET_EVENTS');
+  });
+
+  check('app.js applies a pushed shop profile without a reconnect', () => {
+    assert.ok(appSrc.includes("chatAPI.on('shop_profile'"), 'нет обработчика shop_profile');
+    assert.ok(appSrc.includes('applyShopProfile(payload.profile)'), 'профиль не применяется');
+    assert.ok(appSrc.includes('applyTraderStatus(payload.trader)'), 'VIP-статус не применяется');
+  });
 
   await new Promise((resolve) => setTimeout(resolve, 150));
   console.log(`\n[shop-voxcoin] ${passed} passed, ${failures.length} failed`);

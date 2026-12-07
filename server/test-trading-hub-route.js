@@ -93,6 +93,7 @@ async function live() {
       PORT: String(PORT),
       VALUES_DISABLE_REMOTE: '1',
       SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-hub-route-shop-${process.pid}.json`),
+      MODERATION_FILE: path.join(os.tmpdir(), `voxly-hub-route-moderation-${process.pid}.json`),
       NODE_ENV: 'test'
     },
     stdio: ['ignore', 'pipe', 'pipe'],

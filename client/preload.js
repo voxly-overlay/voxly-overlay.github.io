@@ -27,6 +27,7 @@ const SOCKET_EVENTS = [
   'connection_rejected',
   'trader_status',
   'frame_style',
+  'shop_profile',
   'referral_progress',
   'enter_announce'
 ];
@@ -286,7 +287,7 @@ const shopReady = (async () => {
       и не поймёт почему.
    Раньше (0.9.62) при пустом auth был только повторный bootstrap — если main
    ещё не получил sync, оба вызова возвращали {} и профиль читался как гость. */
-const SHOP_AUTH_WAIT_MS = 1800;
+const SHOP_AUTH_WAIT_MS = 500;
 
 function waitForShopSync(timeoutMs) {
   return new Promise((resolve) => {
@@ -322,11 +323,110 @@ function shopAuthUsable(auth) {
   return Boolean(auth && (auth.hwid || auth.username));
 }
 
+/* 0.9.66: ДЕЖУРНАЯ подписка на shop:sync-auth.
+   Раньше waitForShopSync() вешал одноразовый слушатель только внутри ready().
+   Если окно магазина открыли раньше первого join, ready() уходил в таймаут,
+   возвращал {} (гость), а следующий shop:sync через 5–10 с уже никто не
+   слушал: окно жило с «Баланс: 0 VC» до закрытия. Теперь подписка постоянная,
+   кэш пополняется любым поздним sync, а окно узнаёт о нём через onShopAuth. */
+const shopAuthListeners = new Set();
+let shopSyncedAuth = null;
+
+function shopDispatchAuth(auth) {
+  for (const callback of [...shopAuthListeners]) {
+    try { callback(auth); } catch (err) { console.error('[shop:auth]', err); }
+  }
+}
+
+ipcRenderer.on('shop:sync-auth', (_event, auth) => {
+  if (!shopAuthUsable(auth)) return;
+  shopSyncedAuth = auth;
+  // 0.9.66: сокет магазина, поднятый без hwid (гостем), переподписываем —
+  // иначе activate_trader / referral_status уходят без identity. Меняем
+  // только auth: repeat-вызов открывает новое соединение, а не отключает.
+  if (socket && !(socket.auth && socket.auth.hwid === auth.hwid)) {
+    socket.auth = auth;
+  }
+  shopDispatchAuth(auth);
+});
+
+/* 0.9.67: fetch через node в главном процессе. Причина: публичный туннель
+   Tuna.am отдаёт части пользователей HTML-заглушку «Требуется подтверждение»
+   даже на fetch из окна магазина С заголовком tuna-skip-browser-warning: 1
+   (на других машинах та же сборка получает JSON). Node-запрос этой заглушки не
+   получает. `proxyFetch` в main.js разрешает только http(s) абсолютные URL. */
+async function proxyFetch(url, options) {
+  const opts = options || {};
+  const headers = { ...(opts.headers || {}) };
+  const request = {
+    url: String(url),
+    method: String(opts.method || 'GET').toUpperCase(),
+    headers
+  };
+  if (opts.body !== undefined && opts.body !== null) {
+    request.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+    if (!headers['content-type'] && !headers['Content-Type']) headers['content-type'] = 'application/json';
+  }
+  const result = await ipcRenderer.invoke('shop:proxy', request);
+  if (!result || !result.ok) {
+    throw new Error(String((result && result.reason) || 'proxy_failed'));
+  }
+  return {
+    ok: result.status >= 200 && result.status < 300,
+    status: result.status,
+    headers: {
+      get: (name) => {
+        const key = String(name || '').toLowerCase();
+        if (key === 'content-type') return result.ctype || null;
+        return null;
+      }
+    },
+    // Fetch API: 204/205 и HEAD не имеют тела.
+    text: async () => (result.status === 204 || result.status === 205 ? '' : String(result.body == null ? '' : result.body)),
+    json: async () => {
+      try { return JSON.parse(String(result.body == null ? '' : result.body)); }
+      catch (err) { throw new SyntaxError('invalid json from ' + request.url + ': ' + String(result.body || '').slice(0, 120)); }
+    }
+  };
+}
+
+/* 0.9.67: главный процесс по HTTP ответил HTML вместо JSON — так делает
+   заглушка Tuna. Запрос повторяется через node (proxyFetch). */
+function looksLikeHtmlBody(value) {
+  return /^\s*<(!doctype|html|head|body|meta|title)/i.test(String(value || '').slice(0, 200));
+}
+
+async function shopApiFetch(url, init) {
+  const response = await fetch(url, init);
+  const raw = await response.text();
+  if (!looksLikeHtmlBody(raw)) return { response, raw };
+  console.warn('[shop:fetch] HTML вместо JSON от туннеля, повтор через main:', url);
+  const proxied = await proxyFetch(url, {
+    method: (init && init.method) || 'GET',
+    headers: (init && init.headers) || {},
+    body: init && init.body
+  });
+  return { response: proxied, raw: await proxied.text() };
+}
+
 contextBridge.exposeInMainWorld('shopAPI', {
   getState: () => ipcRenderer.invoke('shop:get-state'),
+  // 0.9.67: запасной транспорт для /api/* — node-fetch в главном процессе.
+  proxyFetch: (url, init) => proxyFetch(url, init),
+  // 0.9.67: /api/* одним вызовом: браузерный fetch, при HTML — повтор через main.
+  apiFetch: async (url, init) => {
+    try {
+      const { response, raw } = await shopApiFetch(url, init);
+      return { ok: response.ok, status: response.status, ctype: (response.headers && response.headers.get ? response.headers.get('content-type') : null) || '', body: raw };
+    } catch (err) {
+      return { ok: false, status: 0, reason: String(err && err.message || err) };
+    }
+  },
   // 0.9.50: auth (HWID/ник) для серверной идентичности VoxCoin.
   ready: async () => {
     // 1) 0.9.63: bootstrap уже знает hwid → отдаём без задержки.
+    //   0.9.65: если main ещё не получил shop:sync (окно магазина открыли
+    //   раньше первого join), idempotent-перезапрос bootstrap тоже вернёт {}.
     let auth = await shopReady;
     if (shopAuthUsable(auth)) return auth;
     try {
@@ -336,18 +436,28 @@ contextBridge.exposeInMainWorld('shopAPI', {
     } catch (err) {
       console.error('[shop:bootstrap:retry]', err);
     }
-    // 2) 0.9.63: ждём shop:sync от главного окна — резолв на первом непустом
-    //    hwid, но не дольше SHOP_AUTH_WAIT_MS.
+    // 1a) 0.9.66: sync пришёл уже ПОСЛЕ старта preload — берём из кэша.
+    if (shopAuthUsable(shopSyncedAuth)) return shopSyncedAuth;
+    // 2) 0.9.65: резолв на первом shop:sync — только если в нём есть hwid/id/ник.
+    //   Если таймаут — возвращаем {} (гость), а НЕ localHwid: сервер отдаёт
+    //   баланс только по реальному HWID, а подмена дала бы чужой профиль.
     const synced = await waitForShopSync(SHOP_AUTH_WAIT_MS);
     if (shopAuthUsable(synced)) {
-      auth = { ...(auth || {}), ...synced };
-      return auth;
+      return { ...(auth || {}), ...synced };
     }
-    // 3) 0.9.63: таймаут — только теперь фолбэк, и обязательно громко.
-    console.warn('[shop:auth] sync timeout, fallback to localHwid');
-    const fallback = { hwid: localHwid(), userId: '', username: '' };
-    auth = { ...(auth || {}), ...fallback };
-    return auth;
+    // 3) 0.9.65: гость без фолбэка — 0 VC честный, а не «сброс» после релога.
+    return auth || {};
+  },
+  // 0.9.66: поздний auth (первый join после открытия окна). shop.js
+  // перезапрашивает профиль, когда identity реально появилась.
+  onShopAuth: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    shopAuthListeners.add(callback);
+    // Сразу отдаём уже известный sync (окно могло открыться позже join).
+    if (shopAuthUsable(shopSyncedAuth)) {
+      try { callback(shopSyncedAuth); } catch (err) { console.error('[shop:auth]', err); }
+    }
+    return () => shopAuthListeners.delete(callback);
   },
   close: () => ipcRenderer.send('shop:close'),
   getServerUrl: () => SERVER_URL,

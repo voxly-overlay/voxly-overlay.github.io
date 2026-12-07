@@ -220,6 +220,10 @@ async function runIntegration() {
       TRADER_KEYS_FILE: KEYS_FILE,
       REFERRALS_FILE: REF_FILE,
       SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-referral-shop-${process.pid}.json`),
+      MODERATION_FILE: path.join(os.tmpdir(), `voxly-referral-moderation-${process.pid}.json`),
+      // 0.9.65: порог квалификации понижен, чтобы интеграционный тест не ждал
+      // 15 реальных минут; серверный кламп по прошедшему времени остаётся.
+      REFERRAL_QUALIFY_SECONDS: '3',
       VALUES_DISABLE_REMOTE: '1'
     },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -338,6 +342,20 @@ async function runIntegration() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ hwid: 'hw-frame-plain', code: inviterStatus.referralCode })
     });
+
+    // --- 0.9.65: один запрос «900 секунд» сразу после коннекта не катит -----
+    const fresh = await connect({ username: 'FrameFresh', userId: '23', placeId: PLACE, jobId: JOB, hwid: 'hw-frame-fresh' });
+    sockets.push(fresh.socket);
+    await fresh.joined;
+    await fetch(`${BASE}/api/referral/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hwid: 'hw-frame-fresh', code: inviterStatus.referralCode })
+    });
+    const cheat = await emitAck(fresh.socket, 'referral_playtime', { seconds: 900 });
+    assert.strictEqual(cheat.qualified, false, `фарм рефералки: ${JSON.stringify(cheat)}`);
+    assert.ok(Number(cheat.added) <= 3, `зачтено больше реального времени: ${cheat.added}`);
+    console.log('[test:referral] быстрый 900-секундный отчёт не квалифицирует OK');
 
     const progress = await emitAck(plain.socket, 'referral_playtime', { seconds: 900 });
     assert.strictEqual(progress.ok, true);

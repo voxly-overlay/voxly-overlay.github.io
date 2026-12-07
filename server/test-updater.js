@@ -504,7 +504,8 @@ async function testServerRoutes() {
       TRADER_KEYS_FILE: path.join(tmpRoot, 'trader-keys.json'),
       ICON_HASHES_FILE: path.join(tmpRoot, 'icon-hashes.json'),
       VALUES_DISABLE_REMOTE: '1',
-      ICONS_DISABLE_REMOTE: '1'
+      ICONS_DISABLE_REMOTE: '1',
+      MODERATION_FILE: path.join(tmpRoot, 'moderation.json')
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });

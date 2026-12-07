@@ -275,17 +275,36 @@
           console.error('[shop:preview:ready]', err);
         }
       }
-      const response = await fetch(`${serverUrl}/api/shop/nick-style`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'tuna-skip-browser-warning': '1' },
-        body: JSON.stringify({
-          hwid: auth.hwid || '',
-          userId: auth.userId || '',
-          username: auth.username || '',
-          styleId
+      // 0.9.67: apiFetch = fetch из окна + повтор через node в main при
+      // HTML-заглушке Tuna (та же причина «0 VC», что в shop.js).
+      const result = window.shopAPI && typeof window.shopAPI.apiFetch === 'function'
+        ? await window.shopAPI.apiFetch(`${serverUrl}/api/shop/nick-style`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'tuna-skip-browser-warning': '1' },
+          body: JSON.stringify({
+            hwid: auth.hwid || '',
+            userId: auth.userId || '',
+            username: auth.username || '',
+            styleId
+          })
         })
-      });
-      const data = await response.json().catch(() => ({}));
+        : null;
+      let data = {};
+      if (result) {
+        try { data = JSON.parse(result.body || '{}'); } catch (_) { data = {}; }
+      } else {
+        const response = await fetch(`${serverUrl}/api/shop/nick-style`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'tuna-skip-browser-warning': '1' },
+          body: JSON.stringify({
+            hwid: auth.hwid || '',
+            userId: auth.userId || '',
+            username: auth.username || '',
+            styleId
+          })
+        });
+        data = await response.json().catch(() => ({}));
+      }
       if (data && data.ok && typeof window.__voxlyShopApplyProfile === 'function') {
         window.__voxlyShopApplyProfile(data.profile);
       }

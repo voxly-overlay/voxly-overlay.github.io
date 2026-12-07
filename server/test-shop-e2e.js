@@ -18,6 +18,7 @@ const http = require('http');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'voxly-e2e-shop-'));
 process.env.SHOP_DATA_FILE = path.join(TMP, 'shop-economy.json');
 process.env.TRADER_KEYS_FILE = path.join(TMP, 'trader-keys.json');
+process.env.MODERATION_FILE = path.join(TMP, 'moderation.json');
 process.env.VALUES_DISABLE_REMOTE = '1';
 process.env.ADMIN_DESKTOP_TOKEN = 'e2e-test-desktop-token-0.9.62';
 process.env.PORT = String(35700 + (process.pid % 2000));
@@ -251,6 +252,83 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       assert(joined.shop.tradeHighlight === true, 'tradeHighlight не дошёл в чат');
       assert(joined.shop.upgrades.exclusive_nick_styles === true, 'стили не дошли в чат');
     }, { shopBalance: joined.shop && joined.shop.balanceVc });
+
+    // ---- Шаг 5b. 0.9.65: покупка применяется к ЖИВОМУ сокету --------------
+    // Раньше профиль снимался на `connection`, и покупка в окне магазина
+    // (REST) не доходила до чата до переподключения.
+    const LIVE = {
+      username: 'LiveShopE2E',
+      userId: '9999999902',
+      hwid: 'e2e' + 'b'.repeat(28)
+    };
+    await post('/api/shop/profile', { ...LIVE });
+    await post(`/api/admin/shop/users/${encodeURIComponent('hwid:' + LIVE.hwid)}/balance`,
+      { deltaVc: 2000, note: 'e2e: live-socket VC' }, await adminHeaders());
+
+    const liveSocket = require('socket.io-client').io(BASE, {
+      auth: {
+        username: LIVE.username,
+        userId: LIVE.userId,
+        placeId: '2753915549',
+        jobId: 'e2e-live-job',
+        hwid: LIVE.hwid
+      },
+      transports: ['websocket'],
+      reconnection: false,
+      timeout: 8000
+    });
+    const waitFor = (event, predicate) => new Promise((resolve) => {
+      const handler = (payload) => {
+        if (predicate && !predicate(payload)) return;
+        liveSocket.off(event, handler);
+        resolve(payload);
+      };
+      liveSocket.on(event, handler);
+    });
+    const liveJoined = await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('live joined не пришёл')), 10000);
+      liveSocket.on('joined', (d) => { clearTimeout(t); resolve(d); });
+      liveSocket.on('connect_error', (e) => { clearTimeout(t); reject(e); });
+    });
+    check('live-сокет подключён до покупок (профиль пустой)', () => {
+      assert(liveJoined.shop && !liveJoined.shop.upgrades.exclusive_nick_styles, 'набор уже был куплен');
+      assert(liveJoined.shop.tradeHighlight === false, 'выделение уже было включено');
+    });
+
+    const liveProfileEvent = waitFor('shop_profile', (p) => p.profile && p.profile.upgrades.exclusive_nick_styles === true);
+    const liveStyleEvent = waitFor('frame_style', (p) => p.downgraded === false && /^x_/.test(p.frameStyle));
+    r = await post('/api/shop/purchase', { itemId: 'exclusive_nick_styles', ...LIVE });
+    check('покупка стилей на живом сокете принята', () => assert(r.body.ok, JSON.stringify(r.body).slice(0, 140)));
+    const liveProfile = await liveProfileEvent;
+    check('оверлей получил профиль магазина без перезахода', () => {
+      assert(liveProfile.profile.upgrades.exclusive_nick_styles === true, 'upgrade не пришёл');
+    });
+    const liveStyle = await liveStyleEvent;
+    check('купленный стиль сразу активен в чате (не downgraded)', () => {
+      assert(/^x_/.test(liveStyle.frameStyle), `frameStyle=${liveStyle.frameStyle}`);
+      assert(liveStyle.downgraded === false, `downgraded=${liveStyle.downgraded}`);
+    }, { style: liveStyle.frameStyle });
+
+    const selectedStyle = waitFor('frame_style', (p) => p.frameStyle === 'x_prism' && p.downgraded === false);
+    r = await post('/api/shop/nick-style', { styleId: 'x_prism', ...LIVE });
+    check('выбор стиля в магазине принят', () => assert(r.body.ok, JSON.stringify(r.body).slice(0, 140)));
+    const appliedStyle = await selectedStyle;
+    check('selectedNickStyle применён к чату', () => {
+      assert(appliedStyle.frameStyle === 'x_prism', `frameStyle=${appliedStyle.frameStyle}`);
+      assert(appliedStyle.downgraded === false, `downgraded=${appliedStyle.downgraded}`);
+    });
+
+    const liveTradeEvent = waitFor('shop_profile', (p) => p.profile && p.profile.tradeHighlight === true);
+    r = await post('/api/shop/purchase', { itemId: 'trade_highlight', ...LIVE });
+    check('покупка выделения трейда на живом сокете принята', () => assert(r.body.ok, JSON.stringify(r.body).slice(0, 140)));
+    await liveTradeEvent;
+    const highlighted = waitFor('chat_message', (m) => m.author === LIVE.username);
+    liveSocket.emit('chat_message', { text: 'live highlight', channel: 'trade' });
+    const liveMessage = await highlighted;
+    check('tradeHighlight действует без реконнекта', () => {
+      assert(liveMessage.tradeHighlight === true, `tradeHighlight=${liveMessage.tradeHighlight}`);
+    });
+    liveSocket.close();
 
     // ---- Шаг 6. Данные на диске: одна запись под этим ключом ---------------
     const store = JSON.parse(fs.readFileSync(process.env.SHOP_DATA_FILE, 'utf8'));
