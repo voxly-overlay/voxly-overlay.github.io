@@ -544,7 +544,7 @@ async function testServerRoutes() {
 
     // The admin page must expose the update block.
     const adminPage = await fetch(`${SERVER_URL}/admin`);
-    assert.match(await adminPage.text(), /Обновление клиента/);
+    assert.match(await adminPage.text(), /Манифест релиза/);
 
     const login = await fetch(`${SERVER_URL}/api/admin/login`, {
       method: 'POST',

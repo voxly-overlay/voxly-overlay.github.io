@@ -1,9 +1,10 @@
 'use strict';
 
 /**
- * 0.9.70 — компактная админка в 4 вкладки.
- * Проверяем статикой: компактная шапка + 4 KPI-карточки, 4 вкладки без
- * скролл-простyni, таблицы с липкой шапкой, чипы статусов, компактные кнопки.
+ * 0.9.71 — compact JARVIS HUD: 3 tactical tabs.
+ * Static checks: dense HUD header + 4 KPI cards, 3 tabs without a scroll
+ * wall, sticky-header tables, status chips, compact action buttons,
+ * skewed clip-path controls and the WebSocket stream indicators.
  */
 
 const assert = require('assert');
@@ -21,75 +22,87 @@ function check(name, fn) {
   catch (err) { console.error(`[admin-compact] ${name} FAIL: ${err.message}`); process.exitCode = 1; }
 }
 
-check('html: только 4 data-tab на tab-pane', () => {
+check('html: exactly 3 unique data-tab values', () => {
   const tabs = [...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1]);
   const unique = [...new Set(tabs)];
-  assert.strictEqual(unique.length, 4, `уникальных data-tab ${unique.length}, ожидалось 4`);
+  assert.strictEqual(unique.length, 3, `unique data-tab ${unique.length}, expected 3`);
 });
 
-check('html: шапка содержит бренд + kpiRow', () => {
-  assert.ok(html.includes('<header class="topbar"'), 'нет topbar');
-  assert.ok(html.includes('id="kpiRow"'), 'нет kpiRow');
+check('html: HUD header + kpiRow present', () => {
+  assert.ok(html.includes('<header class="hud-header"'), 'no hud-header');
+  assert.ok(html.includes('id="kpiRow"'), 'no kpiRow');
 });
 
-check('css: .topbar sticky, .tabs строгий контейнер', () => {
-  assert.ok(/\.topbar\s*\{[^}]*position:\s*sticky/.test(css), 'topbar не sticky');
-  assert.ok(/\.tabs\s*\{[^}]*display:\s*flex/.test(css), '.tabs не flex');
+check('css: hud-header sticky, t-tabs flex container', () => {
+  assert.ok(/\.hud-header\s*\{[^}]*position:\s*sticky/.test(css), 'hud-header not sticky');
+  assert.ok(/\.t-tabs\s*\{[^}]*display:\s*flex/.test(css), '.t-tabs is not flex');
 });
 
-check('html: нет старой длинной простыни (9 секций, panel-toggle, sidenav)', () => {
-  assert.strictEqual((html.match(/panel-toggle/g) || []).length, 0, 'остались panel-toggle');
-  assert.strictEqual((html.match(/data-collapse-id/g) || []).length, 0, 'остались data-collapse-id');
-  assert.strictEqual((html.match(/sidenav/g) || []).length, 0, 'остался sidenav');
+check('html: no legacy scroll wall (9 sections, panel-toggle, sidenav)', () => {
+  assert.strictEqual((html.match(/panel-toggle/g) || []).length, 0, 'panel-toggle leftover');
+  assert.strictEqual((html.match(/data-collapse-id/g) || []).length, 0, 'data-collapse-id leftover');
+  assert.strictEqual((html.match(/sidenav/g) || []).length, 0, 'sidenav leftover');
 });
 
-check('html: чипы статусов в таблице игроков', () => {
-  const pane = html.slice(html.indexOf('data-tab="vc"'));
-  assert.ok(pane.includes('vc-flag'), 'нет чипов улучшений');
-  // vc-trader добавляется динамически через JS
+check('html: upgrade chips exist in players table markup', () => {
+  const pane = html.slice(html.indexOf('id="panePlayers"'), html.indexOf('id="paneKeys"'));
+  assert.ok(pane.includes('vcPlayersBody'), 'no players body');
+  assert.ok(js.includes('vc-flag on'), 'no upgrade chips in JS');
+  assert.ok(js.includes('+2 слот'), 'no slots chip label');
+  assert.ok(js.includes('4 стиля'), 'no nick styles chip label');
 });
 
-check('html: быстрые кнопки VC 149/349/500/1000', () => {
-  const pane = html.slice(html.indexOf('data-tab="vc"'));
-  for (const v of ['149','349','500','1000']) assert.ok(pane.includes(`data-delta="${v}"`), `нет быстрой кнопки ${v}`);
+check('html: quick VC chips 149/349/500/1000', () => {
+  const pane = html.slice(html.indexOf('id="panePlayers"'), html.indexOf('id="paneKeys"'));
+  for (const v of ['149', '349', '500', '1000']) {
+    assert.ok(pane.includes(`data-delta="+${v}"`), `no quick chip ${v}`);
+    assert.ok(pane.includes(`value="${v}"`), `no nominal option ${v}`);
+  }
 });
 
-check('html: промокоды nominal 149/349/500/1000', () => {
-  const pane = html.slice(html.indexOf('data-tab="vc"'));
-  for (const v of ['149','349','500','1000']) assert.ok(pane.includes(`value="${v}"`), `нет номинала ${v}`);
+check('html: key generator + revoke action', () => {
+  const pane = html.slice(html.indexOf('id="paneKeys"'), html.indexOf('id="paneSystem"'));
+  assert.ok(pane.includes('id="btnGenerate"'), 'no key generation');
+  assert.ok(js.includes('data-revoke'), 'no revoke handler');
 });
 
-check('html: генерация ключей + отозвать', () => {
-  const pane = html.slice(html.indexOf('data-tab="keys"'));
-  assert.ok(pane.includes('id="btnGenerate"'), 'нет генерации ключей');
-  assert.ok(pane.includes('data-revoke'), 'нет кнопки отзыва ключей');
+check('html: reports block without punishment ladder text', () => {
+  const pane = html.slice(html.indexOf('id="paneKeys"'), html.indexOf('id="paneSystem"'));
+  assert.ok(pane.includes('id="reportsBody"'), 'no reports table');
+  assert.ok(pane.includes('id="btnClearClosed"'), 'no clear-closed button');
+  assert.ok(!pane.includes('лестница наказаний'), 'punishment ladder not removed');
 });
 
-check('html: жалобы — таблица + очистить закрытые, без лестницы наказаний', () => {
-  const pane = html.slice(html.indexOf('data-tab="reports"'));
-  assert.ok(pane.includes('id="reportsBody"'), 'нет таблицы жалоб');
-  assert.ok(pane.includes('id="btnClearClosed"'), 'нет кнопки очистки');
-  assert.ok(!pane.includes('лестница наказаний'), 'лестница наказаний не удалена из HTML');
-  assert.ok(!pane.includes('мут 1 ч · 24 ч'), 'строка лестницы не найдена');
+check('html: release manifest only, no 0.7.x leftovers', () => {
+  const pane = html.slice(html.indexOf('id="paneSystem"'));
+  assert.ok(pane.includes('id="updateVersion"'), 'no version');
+  assert.ok(pane.includes('id="btnRefreshUpdates"'), 'no manifest button');
+  assert.ok(!pane.includes('0.7.0'), 'old 0.7.x files leftover');
 });
 
-check('html: обновления — только latest.json, нет старых файлов 0.7.x', () => {
-  const pane = html.slice(html.indexOf('data-tab="shop"'));
-  assert.ok(pane.includes('id="updateVersion"'), 'нет версии');
-  assert.ok(pane.includes('id="btnRefreshUpdates"'), 'нет кнопки манифеста');
-  assert.ok(!pane.includes('0.7.0'), 'остались старые файлы 0.7.x');
-});
-
-check('css: компактные отступы панели (<= 16px)', () => {
+check('css: compact panel padding (<= 16px)', () => {
   const block = css.match(/\.panel\s*\{[^}]*\}/);
-  assert.ok(block, 'нет .panel');
+  assert.ok(block, 'no .panel');
   const pad = block[0].match(/padding:\s*(\d+)px/);
-  assert.ok(pad && Number(pad[1]) <= 16, `padding панели ${pad && pad[1]}px`);
+  assert.ok(pad && Number(pad[1]) <= 16, `panel padding ${pad && pad[1]}px`);
 });
 
-check('js: есть переключение вкладок через activate + localStorage', () => {
-  assert.ok(js.includes('activate('), 'нет activate');
-  assert.ok(js.includes('voxly:admin-tab'), 'нет ключа localStorage');
+check('js: tab switching via activateTab + localStorage', () => {
+  assert.ok(js.includes('activateTab('), 'no activateTab');
+  assert.ok(js.includes('voxly:admin-tab'), 'no localStorage key');
+});
+
+check('js: LINK status reflects WebSocket state', () => {
+  assert.ok(js.includes('function setLinkStatus('), 'no setLinkStatus');
+  assert.ok(js.includes('ONLINE'), 'no ONLINE label');
+  assert.ok(js.includes('OFFLINE'), 'no OFFLINE label');
+});
+
+check('js: balance actions use +VC / +VIP / upgrade / delete compact labels', () => {
+  assert.ok(js.includes("'+VC'"), 'no +VC action label');
+  assert.ok(js.includes("'+VIP'"), 'no +VIP action label');
+  assert.ok(js.includes('Улучшения'), 'no upgrades action label');
+  assert.ok(js.includes('Удалить'), 'no delete action label');
 });
 
 console.log(`\n[admin-compact] ${passed} checks OK`);

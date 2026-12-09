@@ -379,7 +379,7 @@ async function runIntegration() {
     const adminStats = await (await fetch(`${BASE}/api/admin/stats`, { headers: options.headers })).json();
     assert.ok(adminStats.referrals && typeof adminStats.referrals.invited === 'number');
     const adminHtml = await (await fetch(`${BASE}/admin`)).text();
-    assert.match(adminHtml, /Рефералы/, 'админка показывает блок рефералов');
+    assert.match(adminHtml, /Реферальная сеть/, 'админка показывает блок рефералов');
     console.log('[test:referral] админка: /api/admin/referrals + карточка OK');
 
     console.log('[test:referral] ALL REFERRAL/FRAME TESTS PASSED');

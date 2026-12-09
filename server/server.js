@@ -920,6 +920,7 @@ app.post('/api/admin/keys', requireAdmin, (req, res) => {
     return;
   }
   console.log(`[admin] сгенерировано ключей: ${result.keys.length} на ${result.keys[0].days} дн.`);
+  pushAdminEvent('stats', { reason: 'keys_generated', count: result.keys.length });
   res.json({ ok: true, keys: result.keys, stats: traderService.stats() });
 });
 
@@ -930,6 +931,7 @@ app.post('/api/admin/keys/:key/revoke', requireAdmin, (req, res) => {
     return;
   }
   console.log(`[admin] ключ отозван: ${result.record.key}`);
+  pushAdminEvent('stats', { reason: 'key_revoked' });
   res.json(result);
 });
 
@@ -963,6 +965,7 @@ app.post('/api/admin/shop/codes', requireAdmin, (req, res) => {
     return;
   }
   console.log(`[admin] сгенерировано кодов VOXLY: ${result.codes.length} × ${result.amountVc} VC`);
+  pushAdminEvent('ledger', { reason: 'codes_generated' });
   res.json({ ...result, stats: clientShopService.stats() });
 });
 
@@ -1010,6 +1013,7 @@ app.post('/api/admin/shop/users/:key/balance', requireAdmin, (req, res) => {
     note: body.note
   });
   if (result.ok && result.profile) pushShopState(identityFromShopKey(key), result.profile);
+  if (result.ok) pushAdminEvent('balances', { key, balanceVc: result.profile && result.profile.balanceVc });
   res.status(result.ok ? 200 : 400).json(result);
 });
 
@@ -1018,6 +1022,7 @@ app.post('/api/admin/shop/users/:key/vip', requireAdmin, (req, res) => {
   const key = decodeURIComponent(req.params.key);
   const result = clientShopService.adminVip({ key, days: body.days });
   if (result.ok && result.profile) pushShopState(identityFromShopKey(key), result.profile);
+  if (result.ok) pushAdminEvent('balances', { key, reason: 'vip' });
   res.status(result.ok ? 200 : 400).json(result);
 });
 
@@ -1056,6 +1061,7 @@ app.put('/api/admin/shop/catalog', requireAdmin, (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const result = clientShopService.saveCatalog(body);
   console.log('[admin] витрина сохранена:', result.items.map((item) => `${item.id}=${item.priceVc}`).join(', '));
+  pushAdminEvent('ledger', { reason: 'catalog_update' });
   res.json(result);
 });
 
@@ -1164,6 +1170,7 @@ app.post('/api/admin/reports/clear-closed', requireAdmin, (_req, res) => {
   try {
     const result = reportsService.clearClosed();
     console.log(`[admin] закрытые жалобы очищены: ${result.removed}`);
+    pushAdminEvent('reports', { reason: 'cleared', removed: result.removed });
     res.json({ ok: true, ...result, stats: reportsService.stats() });
   } catch (err) {
     console.error('[admin] POST /api/admin/reports/clear-closed failed:', err.message);
@@ -1429,6 +1436,8 @@ io.on('connection', (socket) => {
   }
 
   broadcastOnline(user.placeId, user.jobId);
+  // J.A.R.V.I.S HUD: живой пуш онлайна в админ-стрим (без ожидания polling).
+  pushAdminEvent('online', { reason: 'join', online: totalOnlineCount() });
 
   // 0.9.50: «фишка входа» — владелец «Выделения трейда» анонсируется в шапке
   // чата у всех в комнате.
@@ -2065,6 +2074,7 @@ io.on('connection', (socket) => {
     if (!current) return;
     users.delete(socket.id);
     broadcastOnline(current.placeId, current.jobId);
+    pushAdminEvent('online', { reason: 'leave', online: totalOnlineCount() });
     console.log(`[leave] ${current.username} (${reason}) (users: ${users.size})`);
   });
 });
@@ -2196,6 +2206,128 @@ function startConsole() {
     rl.prompt();
   });
 }
+
+// ===== J.A.R.V.I.S admin WebSocket stream ==================================
+// `/api/admin/stream` пушит события изменения онлайна, балансов, покупок,
+// жалоб и новых записей журнала. Токен проверяется по query (?token=...) —
+// браузер не умеет отправлять заголовок Authorization в WebSocket handshake.
+const { WebSocketServer } = require('ws');
+
+const adminStream = new WebSocketServer({ noServer: true });
+
+function adminTokenFromRequest(req) {
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    const queryToken = url.searchParams.get('token') || '';
+    if (queryToken && adminAuth.verify(queryToken)) return queryToken;
+  } catch (_) { /* ignore */ }
+  const header = req.headers && req.headers.authorization ? String(req.headers.authorization) : '';
+  const headerToken = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (headerToken && adminAuth.verify(headerToken)) return headerToken;
+  return '';
+}
+
+httpServer.on('upgrade', (req, socket, head) => {
+  let pathname = '';
+  try { pathname = new URL(req.url, 'http://localhost').pathname; } catch (_) { pathname = ''; }
+  if (pathname !== '/api/admin/stream') return; // остальные upgrade обрабатывает socket.io
+  const token = adminTokenFromRequest(req);
+  if (!token) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  adminStream.handleUpgrade(req, socket, head, (ws) => {
+    ws.adminToken = token;
+    adminStream.emit('connection', ws, req);
+  });
+});
+
+const adminStreamClients = new Set();
+
+adminStream.on('connection', (ws) => {
+  adminStreamClients.add(ws);
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('close', () => adminStreamClients.delete(ws));
+  ws.on('error', () => adminStreamClients.delete(ws));
+  ws.send(JSON.stringify({ type: 'hello', at: Date.now(), online: totalOnlineCount() }));
+});
+
+// Heartbeat: мёртвые соединения (закрытый ноутбук, спящий режим) не висят вечно.
+setInterval(() => {
+  for (const ws of adminStreamClients) {
+    if (ws.isAlive === false) { adminStreamClients.delete(ws); try { ws.terminate(); } catch (_) {} continue; }
+    ws.isAlive = false;
+    try { ws.ping(); } catch (_) { adminStreamClients.delete(ws); }
+  }
+}, 30 * 1000).unref?.();
+
+/**
+ * Пуш события всем подключённым админ-клиентам.
+ * @param {string} type stats|online|balances|purchases|reports|ledger|log
+ * @param {object} [data]
+ */
+function pushAdminEvent(type, data = {}) {
+  if (!adminStreamClients.size) return;
+  const payload = JSON.stringify({ type, at: Date.now(), ...data });
+  for (const ws of adminStreamClients) {
+    if (ws.readyState !== 1) { adminStreamClients.delete(ws); continue; }
+    try { ws.send(payload); } catch (_) { adminStreamClients.delete(ws); }
+  }
+}
+
+app.get('/api/admin/stream/info', requireAdmin, (_req, res) => {
+  res.json({ ok: true, clients: adminStreamClients.size, path: '/api/admin/stream' });
+});
+
+// ===== Heatmap активности (7×24) ===========================================
+// Считается по реальным данным: журнал экономики (ledger) и профили игроков
+// (updatedAt). День недели — понедельник первый (1 = Пн … 7 = Вс).
+function buildActivityHeatmap() {
+  const heatmap = [];
+  for (let d = 0; d < 7; d += 1) {
+    const row = [];
+    for (let h = 0; h < 24; h += 1) row.push(0);
+    heatmap.push(row);
+  }
+  const now = Date.now();
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+
+  const bump = (iso) => {
+    if (!iso) return;
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return;
+    if (now - date.getTime() > weekMs) return;
+    const dayIndex = (date.getDay() + 6) % 7; // 0=Пн
+    heatmap[dayIndex][date.getHours()] += 1;
+  };
+
+  try {
+    const ledger = clientShopService.listLedger(500);
+    for (const entry of ledger.entries || []) bump(entry.at);
+  } catch (err) {
+    console.error('[admin] heatmap ledger:', err.message);
+  }
+
+  try {
+    const usersList = clientShopService.listUsers('');
+    for (const user of usersList.users || []) bump(user.updatedAt);
+  } catch (err) {
+    console.error('[admin] heatmap users:', err.message);
+  }
+
+  return heatmap;
+}
+
+app.get('/api/admin/shop/activity', requireAdmin, (_req, res) => {
+  try {
+    res.json({ ok: true, days: 7, hours: 24, heatmap: buildActivityHeatmap() });
+  } catch (err) {
+    console.error('[admin] GET /api/admin/shop/activity failed:', err.message);
+    res.status(500).json({ ok: false, error: 'activity_unavailable' });
+  }
+});
 
 function start() {
   valuesService.start();

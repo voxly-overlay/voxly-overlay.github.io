@@ -2,25 +2,22 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Voxly • TRADER Admin</title>
+  <title>Voxly // J.A.R.V.I.S Admin</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
   <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
+  
+  <!-- Login view -->
   <div class="login-view" id="loginView">
     <form class="login-card" id="loginForm" autocomplete="off">
-      <div class="brand">
-        <span class="brand-mark">V</span>
-        <div class="brand-text">
-          <h1>Voxly Admin</h1>
-          <p>Подписки TRADER</p>
-        </div>
-      </div>
-      <label class="field-label" for="passwordInput">Админ-пароль</label>
+      <div class="login-mark">VOXLY // J.A.R.V.I.S</div>
+      <p class="login-sub">STARK INDUSTRIES · AUTH GATE</p>
+      <label class="field-label" for="passwordInput">АДМИН-ПАРОЛЬ</label>
       <input type="password" id="passwordInput" placeholder="Пароль из консоли сервера" autocomplete="current-password" required>
-      <button type="submit" class="primary" id="btnLogin">Войти</button>
+      <button type="submit" class="t-btn t-btn-primary" id="btnLogin">ВОЙТИ</button>
       <p class="login-hint">
         Пароль печатается в консоли сервера при запуске.<br>
         Источники: <code>ADMIN_PASSWORD</code> или <code>server/admin.config.json</code>.
@@ -29,51 +26,151 @@
     </form>
   </div>
 
+  <audio id="audioReactor" loop>
+    <source src="/data/reactor-hum.ogg" type="audio/ogg">
+    <source src="/data/reactor-hum.mp3" type="audio/mpeg">
+  </audio>
+
+  <!-- Boot overlay -->
+  <div id="bootOverlay" class="boot">
+    <div class="boot-inner">
+      <div class="boot-mark">J.A.R.V.I.S</div>
+      <div class="boot-line">ИНИЦИАЛИЗАЦИЯ СИСТЕМЫ</div>
+      <div class="boot-progress-wrap">
+        <div class="boot-progress-bar" id="bootProgress"></div>
+      </div>
+      <div class="boot-hint" id="bootHint">Нажмите для пропуска</div>
+    </div>
+  </div>
+
+  <!-- HUD Header -->
+  <header class="hud-header" id="hudHeader">
+    <div class="reactor-logo" id="reactorLogo" aria-label="Reactor логотип Stark Industries">
+      <svg class="ring ring-1" viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="50" fill="none" stroke="var(--cyan)" stroke-width="2.5" stroke-dasharray="40 16">
+          <animateTransform attributeName="transform" type="rotate" from="0 60 60" to="360 60 60" dur="8s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="60" cy="60" r="36" fill="none" stroke="var(--gold)" stroke-width="2" stroke-dasharray="30 14">
+          <animateTransform attributeName="transform" type="rotate" from="0 60 60" to="-360 60 60" dur="10s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="60" cy="60" r="22" fill="none" stroke="var(--emerald)" stroke-width="1.5" stroke-dasharray="24 10">
+          <animateTransform attributeName="transform" type="rotate" from="0 60 60" to="360 60 60" dur="6s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="60" cy="60" r="10" fill="var(--cyan)">
+          <animate attributeName="r" values="8;12;8" dur="2s" repeatCount="indefinite"/>
+        </circle>
+      </svg>
+    </div>
+    <div class="hud-title-wrap">
+      <h1 class="hud-title glitch" id="hudTitle">VOXLY // ADMIN</h1>
+      <div class="hud-sub" id="hudSub">Stark Industries &bull; Tactical HUD</div>
+    </div>
+    <div class="telemetry" id="telemetry">
+      <div class="t-item t-clock">
+        <span class="t-label">TIME</span>
+        <span class="t-value" id="tClock">00:00:00</span>
+      </div>
+      <div class="t-item t-link" id="tLink">
+        <span class="t-label">LINK</span>
+        <span class="t-value t-status" id="tStatus">OFFLINE</span>
+      </div>
+      <button type="button" class="t-btn t-cmd" id="btnCmdPalette" title="Командная палитра (&lArr;K / Ctrl+K)">
+        <span class="t-icon">⌘K</span><span class="t-label">ПАЛИТРА</span>
+      </button>
+      <button type="button" class="t-btn t-audio" id="btnAudio" title="Звук реактора (AUDIO)">
+        <span class="t-label">AUDIO</span>
+        <span class="t-value" id="tAudio">OFF</span>
+      </button>
+      <button type="button" class="t-btn t-logout" id="btnLogout">ВЫХОД</button>
+    </div>
+  </header>
+
+  <!-- Background layers -->
+  <div class="hud-bg">
+    <div class="bg-layer grid"></div>
+    <div class="bg-layer scanlines"></div>
+    <div class="bg-layer sweep"></div>
+    <div class="bg-layer vignette"></div>
+  </div>
+
+  <!-- Dashboard -->
   <div class="dashboard" id="dashboard" hidden>
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark">V</span>
-        <div class="brand-text">
-          <h1>Voxly Admin</h1>
-          <p>TRADER-подписки</p>
+    <!-- KPI Row: 4 cards -->
+    <div class="kpi-row" id="kpiRow">
+      <article class="stat-card kpi kpi-online" id="statOnlineCard" role="button" tabindex="0" aria-label="Онлайн игроков">
+        <div class="kpi-inner">
+          <span class="kpi-label">ОНЛАЙН</span>
+          <div class="kpi-value-wrap">
+            <strong class="kpi-value" id="statOnline">—</strong>
+            <svg class="kpi-radar" id="kpiRadarOnline" viewBox="0 0 48 48">
+              <circle cx="24" cy="24" r="18" fill="none" stroke="rgba(0,229,255,0.15)" stroke-width="2"/>
+              <circle cx="24" cy="24" r="16" fill="none" stroke="var(--cyan)" stroke-width="2.5" stroke-dasharray="50 90" id="radarArcOnline">
+                <animateTransform attributeName="transform" type="rotate" from="0 24 24" to="360 24 24" dur="3s" repeatCount="indefinite"/>
+              </circle>
+              <circle cx="24" cy="24" r="2.5" fill="var(--cyan)">
+                <animate attributeName="cy" values="6;24;42;24;6" dur="3s" repeatCount="indefinite"/>
+              </circle>
+            </svg>
+          </div>
         </div>
-      </div>
-      <div class="kpi-row" id="kpiRow">
-        <article class="stat-card kpi" id="statOnlineCard" title="Нажмите, чтобы увидеть список онлайн-игроков">
-          <span class="stat-label">Онлайн</span>
-          <strong class="stat-value" id="statOnline">—</strong>
-        </article>
-        <article class="stat-card kpi accent" id="statTradersCard">
-          <span class="stat-label">Активных TRADER</span>
-          <strong class="stat-value" id="statTraders">—</strong>
-        </article>
-        <article class="stat-card kpi accent" id="statReportsCard">
-          <span class="stat-label">Открытых жалоб</span>
-          <strong class="stat-value" id="statOpenReports">—</strong>
-        </article>
-        <article class="stat-card kpi" id="statUsersCard">
-          <span class="stat-label">Игроков в базе</span>
-          <strong class="stat-value" id="statUsers">—</strong>
-        </article>
-      </div>
-      <div class="topbar-right">
-        <span class="pill" id="serverPill"><span class="dot"></span><span id="serverPillText">Сервер онлайн</span></span>
-        <button type="button" class="ghost" id="btnLogout">Выйти</button>
-      </div>
-    </header>
+      </article>
+      <article class="stat-card kpi kpi-traders" id="statTradersCard" role="button" tabindex="0" aria-label="Активных TRADER">
+        <div class="kpi-inner">
+          <span class="kpi-label">АКТИВНЫХ TRADER</span>
+          <strong class="kpi-value" id="statTraders">—</strong>
+        </div>
+      </article>
+      <article class="stat-card kpi kpi-reports" id="statReportsCard" role="button" tabindex="0" aria-label="Открытых жалоб">
+        <div class="kpi-inner">
+          <span class="kpi-label">ОТКРЫТЫХ ЖАЛОБ</span>
+          <strong class="kpi-value" id="statOpenReports">—</strong>
+        </div>
+      </article>
+      <article class="stat-card kpi kpi-users" id="statUsersCard" role="button" tabindex="0" aria-label="Игроков в базе">
+        <div class="kpi-inner">
+          <span class="kpi-label">ИГРОКОВ В БАЗЕ</span>
+          <strong class="kpi-value" id="statUsers">—</strong>
+        </div>
+      </article>
+    </div>
 
-    <nav class="tabs" id="tabs" aria-label="Разделы админки">
-      <button type="button" class="tab-link active" data-tab="vc" id="tabVc">💰 VoxCoin и игроки</button>
-      <button type="button" class="tab-link" data-tab="keys" id="tabKeys">🔑 TRADER ключи</button>
-      <button type="button" class="tab-link" data-tab="reports" id="tabReports">🚩 Жалобы и рефералы</button>
-      <button type="button" class="tab-link" data-tab="shop" id="tabShop">🏪 Магазин и обновления</button>
+    <!-- Tactical tabs: 3 -->
+    <nav class="t-tabs" id="tTabs" aria-label="Тактические разделы HUD">
+      <button type="button" class="t-tab active" data-tab="players" id="tabPlayers">
+        <span class="t-tab-num">01</span>
+        <span class="t-tab-name">ИГРОКИ &amp; VOXCOIN</span>
+      </button>
+      <button type="button" class="t-tab" data-tab="keys" id="tabKeys">
+        <span class="t-tab-num">02</span>
+        <span class="t-tab-name">КЛЮЧИ &amp; МОДЕРАЦИЯ</span>
+      </button>
+      <button type="button" class="t-tab" data-tab="system" id="tabSystem">
+        <span class="t-tab-num">03</span>
+        <span class="t-tab-name">МАГАЗИН &amp; СИСТЕМА</span>
+      </button>
     </nav>
+    <div class="t-tab-spring" id="tTabSpring"></div>
 
-    <main class="tab-content">
-      <section class="tab-pane" id="tab-pane-vc" data-tab="vc">
+    <main class="t-content" id="tContent">
+      <!-- Tab 1: Игроки & Voxcoin -->
+      <section class="t-pane active" data-tab="players" id="panePlayers">
+        <!-- Heatmap 7x24 -->
+        <article class="panel panel-heatmap">
+          <div class="panel-head">
+            <h3 class="panel-title">Heatmap активности игроков (7&times;24)</h3>
+            <span class="pill t-pill" id="heatmapPill">за 7 дней</span>
+          </div>
+          <div class="heatmap-wrap" id="heatmapWrap">
+            <div class="heatmap" id="heatmap"></div>
+          </div>
+          <div class="heatmap-legend" id="heatmapLegend"></div>
+        </article>
+
         <div class="vc-top-row">
           <article class="panel vc-grant-card">
-            <h3 class="panel-title">Начисление / списание VC</h3>
+            <div class="panel-head">
+              <h3 class="panel-title">Управление балансом VC</h3>
+            </div>
             <div class="grant-form">
               <div class="grant-select">
                 <label>Игрок</label>
@@ -91,21 +188,23 @@
                 <input type="number" id="vcGrantAmount" min="1" max="100000" step="1" placeholder="Сумма">
               </div>
               <div class="grant-presets">
-                <button type="button" class="ghost small preset-btn" data-delta="149">149</button>
-                <button type="button" class="ghost small preset-btn" data-delta="349">349</button>
-                <button type="button" class="ghost small preset-btn" data-delta="500">500</button>
-                <button type="button" class="ghost small preset-btn" data-delta="1000">1000</button>
+                <button type="button" class="grant-chip" data-delta="+149">+149</button>
+                <button type="button" class="grant-chip" data-delta="+349">+349</button>
+                <button type="button" class="grant-chip" data-delta="+500">+500</button>
+                <button type="button" class="grant-chip" data-delta="+1000">+1000</button>
               </div>
               <div class="grant-actions">
-                <button type="button" class="primary" id="vcGrantPlus">+ Начислить</button>
-                <button type="button" class="ghost danger" id="vcGrantMinus">- Списать</button>
+                <button type="button" class="t-btn t-btn-grant" id="vcGrantPlus">НАЧИСЛИТЬ VC</button>
+                <button type="button" class="t-btn t-btn-drain" id="vcGrantMinus">СПИСАТЬ</button>
               </div>
               <p class="grant-info" id="vcGrantInfo" hidden></p>
             </div>
           </article>
 
           <article class="panel vc-promo-card">
-            <h3 class="panel-title">Промокоды VoxCoin</h3>
+            <div class="panel-head">
+              <h3 class="panel-title">Промокоды VoxCoin</h3>
+            </div>
             <div class="promo-form">
               <div class="promo-nominal">
                 <label>Номинал, VC</label>
@@ -120,7 +219,7 @@
                 <label>Пометка</label>
                 <input type="text" id="promoNote" maxlength="60" placeholder="FunPay / акция">
               </div>
-              <button type="button" class="primary" id="btnPromoGenerate">Создать код</button>
+              <button type="button" class="t-btn t-btn-primary" id="btnPromoGenerate">СОЗДАТЬ КОД</button>
             </div>
             <div class="promo-list-wrap">
               <table class="promo-table">
@@ -137,7 +236,7 @@
         <article class="panel vc-players-panel">
           <div class="panel-head">
             <h3 class="panel-title">Игроки и балансы</h3>
-            <span class="pill" id="vcPlayersCount">0 / 0</span>
+            <span class="pill t-pill" id="vcPlayersCount">0 / 0</span>
           </div>
           <div class="players-toolbar">
             <input type="search" id="vcPlayerSearch" class="users-search" placeholder="Поиск: ник, ID или HWID" autocomplete="off">
@@ -151,7 +250,7 @@
             <table class="players-table">
               <thead>
                 <tr>
-                  <th>Ник</th><th>Баланс</th><th>TRADER</th><th>Улучшения</th><th>Активность</th><th>Действия</th>
+                  <th>Ник / HWID</th><th>Баланс VC</th><th>TRADER</th><th>Улучшения</th><th>Действия</th>
                 </tr>
               </thead>
               <tbody id="vcPlayersBody"></tbody>
@@ -161,10 +260,12 @@
         </article>
       </section>
 
-      <section class="tab-pane" id="tab-pane-keys" data-tab="keys" hidden>
+      <!-- Tab 2: Ключи & Модерация -->
+      <section class="t-pane" data-tab="keys" id="paneKeys" hidden>
         <article class="panel keys-gen-panel">
-          <h3 class="panel-title">Генерация ключей</h3>
-          <p class="panel-sub">Ключи выдаются покупателям на FunPay. Формат: <code>VOXLY-XXXX-XXXX-XXXX</code>.</p>
+          <div class="panel-head">
+            <h3 class="panel-title">Генерация TRADER-ключей</h3>
+          </div>
           <div class="generator-row">
             <label class="control">
               <span>Срок действия</span>
@@ -183,12 +284,12 @@
                 <option value="10">10 шт.</option>
               </select>
             </label>
-            <button type="button" class="primary" id="btnGenerate">Сгенерировать</button>
+            <button type="button" class="t-btn t-btn-primary" id="btnGenerate">ГЕНЕРАЦИЯ</button>
           </div>
           <div class="generated" id="generatedPanel" hidden>
             <div class="generated-head">
               <span id="generatedTitle">Новые ключи</span>
-              <button type="button" class="ghost small" id="btnCopyAll">Копировать все</button>
+              <button type="button" class="t-btn t-btn-ghost-small" id="btnCopyAll">Копировать все</button>
             </div>
             <ul class="generated-list" id="generatedList"></ul>
           </div>
@@ -209,14 +310,11 @@
             <p class="empty" id="keysEmpty" hidden>Ключей пока нет — сгенерируйте первую партию.</p>
           </div>
         </article>
-      </section>
 
-      <section class="tab-pane" id="tab-pane-reports" data-tab="reports" hidden>
-        <article class="panel reports-panel">
-          <h3 class="panel-title">Жалобы игроков</h3>
-          <div class="reports-head-actions">
-            <span class="pill" id="reportsPill">открытых: 0</span>
-            <button type="button" class="ghost small" id="btnClearClosed">Очистить закрытые</button>
+        <article class="panel reports-panel compact">
+          <div class="panel-head">
+            <h3 class="panel-title">Жалобы игроков</h3>
+            <span class="pill t-pill" id="reportsPill">открытых: 0</span>
           </div>
           <div class="table-wrap reports-table-wrap">
             <table>
@@ -227,12 +325,13 @@
             </table>
             <p class="empty" id="reportsEmpty" hidden>Жалоб пока нет.</p>
           </div>
+          <button type="button" class="t-btn t-btn-ghost-small" id="btnClearClosed">Очистить закрытые</button>
         </article>
 
-        <article class="panel referrals-panel">
-          <h3 class="panel-title">Рефералы «Пригласи друга»</h3>
+        <article class="panel referrals-panel compact">
           <div class="panel-head">
-            <span class="pill" id="referralPill">приглашено: 0 · квалифицировано: 0</span>
+            <h3 class="panel-title">Реферальная сеть</h3>
+            <span class="pill t-pill" id="referralPill">приглашено: 0 · квалифицировано: 0</span>
           </div>
           <div class="table-wrap">
             <table>
@@ -246,14 +345,15 @@
         </article>
       </section>
 
-      <section class="tab-pane" id="tab-pane-shop" data-tab="shop" hidden>
-        <article class="panel shop-panel">
-          <h3 class="panel-title">Витрина магазина</h3>
-          <div class="shop-toolbar">
-            <button type="button" class="primary" id="btnSaveCatalog">Сохранить</button>
+      <!-- Tab 3: Магазин & Система -->
+      <section class="t-pane" data-tab="system" id="paneSystem" hidden>
+        <article class="panel shop-panel compact">
+          <div class="panel-head">
+            <h3 class="panel-title">Витрина магазина</h3>
+            <button type="button" class="t-btn t-btn-primary" id="btnSaveCatalog">СОХРАНИТЬ</button>
           </div>
           <label class="shop-badge-row">
-            <span>Плашка в шапке Магазина</span>
+            <span>Плашка в шапке магазина</span>
             <input type="text" id="shopBadge" maxlength="80" placeholder="Пополнение через FunPay · 1 VC = 1 ₽">
           </label>
           <div class="table-wrap">
@@ -266,26 +366,26 @@
           </div>
         </article>
 
-        <article class="panel updates-panel">
-          <h3 class="panel-title">Обновление клиента</h3>
+        <article class="panel updates-panel compact">
+          <div class="panel-head">
+            <h3 class="panel-title">Манифест релиза</h3>
+          </div>
           <div class="update-meta">
             <span>Версия на сервере: <strong id="updateVersion">—</strong></span>
             <span class="update-file" id="updateFile">—</span>
             <span class="dim" id="updateSource"></span>
           </div>
-          <button type="button" class="ghost small" id="btnRefreshUpdates">Перезагрузить манифест</button>
-          <p class="panel-update-hint">
-            Актуальный релиз берётся из <code>latest.json</code>.
-          </p>
+          <button type="button" class="t-btn t-btn-ghost-small" id="btnRefreshUpdates">ОБНОВИТЬ МАНИФЕСТ</button>
+          <p class="panel-update-hint">Актуальный релиз берётся из <code>latest.json</code>. Без мусора старых версий 0.7.x.</p>
         </article>
 
-        <article class="panel ledger-panel">
-          <h3 class="panel-title">Журнал операций</h3>
-          <div class="ledger-head">
-            <button type="button" class="ghost small" id="btnLedgerRefresh">Обновить</button>
+        <article class="panel ledger-panel compact">
+          <div class="panel-head">
+            <h3 class="panel-title">Терминал операций</h3>
+            <button type="button" class="t-btn t-btn-ghost-small" id="btnLedgerRefresh">Обновить</button>
           </div>
           <ul class="vc-ledger" id="ledgerList"></ul>
-          <p class="empty" id="ledgerEmpty" hidden>Операций пока нет.</p>
+          <p class="empty" id="ledgerEmpty" hidden>Записей пока нет.</p>
         </article>
       </section>
     </main>
@@ -296,7 +396,7 @@
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="onlineModalTitle">
         <div class="modal-head">
           <h2 id="onlineModalTitle">Кто сейчас онлайн</h2>
-          <button type="button" class="ghost small" id="btnOnlineClose">Закрыть</button>
+          <button type="button" class="t-btn t-btn-ghost-small" id="btnOnlineClose">Закрыть</button>
         </div>
         <p class="panel-sub" id="onlineSummary">—</p>
         <div class="table-wrap">
@@ -309,6 +409,22 @@
           <p class="empty" id="onlineEmpty" hidden>Сейчас никого нет в чате.</p>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Command palette overlay -->
+  <div id="cmdPalette" class="cmd-palette" hidden>
+    <div class="cmd-inner">
+      <div class="cmd-header">
+        <span class="cmd-mark">J.A.R.V.I.S</span>
+        <span class="cmd-title">Командная палитра</span>
+        <button type="button" class="t-btn t-btn-ghost-small" id="btnCmdClose">Esc</button>
+      </div>
+      <div class="cmd-search-wrap">
+        <input type="search" id="cmdSearch" placeholder="Поиск команд / игроков…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </div>
+      <div class="cmd-list" id="cmdList" role="listbox"></div>
+      <div class="cmd-hint">↑/↓ навигация &bull; Enter выполнить &bull; Esc закрыть</div>
     </div>
   </div>
 

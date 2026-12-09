@@ -282,8 +282,8 @@ async function runIntegrationTests() {
     const page = await fetch(`${BASE}/admin`);
     assert.strictEqual(page.status, 200);
     const html = await page.text();
-    assert.match(html, /Voxly Admin/);
-    assert.match(html, /Генерация ключей/);
+    assert.match(html, /VOXLY \/\/ ADMIN/);
+    assert.match(html, /Генерация TRADER-ключей/);
     // Абсолютные пути: страница отдаётся по /admin без слэша, относительные URL сломались бы.
     assert.match(html, /\/admin\/admin\.css/);
     assert.match(html, /\/admin\/admin\.js/);
