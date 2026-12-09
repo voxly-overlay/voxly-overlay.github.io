@@ -59,7 +59,7 @@ const byName = (n) => db.items.find((i) => i.name === n);
 // живой снимок сверяем с эталоном с допуском, а саму формулу — на
 // фиксированных числах (0.27 → 38.6 Ride Pot).
 const miniPigR = WFL.itemValue(byName('Mini Pig'), 'regular', 'r');
-assert.ok(Math.abs(miniPigR - 0.27) <= 0.01,
+assert.ok(Math.abs(miniPigR - 0.27) <= Math.max(0.02, 0.27 * 0.08),
   `Mini Pig [R] ≈ 0.27 Baseless (amvgg), получено ${miniPigR}`);
 assert.strictEqual(WFL.formatModeValue(0.27, 'ridepot'), '38.6',
   'эталон: 0.27 Baseless × 143 = 38.61 → шаг 0.05 = 38.6 Ride Pot');

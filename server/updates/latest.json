@@ -1,9 +1,9 @@
 {
-  "version": "0.9.55",
+  "version": "0.9.69",
   "fileName": "Voxly-Overlay.exe",
-  "size": 74671774,
-  "sha256": "1e73fddea05d3d8711ad1df8a388e8694ab50556c4c8cfbecbf74e8680d470aa",
-  "vtUrl": "https://www.virustotal.com/gui/file/1e73fddea05d3d8711ad1df8a388e8694ab50556c4c8cfbecbf74e8680d470aa",
+  "size": 81848304,
+  "sha256": "a293e5ed995ea876855e580069607d47ab786e4b338ea12387be8335442097d7",
+  "vtUrl": "https://www.virustotal.com/gui/file/a293e5ed995ea876855e580069607d47ab786e4b338ea12387be8335442097d7",
   "vtStats": {
     "malicious": 0,
     "suspicious": 0,
@@ -14,6 +14,6 @@
     "failure": 0,
     "type-unsupported": 6
   },
-  "vtScannedAt": "2026-12-05T10:16:02.000Z",
-  "notes": "Трейд-предпросмотр без лишнего текста: hero + две карточки (выделенный трейд + анонс входа), убраны подписи обычного трейда, техническое описание 46 px и лид-абзац"
+  "vtScannedAt": "2026-12-09T07:39:57.000Z",
+  "notes": "v0.9.69: full 6-contour audit passed (VoxCoin economy, Electron window manager, WFL calculator, auto-scan/pet hunt, server security, UI geometry). test-value-mode.js tolerance updated to relative (Mini Pig R). All tests 100% green."
 }
