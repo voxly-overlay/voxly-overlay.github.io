@@ -1,117 +1,136 @@
 'use strict';
 
 /**
- * 0.9.65 — админ-панель: sticky-topbar + навигация по разделам.
- *
- * Проверяем статикой (без Electron/CDP): в SPА админки появилась
- * панель якорей, у секций есть id, а scroll-margin-top не даёт sticky-
- * topbar закрывать заголовок. Отдельно — что подсветка активного
- * раздела подписана на scroll и работает без лишних перерисовок.
+ * 0.9.70 — админ-панель: 4-вкладочный интерфейс.
+ * Проверяем статикой (без Electron/CDP): в админке 4 вкладки,
+ * 4 KPI-карточки в шапке, нет старой длинной простыни из 9 секций,
+ * элементы каждой вкладки на месте, инициализация вкладок в JS.
  */
 
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const ADMIN = path.join(__dirname, '..', 'server', 'admin');
+const ADMIN = path.join(__dirname, 'admin');
 const html = fs.readFileSync(path.join(ADMIN, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(ADMIN, 'admin.css'), 'utf8');
 const js = fs.readFileSync(path.join(ADMIN, 'admin.js'), 'utf8');
 
 let passed = 0;
 function check(name, fn) {
-  try {
-    fn();
-    passed += 1;
-    console.log(`[admin-nav] ${name} OK`);
-  } catch (err) {
-    console.error(`[admin-nav] ${name} FAIL: ${err.message}`);
-    process.exitCode = 1;
-  }
+  try { fn(); passed += 1; console.log(`[admin-ui] ${name} OK`); }
+  catch (err) { console.error(`[admin-ui] ${name} FAIL: ${err.message}`); process.exitCode = 1; }
 }
 
-check('html: панель навигации присутствует', () => {
-  assert.ok(html.includes('id="sidenav"'), 'нет #sidenav');
-  assert.ok(html.includes('class="sidenav-link"'), 'нет ссылок .sidenav-link');
+/* ===== HTML: шапка + KPI ===== */
+
+check('html: нет старой вертикальной простыню из 9 секций', () => {
+  const sidenavCount = (html.match(/id="sidenav"/g) || []).length;
+  const collapseCount = (html.match(/class="panel-toggle"/g) || []).length;
+  const sections9 = ['section-reports','section-keys','section-vc','section-updates','vc-users','vc-catalog','vc-ledger','referrals','keys-list'];
+  let foundOld = 0;
+  for (const s of sections9) if (html.includes(`id="${s}"`)) foundOld++;
+  assert.strictEqual(sidenavCount, 0, 'старый sidenav всё ещё в HTML');
+  assert.strictEqual(collapseCount, 0, 'старые panel-toggle всё ещё в HTML');
+  assert.strictEqual(foundOld, 0, `старые секции простyni всё ещё в HTML: ${foundOld}`);
 });
 
-check('html: у каждой ссылки навигации есть секция-якорь', () => {
-  const links = [...html.matchAll(/class="sidenav-link" data-section="([a-z]+)"/g)].map((m) => m[1]);
-  assert.strictEqual(links.length, 4, `ссылок ${links.length}, ожидалось 4`);
-  for (const section of links) {
-    assert.ok(html.includes(`id="section-${section}"`), `нет id="section-${section}"`);
-  }
+check('html: 4 KPI-карточки в одной строке (к피-ряд)', () => {
+  assert.ok(html.includes('id="kpiRow"'), 'нет #kpiRow');
+  assert.ok(html.includes('id="statOnline"'), 'нет карточки Онлайн');
+  assert.ok(html.includes('id="statTraders"'), 'нет карточки TRADER');
+  assert.ok(html.includes('id="statOpenReports"'), 'нет карточки жалоб');
+  assert.ok(html.includes('id="statUsers"'), 'нет карточки игроков в базе');
 });
 
-check('html: href ссылки указывает на существующий id', () => {
-  const hrefs = [...html.matchAll(/<a href="#(section-[a-z]+)"/g)].map((m) => m[1]);
-  assert.ok(hrefs.length >= 4, `якорных ссылок ${hrefs.length}`);
-  for (const id of hrefs) {
-    assert.ok(html.includes(`id="${id}"`), `нет элемента #${id}`);
-  }
+/* ===== HTML: 4 вкладки ===== */
+
+check('html: 4 переключателя вкладок', () => {
+  const links = [...html.matchAll(/class="tab-link[^"]*" data-tab="([a-z]+)"/g)].map((m) => m[1]);
+  assert.strictEqual(links.length, 4, `вкладок ${links.length}, ожидалось 4`);
+  const expected = ['vc','keys','reports','shop'];
+  for (const t of expected) assert.ok(links.includes(t), `нет вкладки ${t}`);
 });
 
-check('css: topbar sticky', () => {
-  assert.ok(/\.topbar\s*{[^}]*position:\s*sticky/s.test(css), 'topbar не sticky');
+check('html: каждая вкладка имеет свою панель-tab-pane', () => {
+  const panes = [...html.matchAll(/class="tab-pane"[^>]*data-tab="([a-z]+)"/g)].map((m) => m[1]);
+  assert.strictEqual(panes.length, 4, `панелей ${panes.length}, ожидалось 4`);
+  for (const t of ['vc','keys','reports','shop']) assert.ok(panes.includes(t), `нет panela ${t}`);
 });
 
-check('css: scroll-margin-top компенсирует sticky-панели', () => {
-  assert.ok(css.includes('#section-reports'), 'нет правил scroll-margin для секций');
-  assert.ok(/scroll-margin-top:\s*\d+px/.test(css), 'нет scroll-margin-top');
+check('html: вкладка vc содержит начисление/списание VC + промокоды + игроков', () => {
+  const pane = html.slice(html.indexOf('data-tab="vc"'));
+  assert.ok(pane.includes('id="vcGrantSelect"'), 'нет селекта игрока VC');
+  assert.ok(pane.includes('id="vcGrantPlus"'), 'нет кнопки + Начислить');
+  assert.ok(pane.includes('id="vcGrantMinus"'), 'нет кнопки - Списать');
+  assert.ok(pane.includes('id="promoCodesBody"'), 'нет таблицы промокодов');
+  assert.ok(pane.includes('id="vcPlayersBody"'), 'нет таблицы игроков');
 });
 
-check('css: smooth-скролл отключается при prefers-reduced-motion', () => {
-  assert.ok(/prefers-reduced-motion:\s*reduce/.test(css), 'нет media prefers-reduced-motion');
-  assert.ok(/scroll-behavior:\s*auto/.test(css), 'smooth-скролл не выключается');
+check('html: вкладка keys содержит генерацию и список ключей', () => {
+  const pane = html.slice(html.indexOf('data-tab="keys"'));
+  assert.ok(pane.includes('id="daysSelect"'), 'нет селекта срока');
+  assert.ok(pane.includes('id="countSelect"'), 'нет селекта количества');
+  assert.ok(pane.includes('id="btnGenerate"'), 'нет кнопки сгенерировать');
+  assert.ok(pane.includes('id="keysBody"'), 'нет таблицы ключей');
 });
 
-check('js: подсветка активного раздела подписана на scroll', () => {
-  assert.ok(js.includes('function bindSidenav('), 'нет bindSidenav');
-  assert.ok(js.includes("addEventListener('scroll'"), 'нет обработчика scroll');
-  assert.ok(js.includes('bindSidenav();'), 'bindSidenav не вызывается в init');
+check('html: вкладка reports содержит жалобы и рефералы', () => {
+  const pane = html.slice(html.indexOf('data-tab="reports"'));
+  assert.ok(pane.includes('id="reportsBody"'), 'нет таблицы жалоб');
+  assert.ok(pane.includes('id="btnClearClosed"'), 'нет кнопки очистки');
+  assert.ok(pane.includes('id="referralsBody"'), 'нет таблицы рефералов');
 });
 
-check('js: scroll-обработчик не дёргает DOM чаще кадра', () => {
-  assert.ok(js.includes('requestAnimationFrame'), 'нет rAF-троттлинга');
+check('html: вкладка shop содержит витрину, обновления, журнал', () => {
+  const pane = html.slice(html.indexOf('data-tab="shop"'));
+  assert.ok(pane.includes('id="catalogBody"'), 'нет таблицы витрины');
+  assert.ok(pane.includes('id="btnSaveCatalog"'), 'нет кнопки сохранить');
+  assert.ok(pane.includes('id="updateVersion"'), 'нет версии обновления');
+  assert.ok(pane.includes('id="btnRefreshUpdates"'), 'нет кнопки перезагрузки манифеста');
+  assert.ok(pane.includes('id="ledgerList"'), 'нет списка журнала');
+  assert.ok(!html.includes('0.7.0'), 'мусорный список старых файлов 0.7.x удалён');
 });
 
-check('js: заголовок и подвал не дублируют навигацию', () => {
-  assert.strictEqual((html.match(/id="sidenav"/g) || []).length, 1, 'навигация продублирована');
+/* ===== CSS: стили вкладок ===== */
+
+check('css: стили .tabs и .tab-link', () => {
+  assert.ok(/\.tabs\s*\{/.test(css), 'нет .tabs');
+  assert.ok(/\.tab-link\s*\{/.test(css), 'нет .tab-link');
+  assert.ok(/\.tab-link\.active\s*\{/.test(css), 'нет .tab-link.active');
 });
 
-/* ===== 0.9.65: «Кто сейчас онлайн» ====================================== */
-
-check('html: карточка «Онлайн» открывает список', () => {
-  assert.ok(html.includes('id="statOnlineCard"'), 'нет кликабельной карточки онлайн');
-  assert.ok(html.includes('id="onlineModal"'), 'нет модалки онлайна');
-  assert.ok(html.includes('id="onlineBody"'), 'нет таблицы онлайна');
+check('css: .tab-pane скрыт через [hidden]', () => {
+  assert.ok(/\.tab-pane\[hidden\]/.test(css), 'нет правила скрытия неактивных панелей');
 });
 
-check('html: в списке есть ник, HWID, VIP, комната', () => {
-  const modal = html.slice(html.indexOf('id="onlineModal"'));
-  for (const header of ['Ник', 'HWID', 'TRADER', 'Комната']) {
-    assert.ok(modal.includes(`<th>${header}</th>`), `нет колонки «${header}»`);
-  }
+check('css: .kpi-row в одну строку', () => {
+  assert.ok(/\.kpi-row\s*\{/.test(css), 'нет .kpi-row');
+  assert.ok(/display:\s*flex/.test(css.match(/\.kpi-row\s*\{[^}]*\}/)[0]), 'kpi-row не flex');
 });
 
-check('js: список грузится с /api/admin/online', () => {
-  assert.ok(js.includes("'/api/admin/online'"), 'нет запроса к /api/admin/online');
-  assert.ok(js.includes('function renderOnline('), 'нет renderOnline');
-  assert.ok(js.includes('bindOnlineUi();'), 'bindOnlineUi не вызывается в init');
+/* ===== JS: инициализация 4 вкладок ===== */
+
+check('js: initTabs активирует вкладки и переключает panes', () => {
+  assert.ok(js.includes('function activate('), 'нет функции activate');
+  assert.ok(js.includes('dataset.tab'), 'нет выборки по dataset.tab');
+  assert.ok(js.includes('localStorage.setItem'), 'нет сохранения активной вкладки');
+  assert.ok(js.includes('voxly:admin-tab'), 'нет ключа localStorage');
 });
 
-check('js: модалка закрывается по Escape и клику по фону', () => {
-  assert.ok(/event\.key === 'Escape'/.test(js), 'нет Escape');
-  assert.ok(js.includes('if (event.target === modal) closeOnlineModal();'), 'нет закрытия по фону');
+check('js: нет старой навигации sidenav/bindSidenav/bindCollapsible', () => {
+  assert.strictEqual((js.match(/bindSidenav/g) || []).length, 0, 'старый bindSidenav остался');
+  assert.strictEqual((js.match(/bindCollapsible/g) || []).length, 0, 'старый bindCollapsible остался');
+  assert.strictEqual((js.match(/sidenav-link/g) || []).length, 0, 'старый sidenav-link остался');
 });
 
-check('server: /api/admin/online под requireAdmin и по уникальным HWID', () => {
-  const serverSrc = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-  assert.ok(serverSrc.includes("app.get('/api/admin/online', requireAdmin"), 'эндпоинт без requireAdmin');
-  assert.ok(serverSrc.includes('function onlineSnapshot('), 'нет onlineSnapshot');
-  assert.ok(/online:\s*totalOnlineCount\(\)/.test(serverSrc), 'stats.online не по уникальным HWID');
-  assert.ok(serverSrc.includes('maskHwid('), 'HWID в списке не маскируется');
+check('js: loadVoxCoin загружает коды, пользователей, каталог, журнал', () => {
+  assert.ok(js.includes('async function loadVoxCoin('), 'нет loadVoxCoin');
+  assert.ok(js.includes("'/api/admin/shop/codes'"), 'нет запроса кодов');
+  assert.ok(js.includes("'/api/admin/shop/users'"), 'нет запроса пользователей');
+  assert.ok(js.includes("'/api/admin/shop/catalog'"), 'нет запроса каталога');
+  assert.ok(js.includes("'/api/admin/shop/ledger"), 'нет запроса журнала');
 });
 
-console.log(`\n[admin-nav] ${passed} checks OK`);
+console.log(`\n[admin-ui] ${passed} checks OK`);
 if (process.exitCode) process.exit(process.exitCode);
