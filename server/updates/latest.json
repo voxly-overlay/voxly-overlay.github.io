@@ -1,19 +1,19 @@
 {
-  "version": "0.9.69",
+  "version": "0.9.70",
   "fileName": "Voxly-Overlay.exe",
-  "size": 81848304,
-  "sha256": "a293e5ed995ea876855e580069607d47ab786e4b338ea12387be8335442097d7",
-  "vtUrl": "https://www.virustotal.com/gui/file/a293e5ed995ea876855e580069607d47ab786e4b338ea12387be8335442097d7",
+  "size": 81848398,
+  "sha256": "7e0530e5df790d09311a36cd6481f77d10aafb2b6b9daf2a0a747051daf10ed4",
+  "vtUrl": "https://www.virustotal.com/gui/file/7e0530e5df790d09311a36cd6481f77d10aafb2b6b9daf2a0a747051daf10ed4",
   "vtStats": {
     "malicious": 0,
     "suspicious": 0,
-    "undetected": 63,
+    "undetected": 61,
     "harmless": 0,
-    "timeout": 4,
-    "confirmed-timeout": 0,
-    "failure": 0,
+    "timeout": 3,
+    "confirmed-timeout": 1,
+    "failure": 2,
     "type-unsupported": 6
   },
-  "vtScannedAt": "2026-12-09T07:39:57.000Z",
-  "notes": "v0.9.69: full 6-contour audit passed (VoxCoin economy, Electron window manager, WFL calculator, auto-scan/pet hunt, server security, UI geometry). test-value-mode.js tolerance updated to relative (Mini Pig R). All tests 100% green."
+  "vtScannedAt": "2026-12-09T08:26:05.000Z",
+  "notes": "v0.9.70: Tuna tunnel URL updated to zuvcxw-85-15-176-102.a.2na.am, battle data cleaned (TopupCheck, fake referrals removed), admin panel compacted, all tests 0 failed."
 }

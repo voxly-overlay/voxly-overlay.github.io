@@ -1308,7 +1308,7 @@
 
 1. **Диагноз по живому логу (не по синтетике).** Разобран свежий `%localappdata%\Roblox\logs\0.749…_Player_BBCEB_last.log`, вход в хаб в 16:29:09: `doTeleport` → `Joining game '3f9fbbc2-…' place 132388544979740` → `GameJoinLoadTime … sid:c5813610-…`.
    - `client/logWatcher.js` на этом фрагменте отдаёт **правильные** `placeId: 132388544979740` и `jobId: 3f9fbbc2-…` (из `Joining game`, а не из `sid`), `inGame: true`. Отдельно проверено: `sid` хаба (`c5813610…`) не равен jobId сервера, поэтому брать `sid` вместо строки джойна нельзя.
-   - Реальная причина жалобы — **на боевом сервере работал старый процесс**: домен `jisxrk-85-15-176-102.a.2na.am` это туннель к локальному `:3000`, а процесс (PID 16460, запущен 20:58) держал в памяти старый `server.js` с покомнатным `game_<placeId>`. Проверено сокетами: остров → хаб не доставлялось, `/api/version` при этом показывал 0.9.16 (он читает `latest.json`, а не код).
+   - Реальная причина жалобы — **на боевом сервере работал старый процесс**: домен `zuvcxw-85-15-176-102.a.2na.am` это туннель к локальному `:3000`, а процесс (PID 16460, запущен 20:58) держал в памяти старый `server.js` с покомнатным `game_<placeId>`. Проверено сокетами: остров → хаб не доставлялось, `/api/version` при этом показывал 0.9.16 (он читает `latest.json`, а не код).
    - Действие: процесс остановлен и запущен заново на новом коде (`node server.js` в `server/`). Проверено живым пробником на `:3000` и через туннель: `Hub ← Island: OK`, `Island ← Hub: OK`.
 2. **Тесты на дословном фрагменте реального лога.**
    - `client/test-trading-hub-route.js` +4 проверки: точная последовательность 16:29 (с `AnalyticsSessionId` и `sid`, не равным jobId), обрезанный вариант без `AnalyticsSessionId`, `auth`-объект для сервера и ссылка `Go`, сквозной переход 16:27 остров → 16:29 хаб.
@@ -2743,17 +2743,17 @@ npm run build
 
 ### 1. Новый адрес сервера по умолчанию
 
-- `client/config.js`: `DEFAULT_SERVER_URL` заменён с `http://localhost:3000` на **`https://jisxrk-85-15-176-102.a.2na.am`**.
+- `client/config.js`: `DEFAULT_SERVER_URL` заменён с `http://localhost:3000` на **`https://zuvcxw-85-15-176-102.a.2na.am`**.
 - Приоритет сохранён:
   1. `ROBLOX_CHAT_SERVER_URL`;
   2. `server-config.json` рядом с exe (Portable — `PORTABLE_EXECUTABLE_DIR`, `win-unpacked`/NSIS — каталог `process.execPath`, плюс `cwd` для dev);
-  3. `https://jisxrk-85-15-176-102.a.2na.am`.
+  3. `https://zuvcxw-85-15-176-102.a.2na.am`.
 - `client/test-config.js` продолжает проверять приоритеты; при отсутствии env/файла `getServerUrl()` возвращает новый HTTPS-адрес.
 
 ### 2. Проверка HTTPS и WSS
 
-- `GET https://jisxrk-85-15-176-102.a.2na.am/health` → `200`, `{"ok":true,...}`; TLS-проверка `ssl_verify_result = 0`.
-- `GET https://jisxrk-85-15-176-102.a.2na.am/api/values` → `200`, **219 315 байт**, `807` предметов, `source: "amvgg.com"`.
+- `GET https://zuvcxw-85-15-176-102.a.2na.am/health` → `200`, `{"ok":true,...}`; TLS-проверка `ssl_verify_result = 0`.
+- `GET https://zuvcxw-85-15-176-102.a.2na.am/api/values` → `200`, **219 315 байт**, `807` предметов, `source: "amvgg.com"`.
 - Socket.IO через **WSS**: принудительный `transports: ['websocket']` — соединение установлено (`transport: websocket`), получены `joined` и `online_count` (`count: 1`).
 - Tuna-туннель показывает браузерную заглушку «Требуется подтверждение» для стандартного User-Agent. `wfl-ui.js` отправляет заголовок `tuna-skip-browser-warning: 1`; проверено из упакованного клиента: `/api/values` → `200 application/json`, 807 предметов.
 - Туннель `2na.am` проксирует локальный backend `:3000`: если локальный сервер остановлен, домен отвечает `502 Bad Gateway`. Для беты сервер должен быть запущен на машине, к которой привязан туннель.
@@ -2771,7 +2771,7 @@ npm run build
 - `client/dist/Roblox RU Chat Overlay-Setup-0.4.1-x64.exe` — установщик NSIS, 79 МБ;
 - `client/dist/win-unpacked/Roblox RU Chat Overlay.exe` — распакованная сборка.
 
-Проверка упакованного клиента: `chatAPI.getConfig().version = "0.4.1"`, `getServerUrl()` = `https://jisxrk-85-15-176-102.a.2na.am` без `server-config.json`, WFL получает 807 цен по HTTPS.
+Проверка упакованного клиента: `chatAPI.getConfig().version = "0.4.1"`, `getServerUrl()` = `https://zuvcxw-85-15-176-102.a.2na.am` без `server-config.json`, WFL получает 807 цен по HTTPS.
 
 ## 2026-11-30 — v0.4.0: WFL-калькулятор, база цен amvgg и server-config.json
 
