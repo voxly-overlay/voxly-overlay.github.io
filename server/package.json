@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node test-smoke.js && node test-values.js && node test-trader.js && node test-icon-index.js && node test-item-icons.js && node test-updater.js && node test-referral.js && node test-join-link.js && node test-trading-hub-route.js && node test-vip-hwid.js && node test-reports.js && node test-trade-rate.js && node test-vt-scan.js && node test-shop-service.js && node test-moderation-state.js && node test-admin-ui.js && node test-admin-compact.js"
+    "test": "node ../tools/run-tests.js"
   },
   "engines": {
     "node": ">=18"

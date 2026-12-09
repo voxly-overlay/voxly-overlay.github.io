@@ -19,6 +19,10 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'voxly-e2e-shop-'));
 process.env.SHOP_DATA_FILE = path.join(TMP, 'shop-economy.json');
 process.env.TRADER_KEYS_FILE = path.join(TMP, 'trader-keys.json');
 process.env.MODERATION_FILE = path.join(TMP, 'moderation.json');
+// referrals.json: боевой файл нельзя трогать при прогоне тестов.
+process.env.REFERRALS_FILE = path.join(TMP, 'referrals.json');
+process.env.REPORTS_FILE = path.join(TMP, 'reports.json');
+process.env.REPORT_STATS_FILE = path.join(TMP, 'report-stats.json');
 process.env.VALUES_DISABLE_REMOTE = '1';
 process.env.ADMIN_DESKTOP_TOKEN = 'e2e-test-desktop-token-0.9.62';
 process.env.PORT = String(35700 + (process.pid % 2000));

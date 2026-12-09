@@ -45,7 +45,10 @@ check('html: telemetry - clock, LINK, palette, AUDIO, exit', () => {
   assert.ok(html.includes('id="btnCmdPalette"'), 'no palette button');
   assert.ok(html.includes('id="btnAudio"'), 'no audio toggle');
   assert.ok(html.includes('id="tAudio"'), 'no AUDIO label');
-  assert.ok(html.includes('id="btnLogout"'), 'no logout button');
+  // Кнопка ВЫХОД убрана из HUD-шапки: в окне Voxly-Server-Admin.exe уже есть
+  // системная кнопка закрытия, дублировать её в телеметрии не нужно.
+  assert.ok(!html.includes('id="btnLogout"'), 'duplicate logout button is back in the HUD header');
+  assert.ok(js.includes("id: 'logout'"), 'logout action lost from the command palette');
 });
 
 check('html: boot overlay with progress', () => {

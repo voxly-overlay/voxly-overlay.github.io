@@ -724,7 +724,8 @@ async function main() {
     cwd: __dirname,
     env: {
       ...process.env,
-      PORT: String(PORT),
+      PORT: String(PORT),
+      REFERRALS_FILE: path.join(os.tmpdir(), `voxly-reports-referrals-${process.pid}.json`),
       REPORTS_FILE,
       REPORT_STATS_FILE: STATS_FILE,
       SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-reports-shop-${process.pid}.json`),

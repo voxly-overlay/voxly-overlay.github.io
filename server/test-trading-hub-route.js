@@ -90,7 +90,8 @@ async function live() {
     cwd: __dirname,
     env: {
       ...process.env,
-      PORT: String(PORT),
+      PORT: String(PORT),
+      REFERRALS_FILE: path.join(os.tmpdir(), `voxly-hub-route-referrals-${process.pid}.json`),
       VALUES_DISABLE_REMOTE: '1',
       SHOP_DATA_FILE: path.join(os.tmpdir(), `voxly-hub-route-shop-${process.pid}.json`),
       MODERATION_FILE: path.join(os.tmpdir(), `voxly-hub-route-moderation-${process.pid}.json`),

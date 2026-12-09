@@ -499,6 +499,7 @@ async function testServerRoutes() {
     env: {
       ...process.env,
       PORT: String(SERVER_PORT),
+      REFERRALS_FILE: path.join(os.tmpdir(), `voxly-updater-referrals-${process.pid}.json`),
       ADMIN_PASSWORD,
       UPDATES_DIR: updatesDir,
       TRADER_KEYS_FILE: path.join(tmpRoot, 'trader-keys.json'),

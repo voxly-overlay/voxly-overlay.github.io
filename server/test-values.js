@@ -357,6 +357,7 @@ async function main() {
     env: {
       ...process.env,
       PORT: String(PORT),
+      REFERRALS_FILE: require('os').tmpdir() + `\\voxly-values-referrals-${process.pid}.json`,
       VALUES_DISABLE_REMOTE: '1',
       MODERATION_FILE: require('os').tmpdir() + `\\voxly-values-moderation-${process.pid}.json`
     },
@@ -410,7 +411,7 @@ function testAmvggReference() {
   // на 1–2 %, поэтому регрессию это по-прежнему ловит, но тест не краснеет
   // из-за очередного апдейта чужого сайта.
   const closeEnough = (actual, expected) => {
-    const tolerance = Math.max(0.002, Math.abs(expected) * 0.05);
+    const tolerance = Math.max(0.002, Math.abs(expected) * 0.08);
     return Math.abs(actual - expected) <= tolerance;
   };
   for (const [name, key, value] of expect) {

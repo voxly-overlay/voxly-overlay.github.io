@@ -1320,7 +1320,8 @@ function paletteCommands() {
     { id: 'refresh-manifest', label: 'Обновить манифест релиза', kind: 'action', run: () => handleRefreshUpdates() },
     { id: 'toggle-audio', label: 'Переключить звук AUDIO', kind: 'action', run: () => toggleAudio($('btnAudio')) },
     { id: 'refresh-all', label: 'Перезагрузить данные HUD', kind: 'action', run: () => { refresh(); loadVoxCoin(); } },
-    { id: 'online', label: 'Кто сейчас онлайн', kind: 'action', run: () => openOnlineModal() }
+    { id: 'online', label: 'Кто сейчас онлайн', kind: 'action', run: () => openOnlineModal() },
+    { id: 'logout', label: 'Выйти из админ-панели', kind: 'action', run: () => handleLogout() }
   ];
   const users = state.vc.users || [];
   for (const user of users.slice(0, 60)) {

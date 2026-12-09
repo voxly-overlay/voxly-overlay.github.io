@@ -195,7 +195,8 @@ async function testRoute() {
     cwd: __dirname,
     env: {
       ...process.env,
-      PORT: String(PORT),
+      PORT: String(PORT),
+      REFERRALS_FILE: path.join(os.tmpdir(), `voxly-icon-referrals-${process.pid}.json`),
       VALUES_DISABLE_REMOTE: '1',
       ICONS_DISABLE_REMOTE: '1',
       ICON_HASHES_FILE: INDEX_FILE,

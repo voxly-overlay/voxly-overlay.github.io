@@ -260,7 +260,8 @@ async function runIntegrationTests() {
     cwd: __dirname,
     env: {
       ...process.env,
-      PORT: String(PORT),
+      PORT: String(PORT),
+      REFERRALS_FILE: path.join(os.tmpdir(), `voxly-trader-referrals-${process.pid}.json`),
       ADMIN_PASSWORD,
       TRADER_KEYS_FILE: liveFile,
       SHOP_DATA_FILE: tmpFile('trader-shop'),
